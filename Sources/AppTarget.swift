@@ -1,0 +1,191 @@
+import AppKit
+
+/// Only local bundles may be opened. The model never supplies a path or a URL.
+struct AppTarget {
+    let url:URL
+    let id:String
+    let name:String
+    let aliases:Set<String>
+    static let known=[
+        "com.tencent.weworkmac":["企微","企业微信","WeCom","WeWork"],
+        "com.tencent.xinwechat":["微信","WeChat"],
+        "com.google.chrome":["Chrome","谷歌浏览器","Chrome浏览器"],
+        "com.apple.safari":["Safari","Safari浏览器"],
+        "com.apple.finder":["访达","Finder"],
+        "com.apple.systempreferences":["系统设置","系统偏好设置"],
+        "com.apple.calculator":["计算器"],"com.apple.textedit":["文本编辑"],
+        "com.apple.music":["音乐"],"com.apple.reminders":["提醒事项"],
+        "com.apple.notes":["备忘录"],"com.apple.ical":["日历"],
+        "com.microsoft.vscode":["VS Code","VSCode"],
+        "com.microsoft.edgemac":["Edge","微软浏览器"]
+    ]
+    static func key(_ s:String)->String {
+        s.lowercased().filter{!$0.isWhitespace}
+    }
+    init(url:URL,id:String,name:String,extra:[String]=[]) {
+        self.url=url;self.id=id;self.name=name
+        let names=[name,url.deletingPathExtension().lastPathComponent]+extra+(Self.known[id.lowercased()] ?? [])
+        aliases=Set(names.map(Self.key).filter{!$0.isEmpty})
+    }
+    static func installed()->[Self] {
+        let workspace=NSWorkspace.shared
+        let browser=workspace.urlForApplication(toOpen:URL(string:"https://example.org")!)
+        var roots=["/Applications","/System/Applications","/System/Applications/Utilities","/Applications/Utilities"].map{URL(fileURLWithPath:$0)}
+        roots.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"))
+        // Launch Services also finds Finder, hidden Safari links and relocated apps.
+        let registered=known.keys.compactMap{workspace.urlForApplication(withBundleIdentifier:$0)}
+        let standard=roots.flatMap{(try? FileManager.default.contentsOfDirectory(at:$0,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? []}
+        let files=standard+registered+[browser].compactMap{$0}
+        let fm=FileManager.default
+        var list=[Self](),seen=Set<URL>()
+        for url in files where url.pathExtension.lowercased()=="app" {
+            let path=url.resolvingSymlinksInPath()
+            guard seen.insert(path).inserted,let bundle=Bundle(url:url),let id=bundle.bundleIdentifier,
+                  !id.hasPrefix("dev.glide.macos"),bundle.executableURL != nil,
+                  bundle.infoDictionary?["LSBackgroundOnly"] as? Bool != true else{continue}
+            let names=["CFBundleDisplayName","CFBundleName"].compactMap{bundle.object(forInfoDictionaryKey:$0) as? String}
+            let title=fm.displayName(atPath:url.path).replacingOccurrences(of:#"\.app$"#,with:"",options:.regularExpression)
+            let generic=browser?.resolvingSymlinksInPath()==path ? ["浏览器","browser"]:[]
+            list.append(Self(url:url,id:id,name:title,extra:names+generic))
+        }
+        return list
+    }
+    struct Match {
+        let app:AppTarget
+        let openOnly:Bool
+    }
+    /// Match the longest complete name, never a mention inside a search or typed string.
+    static func match(_ text:String,in list:[Self]) -> Match? {
+        let command=text.clean.lowercased().replacingOccurrences(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?|please\s+)?\s*(?:先\s*)?(?:切换到|打开一下|打开应用|打开|进入|启动|使用|在|用|去|open\s+|launch\s+|in\s+|use\s+)?"#,with:"",options:.regularExpression).clean
+        let explicit=text.clean.range(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?)?\s*(?:在|用|使用|打开|进入|切换到)"#,options:.regularExpression) != nil
+        let compact=key(command)
+        var best=0,results=[Match]()
+        for item in list {
+            for alias in item.aliases where alias.count>=best && compact.hasPrefix(alias) {
+                var end=command.startIndex,count=0
+                while count<alias.count && end<command.endIndex {
+                    if !command[end].isWhitespace {count+=1}
+                    end=command.index(after:end)
+                }
+                let tail=String(command[end...])
+                guard tail.isEmpty || (explicit && tail.first?.isLetter==true && tail.first?.isASCII==false) || tail.range(of:#"^(?:在|的|里|中|内|上|，|,|。|！|!|、|：|:|\s|并|然后|帮我|搜索|查找|打开|点击|查看|切换|输入|点开|设置|发给|发送|联系|消息|发消息|给|找到|搜一下|搜一搜|访问|播放|新建)"#,options:.regularExpression) != nil else{continue}
+                if alias.count>best {best=alias.count;results=[]}
+                results.append(Match(app:item,openOnly:tail.trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"。！!，,"))).isEmpty))
+            }
+        }
+        return results.count==1 ? results[0]:nil
+    }
+    static func extracted(_ raw:String,goal:String,list:[Self])->Self? {
+        let name=raw.clean
+        guard !name.isEmpty,name.count<=80,name.lowercased() != "stop",
+              let range=goal.range(of:name,options:.caseInsensitive),
+              goal[..<range.lowerBound].range(of:#"[「“\"『]|输入|搜索|查找|发送|复制|不要|别打开"#,options:.regularExpression)==nil else{return nil}
+        let right=goal[range.upperBound...]
+        if let c=right.first,c.isASCII && (c.isLetter || c.isNumber || c=="." || c=="_") {return nil}
+        let matches=list.filter{$0.aliases.contains(key(name))}
+        return matches.count==1 ? matches[0]:nil
+    }
+}
+
+extension Session {
+    func updateMatch() {
+        guard axMode,!text.clean.isEmpty else{automatic=nil;return}
+        var options=catalog
+        for app in apps where !app.isTerminated {
+            guard let url=app.bundleURL,let id=app.bundleIdentifier,let title=app.localizedName,
+                  !id.hasPrefix("dev.glide.macos"),!catalog.contains(where:{$0.id==id}) else{continue}
+            options.append(AppTarget(url:url,id:id,name:title))
+        }
+        automatic=AppTarget.match(text,in:options)
+    }
+    var launchOnly:Bool {axMode && selected==0 && automatic?.openOnly==true && secondPID==0}
+    var targetLabel:String {
+        if let name=target?.localizedName {return name}
+        if axMode,selected==0,let name=automatic?.app.name {return name}
+        return chromeRoute ? "Google Chrome":axMode ? "自动识别应用":"选择应用"
+    }
+
+    func prepareTarget(_ goal:String,token:Int,planner:DiveModel?=nil)async throws->NSRunningApplication? {
+        func checkIntent()throws {
+            try Task.checkCancellation()
+            guard gen==token,axMode,text.clean==goal else{throw CancellationError()}
+        }
+        try checkIntent()
+        let only=launchOnly
+        var active=target
+        var choice=selected==0 ? automatic?.app:nil
+        if selected != 0 && active==nil {throw Problem("手动选择的应用已退出，请清除选择后重试。")}
+        if active==nil && choice==nil,planner != nil,let previous=followUpApp {
+            // An application mentioned outside the usual command prefix may need model resolution.
+            let compact=AppTarget.key(goal)
+            let other=catalog.contains { item in
+                item.id != previous.bundleIdentifier && item.aliases.contains { alias in
+                    alias.count>=2 && compact.contains(alias) && AppTarget.extracted(alias,goal:goal,list:[item]) != nil
+                }
+            }
+            if !other {active=previous}
+        }
+        if active==nil && choice==nil {
+            status("正在从指令识别应用…")
+            let policy="仅提取用户明确要求操作的首个桌面应用名，逐字复制指令中的名称或简称。不要返回网址、路径、搜索词、待输入内容或解释。没有明确目标、存在歧义或否定时只返回 stop。"
+            let resolved:String
+            if let planner {resolved=try await planner.extract(goal,key:diveKey)}
+            else{resolved=try await Ark.shortPlan(goal,policy:policy,key:key,limit:40)}
+            try checkIntent()
+            choice=AppTarget.extracted(resolved,goal:goal,list:catalog)
+            guard choice != nil else{throw Problem("没找到唯一的本机应用。请在指令里写出应用全名，或手动指定窗口。")}
+        }
+        if let choice {
+            let running=NSRunningApplication.runningApplications(withBundleIdentifier:choice.id).filter{!$0.isTerminated}
+            guard running.count<=1 else{throw Problem("有多个同名进程，请手动指定窗口。")}
+            active=running.first
+        }
+        let label=choice?.name ?? active?.localizedName ?? "应用"
+        status("正在打开 \(label)…")
+        let needsWindow=choice != nil && active.map({planner != nil ? DiveSurface.visible($0).isEmpty : (AXIsProcessTrusted() && DesktopAX($0).window==nil)})==true
+        if active==nil || needsWindow {
+            guard let choice,Bundle(url:choice.url)?.bundleIdentifier==choice.id else{throw Problem("未找到 \(label)，请检查安装位置。")}
+            let configuration=NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance=false
+            active=try await withCheckedThrowingContinuation { result in
+                NSWorkspace.shared.openApplication(at:choice.url,configuration:configuration){app,error in
+                    if let app {result.resume(returning:app)}
+                    else {result.resume(throwing:error ?? Problem("无法打开应用。"))}
+                }
+            }
+            try checkIntent()
+        }
+        guard let app=active,!app.isTerminated,app.processIdentifier != getpid(),
+              choice==nil || app.bundleIdentifier==choice?.id else{throw Problem("无法核对目标应用。")}
+        boundTarget=app
+        if !apps.contains(app) {apps.append(app)}
+        if app.isHidden {_=app.unhide()}
+        if !app.isActive {_=app.activate()}
+        let end=timeNow()+10
+        while timeNow()<end {
+            try checkIntent()
+            guard !app.isTerminated else{throw Problem("\(label) 已退出。")}
+            if app.isActive,NSWorkspace.shared.frontmostApplication?.processIdentifier==app.processIdentifier {
+                if only {
+                    status("已打开 \(label)");log(Entry(title:note,detail:"本机启动"));return nil
+                }
+                if planner != nil {
+                    if !DiveSurface.visible(app).isEmpty {status("已连接 "+label);return app}
+                }else if let window=DesktopAX(app).window {
+                    let role=DesktopAX.string(window,"AXRole")
+                    if role=="AXSheet" {
+                        guard BlankDocument.candidate(goal),DesktopAX.string(window,"AXIdentifier")=="save-panel" else{
+                            throw Problem("目标应用有未处理的面板，请先完成或关闭它。")
+                        }
+                    } else if role != "AXWindow" {
+                        throw Problem("目标应用当前没有可操作的普通窗口。")
+                    }
+                    status("已连接 \(label)")
+                    return app
+                }
+            }
+            try await Task.sleep(for:.milliseconds(80))
+        }
+        throw Problem("未等到 \(label) 的前台窗口。请检查应用是否已就绪。")
+    }
+}

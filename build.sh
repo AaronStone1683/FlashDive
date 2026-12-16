@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+app="${1:-build/Glide.app}"
+dir="$app/Contents"
+if [[ -e "$HOME/Applications/Glide.app" && "$app" -ef "$HOME/Applications/Glide.app" ]] ||
+    [[ -f "$dir/Info.plist" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dir/Info.plist" 2>/dev/null)" == dev.glide.macos.local ]]; then
+    echo '请用 ./install-local.sh 更新本机版，避免替换为临时签名。' >&2
+    exit 1
+fi
+mkdir -p "$dir/MacOS" "$dir/Resources"
+cp Info.plist "$dir/"
+cp Assets/*.png "$dir/Resources/"
+if test -f AppIcon.icns; then cp AppIcon.icns "$dir/Resources/"; fi
+./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/Glide"
+./compiler.sh -O -target arm64-apple-macosx15.0 Tests/Target.swift -o "$dir/MacOS/DiveTarget"
+codesign --force --sign - "$dir/MacOS/DiveTarget"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"

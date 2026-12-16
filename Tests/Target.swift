@@ -1,0 +1,243 @@
+import AppKit
+final class RouteScreen:NSView {
+    private var step=0
+    private let message=NSTextField(labelWithString:"")
+    private let library=NSButton(title:"资料库",target:nil,action:nil)
+    private let help=NSButton(title:"帮助",target:nil,action:nil)
+    private let charts=NSButton(title:"图表列表",target:nil,action:nil)
+    private let preview=NSButton(title:"预览图表",target:nil,action:nil)
+    func start(){
+        wantsLayer=true;layer?.backgroundColor=NSColor.windowBackgroundColor.cgColor
+        let heading=NSTextField(labelWithString:"Glide   /   窗口导航演示")
+        heading.font=NSFont.systemFont(ofSize:22,weight:.semibold)
+        heading.frame=NSRect(x:44,y:306,width:540,height:40);addSubview(heading)
+        message.font=NSFont.systemFont(ofSize:16)
+        message.frame=NSRect(x:44,y:225,width:585,height:65);addSubview(message)
+        message.stringValue="第一次选择返回前，资料库按钮会移到右侧。"
+        for button in [library,help,charts,preview] {
+            button.bezelStyle = .rounded
+            button.controlSize = .large
+            button.target=self;button.action=#selector(clicked(_:))
+            button.frame=NSRect(x:44,y:140,width:176,height:46)
+        }
+        help.frame.origin.x=248
+        addSubview(library);addSubview(help)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.35){ [self] in
+            guard step==0 else{return}
+            step=1;help.removeFromSuperview();library.removeFromSuperview()
+            message.stringValue="旧选项已消失，等待资料库重新出现。"
+            print("MOVED");fflush(stdout)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.23){ [self] in
+                library.frame.origin.x=458;addSubview(library)
+            }
+        }
+    }
+    @objc func clicked(_ b:NSButton) {
+        switch (step,b) {
+        case (1,library):
+            step=2;library.removeFromSuperview()
+            message.stringValue="已经进入资料库，下一步需要在两个按钮之间选择。"
+            addSubview(help);addSubview(charts);print("LIBRARY")
+        case (2,charts):
+            step=3;help.removeFromSuperview();charts.removeFromSuperview()
+            message.stringValue="目标按钮已出现。定位后应立即停止。"
+            preview.frame.origin.x=320;addSubview(preview);print("CHARTS")
+        default:print("UNEXPECTED");fflush(stdout);exit(3)
+        }
+        fflush(stdout)
+    }
+}
+
+class Target:NSView {
+    override var isFlipped:Bool{true}
+    override var acceptsFirstResponder:Bool{true}
+    override func acceptsFirstMouse(for event:NSEvent?)->Bool{true}
+    @objc func nativeTap(_ sender:NSButton) {
+        print("NATIVE HIT");fflush(stdout)
+        for child in subviews {child.removeFromSuperview()}
+        window?.makeFirstResponder(self)
+    }
+    var round=0
+    var label:String {
+        if CommandLine.arguments.contains("--vision-mixed") {return ["高山","白云","星空","海面","船帆","阳光"][round]}
+        return ["开始体验","继续前进","查看详情","确认选择","完成测试","全部命中"][round]}
+    var rect=CGRect(x:100,y:100,width:184,height:70)
+    var start=timeNow()
+    var samples=[Double]()
+    func place(){
+        let left=round%2==0
+        rect.origin.x=left ? .random(in:30...149):.random(in:367...480)
+        rect.origin.y = .random(in:84...300)
+        display()
+        start=timeNow()
+    }
+    override func draw(_ dirty:NSRect){
+        NSColor.white.setFill();bounds.fill()
+        let head="Glide     /     真实窗口验证     /     \(round) of 5"
+        head.draw(at:NSPoint(x:24,y:20),withAttributes:[.font:NSFont.systemFont(ofSize:20,weight:.semibold),.foregroundColor:NSColor.darkGray])
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect:rect,xRadius:10,yRadius:10).fill()
+        let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:32,weight:.medium),.foregroundColor:NSColor.white]
+        let size=label.size(withAttributes:attrs)
+        label.draw(at:NSPoint(x:rect.midX-size.width/2,y:rect.midY-size.height/2),withAttributes:attrs)
+    }
+    override func mouseDown(with e:NSEvent){
+        let t=timeNow()
+        guard rect.contains(convert(e.locationInWindow,from:nil)),round<5 else{print("MISS");fflush(stdout);return}
+        samples.append((t-start)*1000)
+        print("CLICK",round+1,"delay",samples.last!)
+        fflush(stdout)
+        round+=1;place()
+    }
+    override func keyDown(with event:NSEvent){
+        print("KEY",event.characters ?? "");fflush(stdout)
+    }
+}
+func timeNow()->Double{ProcessInfo.processInfo.systemUptime}
+let app=NSApplication.shared
+app.setActivationPolicy(.regular)
+let w=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+w.title="Glide Target";w.center()
+final class EditorFixture:NSView {
+    let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
+    let result=NSTextField(labelWithString:"暂无预览")
+    func start(){
+        let title=NSTextField(labelWithString:"文字预览")
+        title.font = .systemFont(ofSize:27,weight:.semibold)
+        title.frame=NSRect(x:68,y:312,width:450,height:42);addSubview(title)
+        field.font = .systemFont(ofSize:22)
+        field.placeholderString="关键词";field.setAccessibilityLabel("关键词");addSubview(field)
+        let button=NSButton(title:"预览",target:self,action:#selector(preview))
+        button.bezelStyle = .regularSquare;button.frame=NSRect(x:465,y:236,width:140,height:42)
+        button.font = .systemFont(ofSize:20);addSubview(button)
+        if CommandLine.arguments.contains("--vision-direct") {
+            button.removeFromSuperview()
+            field.target=self;field.action=#selector(entered)
+        }
+        result.font = .systemFont(ofSize:24);result.frame=NSRect(x:68,y:108,width:550,height:58);addSubview(result)
+        window?.makeFirstResponder(nil)
+    }
+    @objc func entered(){
+        print("RETURN",field.stringValue);fflush(stdout)
+        field.action=nil
+        let ok=NSButton(title:"确定",target:self,action:#selector(accepted(_:)))
+        ok.bezelStyle = .regularSquare;ok.frame=NSRect(x:465,y:236,width:140,height:42)
+        addSubview(ok)
+        result.stringValue="输入完成，请点击确定"
+    }
+    @objc func accepted(_ button:NSButton){
+        print("ACCEPT",field.stringValue);fflush(stdout)
+        button.removeFromSuperview()
+        result.stringValue="预览完成"
+    }
+    @objc func preview(){
+        print("PREVIEW",field.stringValue);fflush(stdout)
+        result.stringValue="预览内容    "+field.stringValue
+    }
+}
+if CommandLine.arguments.contains("--vision-input") || CommandLine.arguments.contains("--vision-direct"){
+    let scene=EditorFixture(frame:NSRect(x:0,y:0,width:700,height:410))
+    w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.25){scene.start();print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+245){exit(2)}
+    app.run()
+    exit(0)
+}
+final class AXCourse:NSView {
+    let names=["海风","青山","晨星","松林","白云","晚霞"]
+    var pop:NSWindow?
+    var shiftPending=false
+    func show(_ items:[String]){
+        for (i,name) in (CommandLine.arguments.contains("--ax-window") ? items:items.shuffled()).enumerated(){
+            let b=NSButton(title:name,target:self,action:#selector(pressed(_:)))
+            b.bezelStyle = .regularSquare
+            b.frame=NSRect(x:50+210*(i%3),y:90+130*(i/3),width:170,height:68)
+            addSubview(b)
+        }
+    }
+    func start(_ mode:String){
+        if mode=="--ax-window" {show(["目录","帮助"]);return}
+        show(mode=="--ax-direct" ? ["确定"]+Array(names.dropFirst()):names)
+        let field=NSSearchField(frame:NSRect(x:50,y:22,width:260,height:30))
+        field.setAccessibilityLabel("关键词")
+        field.stringValue="PRIVATE_TEST_VALUE"
+        addSubview(field)
+        let password=NSSecureTextField(frame:NSRect(x:340,y:22,width:260,height:30))
+        password.setAccessibilityLabel("PRIVATE_TEST_FIELD")
+        password.stringValue="SECRET_TEST_VALUE"
+        addSubview(password)
+        if mode=="--ax-shift" {
+            shiftPending=true
+            NotificationCenter.default.addObserver(self,selector:#selector(reactivated),name:NSApplication.didBecomeActiveNotification,object:nil)
+
+        }
+    }
+    @objc func reactivated(){
+        guard shiftPending else{return}
+        shiftPending=false
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.22){ [self] in
+            for b in subviews where b is NSButton {b.frame.origin.y+=22}
+            print("SHIFT");fflush(stdout)
+        }
+    }
+    @objc func pressed(_ b:NSButton){
+        let tag=NSApp.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
+        print("HIT",b.title,timeNow(),tag);fflush(stdout)
+        if b.title=="目录" {
+            let next=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+            pop=next;next.title="章节";next.center()
+            let scene=AXCourse(frame:NSRect(x:0,y:0,width:700,height:410))
+            scene.show(["摘要","附录","正文"])
+            next.contentView=scene
+            next.makeKeyAndOrderFront(nil)
+        }
+    }
+}
+if let arg=CommandLine.arguments.dropFirst().first,arg.hasPrefix("--ax-"){
+    let scene=AXCourse(frame:NSRect(x:0,y:0,width:700,height:410))
+    w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.2){scene.start(arg);print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+245){exit(2)}
+    app.run()
+    exit(0)
+}
+final class ClickGrid:NSView {
+    func start(){
+        for (i,name) in ["17","4","31","9","23","12"].shuffled().enumerated(){
+            let b=NSButton(title:name,target:self,action:#selector(pressed(_:)))
+            b.bezelStyle = .regularSquare
+            b.frame=NSRect(x:50+210*(i%3),y:90+130*(i/3),width:170,height:68)
+            addSubview(b)
+        }
+    }
+    @objc func pressed(_ b:NSButton){print("HIT",b.title,timeNow());fflush(stdout)}
+}
+if CommandLine.arguments.contains("--click-grid"){
+    let scene=ClickGrid(frame:NSRect(x:0,y:0,width:700,height:410))
+    w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.25){scene.start();print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+45){exit(2)}
+    app.run()
+    exit(0)
+}
+if CommandLine.arguments.contains("--navigation"){
+    let scene=RouteScreen(frame:NSRect(x:0,y:0,width:700,height:410))
+    w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.20){scene.start();print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+15){exit(2)}
+    app.run()
+    exit(0)
+}
+let t=Target(frame:NSRect(x:0,y:0,width:700,height:410));w.contentView=t
+if CommandLine.arguments.contains("--native") || CommandLine.arguments.contains("--vision-mixed"){
+    w.appearance=NSAppearance(named:.aqua)
+    for (i,name) in ["本机按钮","同名按钮","同名按钮"].enumerated(){
+        let b=NSButton(title:name,target:t,action:#selector(Target.nativeTap(_:)))
+        b.frame=NSRect(x:30+180*i,y:46,width:150,height:32)
+        t.addSubview(b)
+    }
+}
+w.makeKeyAndOrderFront(nil);w.makeFirstResponder(t);app.activate(ignoringOtherApps:true)
+DispatchQueue.main.asyncAfter(deadline:.now()+0.25){t.place();print("READY");fflush(stdout)}
+DispatchQueue.main.asyncAfter(deadline:.now()+245){exit(0)}
+app.run()
