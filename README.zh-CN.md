@@ -5,13 +5,17 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+</p>
+
 <h3 align="center">一句话交代任务，下一句接着做。</h3>
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Version 0.20.1" src="https://img.shields.io/badge/version-0.20.1-367FCF?style=flat-square">
+  <img alt="Version 0.21.0" src="https://img.shields.io/badge/version-0.21.0-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -44,7 +48,54 @@
 
 <a id="install"></a>
 
-## 从源码安装
+## 安装 Glide
+
+1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
+2. 打开磁盘映像，将 **Glide** 拖到 **Applications（应用程序）**。推出磁盘映像，从「应用程序」启动 Glide。安装包已包含应用和资源，无需源码、Xcode 或命令行工具。
+3. 从旧版升级时，先退出旧应用。Glide 与 OpenDive 的应用身份不同，需要为 Glide 单独授权并填写密钥。
+
+此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
+
+<a id="setup"></a>
+
+## 首次配置
+
+1. 在悬浮栏输入 `打开 Safari`，按 <kbd>Return</kbd>。保持 **Target → Automatic**，单纯打开能识别的应用可以在本机完成，无需模型密钥。
+2. 点击**滑杆图标**打开设置，在 **Ark API key** 输入火山方舟密钥。视觉操作使用 **DeepSeek**，需要密钥有权通过方舟 Coding 接口调用 `deepseek-v4-1-flash-1214-261214`。安装包不含密钥，重新启动后可能需要重新输入。
+3. 执行视觉任务前，点设置里的 **Accessibility** 和 **Screen Recording**，前往「系统设置 → 隐私与安全性」，为 Glide 开启「辅助功能」和「屏幕与系统音频录制」。如果 macOS 提示重启应用，请退出并重新打开刚才授权的那一份。
+
+> [!IMPORTANT]
+> 视觉任务可能把指令、近期请求、动作记录、窗口截图和可见文字发给火山方舟上的 DeepSeek。Glide 可以直接点击、输入、保存文件和发送消息，执行过程中不会逐步确认。建议先在不含敏感信息的测试窗口试用。按 **Esc** 可以停止后续操作，已经发出的消息或保存的文件不会自动撤销。
+
+<a id="usage"></a>
+
+## 使用悬浮栏
+
+| 试着输入 | 操作提示 |
+| --- | --- |
+| `用 Chrome 搜索 SwiftUI` | Glide 会尝试自动打开目标应用。如果有重名，在 **Target** 中指定已打开的应用。 |
+| `打开第一条结果` | 在同一个应用里可以接着提要求。点 **New session** 清空对话并恢复自动选取应用。 |
+| `用 VS Code 在桌面新建一个 txt 文件，内容是 Hello world` | 使用新文件，完成后核对保存位置、文件名和内容。macOS 可能要求允许访问桌面。 |
+
+- **执行或改口** · 按 <kbd>Return</kbd> 或点箭头开始。执行中提交新指令，会取消当前任务并开始处理新请求。
+- **查看记录** · 点设置里的时钟图标打开 **Activity**。如果任务在切换窗口后停止，先把目标窗口切回前台，核对 **Target** 再试。
+- **手动接管** · 点 **Stop** 或按 <kbd>Esc</kbd>。初次使用建议保留 **Pointer → System**，执行时让目标窗口保持在前台，暂时不要移动鼠标。
+
+### 用语音填入指令
+
+点**麦克风**开始听写。首次使用请允许麦克风和语音识别。默认普通话，在 **Settings → Dictation** 中可以改为美式英语。支持的设备使用本机识别。若语言不可用，请在「系统设置 → 键盘 → 听写」中检查语言和输入设备。
+
+1. 先把光标放在要插入的位置，也可以选中要替换的文字。看到红色声波后开始说话。
+2. 点 **✓** 或按一次 <kbd>Return</kbd> 结束听写。暂停或识别结束都不会自动执行。点 **×** 或按 <kbd>Esc</kbd> 可在听写时恢复原稿。
+3. 检查人名、日期和文件名，等箭头重新出现后，点箭头或按 <kbd>Return</kbd> 执行。语音只负责输入，提交后的文字按普通指令处理。
+
+<a id="development"></a>
+
+## 参与开发
+
+从[悬浮栏](./Sources/Home.swift)和[应用选择](./Sources/AppTarget.swift)开始阅读。[视觉执行循环](./Sources/DiveLoop.swift)负责串联[窗口捕获](./Sources/DiveWindows.swift)、[模型与动作协议](./Sources/DiveProtocol.swift)和[输入执行](./Sources/DiveInput.swift)。[会话模块](./Sources/HomeConversation.swift)在内存中保留同一运行中应用最近三次请求的摘要和执行状态。
+
+### 从源码安装
 
 需要 **Apple 芯片的 Mac 和 macOS 15 或更高版本**。请安装包含 Swift 和 macOS 15 或更高版本 SDK 的 Xcode 或命令行工具。还没有工具时，可以运行 `xcode-select --install`。仓库处于私有状态时，请使用有访问权限的 GitHub 账号克隆。
 
@@ -87,45 +138,13 @@ open "$HOME/Applications/Glide.app"
 
 </details>
 
-<a id="setup"></a>
-
-## 首次配置
-
-1. 在悬浮栏输入 `打开 Safari`，按 <kbd>Return</kbd>。保持 **Target → Automatic**，单纯打开能识别的应用可以在本机完成，无需模型密钥。
-2. 点悬浮栏上的**滑杆图标**进入设置。在 **Model** 选择下表中的一个模型并配置凭据。项目不附带密钥。
-3. 执行视觉任务前，点设置里的 **Accessibility** 和 **Screen Recording**，前往「系统设置 → 隐私与安全性」，为 Glide 开启「辅助功能」和「屏幕与系统音频录制」。如果 macOS 提示重启应用，请退出并重新打开刚才授权的那一份。
-
-| 设置中的模型 | 配置方法 |
-| --- | --- |
-| **DeepSeek** · 默认 | 在 **Ark API key** 中填写火山方舟密钥。该密钥需要有权在方舟 Coding 接口调用 `deepseek-v4-1-flash-1214-261214`。 |
-| **GPT-6.3 Astra** | 在 **Portdan API key** 中填写能调用 `gpt-6.3-astra` 的密钥。请求发往第三方服务 `portdan.com`。 |
-| **Local GPT** | 另行安装并启动 CodexBridge，在 `http://127.0.0.1:8317/v1` 提供 `codex-local`。Glide 从 `~/Library/Application Support/CodexBridge/key` 读取密钥，桥接服务仍会调用云端 Codex。 |
-
-> [!IMPORTANT]
-> 视觉任务可能把指令、近期请求、动作记录、窗口截图和可见文字发给所选服务。Glide 可以直接点击、输入、保存文件和发送消息，执行过程中不会逐步确认。建议先在不含敏感信息的测试窗口试用。按 **Esc** 可以停止后续操作，已经发出的消息或保存的文件不会自动撤销。
-
-<a id="usage"></a>
-
-## 使用悬浮栏
-
-| 试着输入 | 操作提示 |
-| --- | --- |
-| `用 Chrome 搜索 SwiftUI` | Glide 会尝试自动打开目标应用。如果有重名，在 **Target** 中指定已打开的应用。 |
-| `打开第一条结果` | 在同一个应用里可以接着提要求。点 **New session** 清空对话并恢复自动选取应用。 |
-| `用 VS Code 在桌面新建一个 txt 文件，内容是 Hello world` | 使用新文件，完成后核对保存位置、文件名和内容。macOS 可能要求允许访问桌面。 |
-
-- **执行或改口** · 按 <kbd>Return</kbd> 或点箭头开始。执行中提交新指令，会取消当前任务并开始处理新请求。
-- **查看记录** · 点设置里的时钟图标打开 **Activity**。如果任务在切换窗口后停止，先把目标窗口切回前台，核对 **Target** 再试。
-- **手动接管** · 点 **Stop** 或按 <kbd>Esc</kbd>。初次使用建议保留 **Pointer → System**，执行时让目标窗口保持在前台，暂时不要移动鼠标。
-
-<a id="development"></a>
-
-## 参与开发
-
-从[悬浮栏](./Sources/Home.swift)和[应用选择](./Sources/AppTarget.swift)开始阅读。[视觉执行循环](./Sources/DiveLoop.swift)负责串联[窗口捕获](./Sources/DiveWindows.swift)、[模型与动作协议](./Sources/DiveProtocol.swift)和[输入执行](./Sources/DiveInput.swift)。[会话模块](./Sources/HomeConversation.swift)在内存中保留同一运行中应用最近三次请求的摘要和执行状态。切换模型会清空这段上下文。
+### 测试和打包
 
 | 命令 | 用途 |
 | --- | --- |
+| `./check-home.sh` | 检查悬浮栏伸缩、中文组字、连续输入、听写草稿及回车行为。 |
+| `./check-home.sh --speech` | 用系统合成的普通话和英语音频测试端侧识别，无需使用麦克风。 |
+| `./package.sh` | 在打包环境安装 `dmgbuild==2.0.0` 后，生成 `build/Glide.dmg` 和校验文件。 |
 | `./verify.sh` | 构建后检查解析、取消、匹配、文字识别和 12 个目标的点击表现。 |
 | `./live-test.sh` | 打开测试窗口，执行真实点击和输入。若系统提示，请给测试进程授权，测试时不要移动鼠标。 |
 | `./Artwork/render.sh` | 重新生成应用内置插画和图标。 |

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 extension Delegate {
     // Exercise the command field without recording audio or issuing a network
@@ -34,6 +35,42 @@ extension Delegate {
             guard !w.frame.contains(NSPoint(x:oldFrame.midX,y:oldFrame.midY)) else{throw Problem("Bar did not move.")}
             w.setFrameOrigin(oldFrame.origin)
             let before=s.gen
+            guard let field=w.firstResponder as? CommandTextView,field.promptVisible else{throw Problem("Placeholder missing.")}
+            field.setMarkedText("d",selectedRange:NSRange(location:1,length:0),replacementRange:field.selectedRange())
+            try await capture("marked")
+            s.submitDraft()
+            guard field.hasMarkedText(),!field.promptVisible,s.homeDraft.isEmpty,!s.running else{throw Problem("IME pre-edit leaked.")}
+            field.insertText("打",replacementRange:field.markedRange())
+            try await capture("committed")
+            guard !field.hasMarkedText(),s.homeDraft=="打",!field.promptVisible else{throw Problem("IME commit failed.")}
+            field.selectAll(nil)
+            field.deleteBackward(nil)
+            try await Task.sleep(for:.milliseconds(240))
+            guard field.promptVisible else{throw Problem("Placeholder did not return.")}
+            let sample="dsddddjksjdlsjfdkiklsdkjksjdkjlksdjsdlkjdsldkjs"
+            for char in sample {
+                field.insertText(String(char),replacementRange:field.selectedRange())
+                try await Task.sleep(for:.milliseconds(12))
+            }
+            try await capture("continuous")
+            guard w.frame.height==homeSize.height,w.frame.width>500,s.homeDraft==sample,field.string==sample,
+                  let container=field.textContainer,let layout=field.layoutManager,layout.usedRect(for:container).height<28 else {
+                throw Problem("Continuous input wrapped prematurely.")
+            }
+            print("IME PASS · marked text, commit, clear, continuous typing")
+            let voice=s.dictation
+            let first=voice.begin(s,selection:NSRange(location:0,length:sample.utf16.count))
+            voice.receive("修改",final:false,failed:false,token:first)
+            voice.receive("修改文字",final:false,failed:false,token:first)
+            guard s.homeDraft=="修改文字",!s.running else{throw Problem("Partial results appended or ran.")}
+            voice.cancel()
+            let second=voice.begin(s,selection:NSRange(location:0,length:sample.utf16.count))
+            voice.receive("迟到的结果",final:true,failed:false,token:first)
+            guard s.homeDraft==sample,voice.busy else{throw Problem("Late voice callback overwrote input.")}
+            voice.receive("保留文字",final:false,failed:false,token:second)
+            voice.receive("",final:false,failed:true,token:second)
+            guard s.homeDraft=="保留文字",!s.running,!s.alert,!voice.busy,s.gen==before else{throw Problem("Recognition interruption lost text.")}
+            print("DRAFT PASS · corrections, cancel, late callback, partial recovery")
             s.homeDraft="  "
             s.submitDraft()
             guard !s.busy,!s.alert,s.gen==before else{throw Problem("Empty command accepted.")}
@@ -60,18 +97,20 @@ extension Delegate {
             guard bounds.contains(w.frame),w.frame.height>homeSize.height+60,w.frame.height<=homeSize.height+90 else{throw Problem("Line limit failed.")}
             editor.selectAll(nil)
             editor.deleteBackward(nil)
-            try await Task.sleep(for:.milliseconds(120))
+            try await Task.sleep(for:.milliseconds(250))
             guard w.frame.size==homeSize else{throw Problem("Shrink failed.")}
             w.setFrameOrigin(oldFrame.origin)
             print("LAYOUT PASS · grow, center, wrap, screen edges, five-line limit, shrink")
             s.homeDraft="Show me my next meeting"
             try await capture("command")
             guard !s.busy,s.gen==before else{throw Problem("Typing ran the command.")}
-            s.diveModel = .astra
-            s.astraKey=""
+            try await checkSpeech(dir)
+            s.homeDraft="Show me my next meeting"
+            try await Task.sleep(for:.milliseconds(240))
+            s.key=""
             try send(36,"\r")
             try await Task.sleep(for:.milliseconds(180))
-            guard !s.busy,s.alert,s.note.contains("Portdan") else{throw Problem("Return did not reach model preflight.")}
+            guard !s.busy,s.alert,s.note.contains("方舟") else{throw Problem("Return did not reach model preflight.")}
             print("RETURN PASS · command field, explicit submission, empty input")
             s.status(Session.prompt)
             s.homeDraft=""
@@ -93,5 +132,36 @@ extension Delegate {
             print("TEXT HOME PASS · floating bar / Esc / console / restore")
             exit(0)
         }catch{print("TEXT HOME FAIL",error.localizedDescription);exit(1)}
+    }
+}
+
+extension Delegate {
+    // Optional, generated speech files only. Run through the same streaming
+    // request and draft handling as the mic. Never touch the live input node.
+    func checkSpeech(_ dir:URL)async throws {
+        for (name,locale,word) in [("mandarin","zh-CN","文件夹"),("english","en-US","calendar")] {
+            let file=dir.appendingPathComponent(name+".aiff")
+            guard FileManager.default.fileExists(atPath:file.path) else{continue}
+            let audio=try AVAudioFile(forReading:file)
+            let voice=session.dictation
+            let before=session.gen
+            session.homeDraft=""
+            let token=voice.begin(session,selection:nil)
+            let stream=try voice.connect(language:locale,token:token,hints:[])
+            while audio.framePosition<audio.length {
+                let buffer=AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:1024)!
+                try audio.read(into:buffer)
+                stream.append(buffer)
+                try await Task.sleep(for:.seconds(Double(buffer.frameLength)/audio.processingFormat.sampleRate))
+            }
+            session.submitDraft()
+            guard session.gen==before,!session.running else{throw Problem("Dictation started a task.")}
+            for _ in 0..<45 where voice.busy {try await Task.sleep(for:.milliseconds(100))}
+            guard session.homeDraft.lowercased().contains(word),!voice.busy,!session.running,before==session.gen else {
+                throw Problem("Voice check failed for "+locale+" · "+session.note+" · "+session.homeDraft)
+            }
+            print("VOICE PASS",locale,session.homeDraft)
+            session.homeDraft=""
+        }
     }
 }

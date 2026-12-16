@@ -17,9 +17,6 @@ struct Entry:Identifiable {
     @Published var diveModel:DiveModel = .ark {
         didSet {
             if oldValue != diveModel {conversation=HomeConversation()}
-            if simpleHome && !CommandLine.arguments.contains("--dive-test") && !CommandLine.arguments.contains("--home-check") {
-                UserDefaults.standard.set(diveModel == .local,forKey:"useCodexBridge")
-            }
         }
     }
     @Published var showAstra=false
@@ -53,6 +50,7 @@ struct Entry:Identifiable {
             status(Session.prompt)
         }
     }
+    let dictation=GlideDictation()
     @Published var homeDraft=""
     @Published var conversation=HomeConversation()
     @Published var text="" {

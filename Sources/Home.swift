@@ -1,37 +1,81 @@
 import SwiftUI
 import AppKit
 
-let homeSize=NSSize(width:320,height:60)
+let homeSize=NSSize(width:320,height:48)
+
 final class DiveWindow:NSWindow {
     private var anchor:NSPoint?
     private var lastLayout:NSRect?
+    private var motion:CADisplayLink?
+    private var startFrame=NSRect.zero
+    private var target=NSRect.zero
+    private var started:CFTimeInterval=0
+    weak var editor:CommandTextView?
 
     func fitCommand(_ draft:String,activity:Bool,running:Bool) {
-        guard styleMask == .borderless, let screen else{return}
+        guard !styleMask.contains(.titled),let screen else{return}
         let bounds=screen.visibleFrame.insetBy(dx:10,dy:10)
-        if lastLayout != frame {anchor=NSPoint(x:frame.midX,y:frame.maxY)}
+        if anchor==nil || lastLayout != frame {resetAnchor()}
         guard let anchor else{return}
-        let font=CommandEditor.font
-        let text=NSAttributedString(string:draft+"\u{200b}",attributes:[.font:font])
-        let measured=ceil(text.size().width)
-        // Reserve the drag margin, controls and caret. Short commands keep some breathing room.
-        let controls:CGFloat=24+5+42+9+12+(running ? 0:42)+(activity ? 32:0)
-        let natural=max(homeSize.width+measured*0.46,controls+measured)
+        let visible=editor.flatMap{$0.hasMarkedText() ? $0.string:nil} ?? draft
+        let measured=ceil((visible as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
+        // Match the insets, settings, microphone, activity and submit controls in Home.
+        let controls:CGFloat=65 + (running ? 0 : 70) + (activity ? 32 : 0)
+        let natural=max(homeSize.width+measured*0.48,controls+measured+46)
         let width=min(820,bounds.width,ceil(natural/2)*2)
-        let editorHeight=CommandEditor.height(draft,width:width-controls+12)
-        let height=homeSize.height+editorHeight-21+(running ? 14:0)
+        let editorHeight=CommandEditor.height(visible,width:width-controls-2)
+        let height=homeSize.height+editorHeight-21+(running ? 16:0)
         let x=min(max(round(anchor.x-width/2),bounds.minX),bounds.maxX-width)
         let y=min(max(anchor.y-height,bounds.minY),bounds.maxY-height)
         let next=NSRect(x:x,y:y,width:width,height:height)
-        guard next != frame else{return}
-        setFrame(next,display:true)
+        if motion != nil && next == target {return}
+        target=next
+        startFrame=frame
+        started=CACurrentMediaTime()
+        if frame==next || !isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            stopMotion()
+            applyFrame(next)
+        }else if motion==nil {
+            motion=displayLink(target:self,selector:#selector(step(_:)))
+            motion?.add(to:.main,forMode:.common)
+        }
+    }
+    func resetAnchor(){
+        stopMotion()
+        anchor=NSPoint(x:frame.midX,y:frame.maxY)
         lastLayout=frame
-        invalidateShadow()
+    }
+    func stopMotion(){
+        motion?.invalidate()
+        motion=nil
+    }
+    private func applyFrame(_ rect:NSRect){
+        if frame != rect {setFrame(rect,display:false)}
+        lastLayout=frame
+    }
+    @objc private func step(_ link:CADisplayLink){
+        // A drag or automatic move takes priority over an in-flight resize.
+        guard frame==lastLayout,isVisible else{resetAnchor();return}
+        let t=min(1,max(0,(CACurrentMediaTime()-started)/0.145))
+        let progress=1-pow(1-t,3)
+        func mix(_ a:CGFloat,_ b:CGFloat)->CGFloat{round(a+(b-a)*progress)}
+        let width=mix(startFrame.width,target.width)
+        let height=mix(startFrame.height,target.height)
+        if t>=1 {
+            stopMotion()
+            applyFrame(target)
+            invalidateShadow()
+        }else{
+            applyFrame(NSRect(x:mix(startFrame.midX,target.midX)-floor(width/2),
+                              y:mix(startFrame.maxY,target.maxY)-height,width:width,height:height))
+        }
     }
 
     override var canBecomeKey:Bool {true}
     override var canBecomeMain:Bool {true}
     func presentation(floating:Bool) {
+        stopMotion()
+        anchor=nil;lastLayout=nil
         styleMask=floating ? .borderless:[.titled,.closable,.miniaturizable,.fullSizeContentView]
         if !floating {titlebarAppearsTransparent=true;titleVisibility = .hidden;titlebarSeparatorStyle = .none}
         isOpaque=false;backgroundColor = .clear
@@ -44,7 +88,9 @@ final class DiveWindow:NSWindow {
 
 extension Session {
     func submitDraft() {
-        guard simpleHome,!homeDraft.clean.isEmpty else{return}
+        guard simpleHome,(window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
+        if dictation.busy {dictation.finish();return}
+        guard !homeDraft.clean.isEmpty else{return}
         if running {cancel(reason:"Updated instruction.")}
         let manual=selected
         text=homeDraft
@@ -87,17 +133,7 @@ extension Session {
         let visible=screen.visibleFrame
         let y=point.y>visible.midY ? visible.minY+22:visible.maxY-frame.height-22
         window.setFrameOrigin(NSPoint(x:frame.minX,y:y))
-    }
-}
-
-private extension DiveModel {
-    var title:String {self == .local ? "Local GPT":rawValue}
-    var destination:String {
-        switch self {
-        case .local:return "Codex cloud via CodexBridge"
-        case .ark:return "DeepSeek via Ark"
-        case .astra:return "Astra via Portdan"
-        }
+        (window as? DiveWindow)?.resetAnchor()
     }
 }
 
@@ -119,40 +155,42 @@ struct Home:View {
     @ObservedObject var s:Session
     @State private var settings=false
     @State private var history=false
-    @FocusState private var editing:Bool
+    @ObservedObject private var speech:GlideDictation
+    @AppStorage("dictationLocale") private var language="zh-CN"
+    init(s:Session){
+        self.s=s
+        speech=s.dictation
+    }
     private var active:Bool {s.running}
     private var subtitle:String {HomeEnglish.status(s.note)}
     private var ink:Color {s.dark ? .white:Color(rgb:0x142e56)}
-    private var activity:Bool {!active && s.note != Session.prompt}
+    private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
+    private var activity:Bool {!active && !speech.busy && s.note != Session.prompt}
     private var placeholder:String {
+        if speech.busy {return speech.prompt}
         if active {return "Add a follow-up…"}
         if s.selected==0,let name=s.followUpApp?.localizedName {return "Continue in "+name+"…"}
         return "What can I do?"
     }
     var body:some View {
         HStack(spacing:0){
-            Grip().frame(width:24).help("Drag to move Glide")
-            VStack(alignment:.leading,spacing:4) {
+            Grip().frame(width:19).help("Drag to move Glide")
+            VStack(alignment:.leading,spacing:3) {
                 GeometryReader { proxy in
-                    CommandEditor(draft:$s.homeDraft,color:ink,submit:run)
-                        .overlay(alignment:.leading) {
-                            if s.homeDraft.isEmpty {
-                                Text(placeholder).lineLimit(1).font(.system(size:16))
-                                    .foregroundStyle(ink.opacity(0.55)).allowsHitTesting(false)
-                            }
-                        }
-                        .frame(height:CommandEditor.height(s.homeDraft,width:proxy.size.width))
+                    CommandEditor(draft:$s.homeDraft,color:ink,prompt:placeholder,locked:speech.busy,
+                        resize:{fit($0)},submit:{s.submitDraft()})
+                        .frame(height:min(proxy.size.height,CommandEditor.height(s.homeDraft,width:max(1,proxy.size.width-2))))
                         .frame(maxHeight:.infinity)
                 }
-                    .help("Press Return to run")
-                    .onChange(of:s.homeDraft){_,_ in if !active {s.status(Session.prompt)}}
+                .help("Press Return to run")
+                .onChange(of:s.homeDraft){_,_ in if !active && !speech.busy && !s.alert {s.status(Session.prompt)}}
                 if active {
                     HStack(spacing:6){
                         ProgressView().controlSize(.mini)
                         Text(subtitle).lineLimit(1).truncationMode(.head).help(subtitle)
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 15:0)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 9:0)
             if activity {
                 Button{history=true}label:{
                     Image(systemName:s.alert ? "exclamationmark.circle.fill":"clock.arrow.circlepath")
@@ -160,41 +198,55 @@ struct Home:View {
                 }.buttonStyle(CircleButton()).accessibilityLabel("Activity")
             }
             if !active {
-                Button{settings=true}label:{Adjustments().foregroundStyle(s.dark ? Color.white.opacity(0.8):Color(rgb:0x7188a9))}
-                    .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
-                    .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
-                    .padding(.trailing,10)
+                if speech.busy {
+                    Button{speech.cancel()}label:{Image(systemName:"xmark").foregroundStyle(muted)}
+                        .buttonStyle(CircleButton()).help("Discard dictation (Esc)").accessibilityLabel("Discard dictation")
+                }else{
+                    Button{settings=true}label:{Adjustments().foregroundStyle(muted)}
+                        .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
+                        .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
+                }
+                Button{
+                    if speech.busy {speech.finish()}else{speech.start(s,language:language)}
+                }label:{
+                    Image(systemName:speech.busy ? "waveform":"mic")
+                        .symbolEffect(.variableColor.iterative,isActive:speech.phase == .listening)
+                        .foregroundStyle(speech.busy ? Color.red:muted)
+                }.buttonStyle(CircleButton()).padding(.trailing,6)
+                    .help(speech.busy ? "Finish dictation":"Dictate a command")
+                    .accessibilityLabel(speech.busy ? "Finish dictation":"Dictate")
             }
             Button{
                 if active {s.cancel(reason:"Stopped.")}
-                else if s.homeDraft.clean.isEmpty {editing=true}
-                else {run()}
+                else if speech.busy {speech.finish()}
+                else if s.homeDraft.clean.isEmpty,let w=s.window as? DiveWindow {w.makeFirstResponder(w.editor)}
+                else {s.submitDraft()}
             }label:{
                 ZStack {
                     Circle().fill(LinearGradient(colors:[Color(rgb:0x52d8ff),Color(rgb:0x2580fe),Color(rgb:0x3445f8)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                    if active {RoundedRectangle(cornerRadius:3).fill(.white).frame(width:14,height:14)}
-                    else {Image(systemName:"arrow.up").font(.system(size:21,weight:.semibold)).foregroundStyle(.white)}
-                }.frame(width:42,height:42).contentShape(Circle())
+                    if active {RoundedRectangle(cornerRadius:3).fill(.white).frame(width:12,height:12)}
+                    else if speech.phase == .finishing || speech.phase == .preparing {ProgressView().controlSize(.small).colorScheme(.dark)}
+                    else {Image(systemName:speech.busy ? "checkmark":"arrow.up").font(.system(size:17,weight:.semibold)).foregroundStyle(.white)}
+                }.frame(width:34,height:34).contentShape(Circle())
             }.buttonStyle(.plain)
-                .opacity(!active && s.homeDraft.clean.isEmpty ? 0.85:1)
-                .accessibilityLabel(active ? "Stop":"Run")
-                .help(active ? "Stop (Esc)":s.homeDraft.clean.isEmpty ? "Type a command":"Run (Return)")
-        }.padding(.trailing,9)
+                .opacity(!active && !speech.busy && s.homeDraft.clean.isEmpty ? 0.85:1)
+                .accessibilityLabel(active ? "Stop":speech.busy ? "Finish dictation":"Run")
+                .help(active ? "Stop (Esc)":speech.busy ? "Finish dictation and review":"Run (Return)")
+        }.padding(.trailing,7)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(Grip()).background(s.dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:30))
-        .clipShape(RoundedRectangle(cornerRadius:30))
+        .background(Grip()).background(s.dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:24))
+        .clipShape(RoundedRectangle(cornerRadius:24))
         .popover(isPresented:$history,arrowEdge:.bottom){HomeHistory(s:s)}
-        .onAppear {editing=true}
         .onChange(of:s.homeDraft,initial:true){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
         .onChange(of:active){_,_ in fit()}
         .onChange(of:s.alert){_,alert in if alert && !active {history=true}}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
+            if speech.phase == .listening {speech.finish()}
+        }
     }
-    private func fit(){
-        (s.window as? DiveWindow)?.fitCommand(s.homeDraft,activity:activity,running:active)
-    }
-    private func run(){
-        s.submitDraft()
+    private func fit(_ draft:String?=nil){
+        (s.window as? DiveWindow)?.fitCommand(draft ?? s.homeDraft,activity:activity,running:active)
     }
 }
 
@@ -236,7 +288,7 @@ struct Home:View {
         if text.contains("应用") {return "Check the app name or select a target in Settings."}
         if text.contains("窗口") || text.contains("画面") {return "Check the target window and try again."}
         if text.contains("协议") || text.contains("模型") {return "The model could not complete this step."}
-        return "Task stopped. See Advanced tools for details."
+        return "Task stopped. Check Activity for details."
     }
 }
 
@@ -270,6 +322,7 @@ private struct HomeHistory:View {
 }
 private struct HomeSettings:View {
     @ObservedObject var s:Session
+    @AppStorage("dictationLocale") private var language="zh-CN"
     @Binding var isPresented:Bool
     @Binding var history:Bool
     func access(_ name:String,_ label:String,_ enabled:Bool)->some View{
@@ -290,19 +343,22 @@ private struct HomeSettings:View {
                 Button{s.dark.toggle()}label:{Image(systemName:s.dark ? "sun.max":"moon")}.help("Change appearance")
                 Button{isPresented=false}label:{Image(systemName:"xmark")}.help("Close")
             }.buttonStyle(CircleButton())
-            Picker("Model",selection:$s.diveModel){
-                ForEach(DiveModel.allCases,id:\.self){m in Text(m.title).tag(m)}
+            HStack {
+                Text("DeepSeek").fontWeight(.medium)
+                Spacer()
+                Text("via Ark").foregroundStyle(.secondary)
             }
-            if s.diveModel == .local {BridgeStatus()}
-            else if s.diveModel == .astra {SecureField("Portdan API key",text:$s.astraKey)}
-            else {
-                HStack {
-                    SecureField("Ark API key",text:$s.key)
-                    if s.key.isEmpty && s.localArkFile != nil {Button("Load key"){s.loadLocalArk()}.controlSize(.small)}
-                }
+            HStack {
+                SecureField("Ark API key",text:$s.key).textFieldStyle(.roundedBorder)
+                if s.key.isEmpty && s.localArkFile != nil {Button("Load key"){s.loadLocalArk()}.controlSize(.small)}
             }
-            Text("Commands, recent requests for this app, actions and window images go to "+s.diveModel.destination+".")
+            Text("Visual tasks share commands, recent context and window images with DeepSeek via Ark.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            Picker("Dictation",selection:$language){
+                Text("中文（普通话）").tag("zh-CN")
+                Text("English (US)").tag("en-US")
+            }
             Picker("Target",selection:$s.selected){
                 Text("Automatic").tag(pid_t(0))
                 ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}
@@ -326,28 +382,10 @@ private struct HomeSettings:View {
             }
             Divider()
             HStack{
-                Button("Advanced tools…"){isPresented=false;DispatchQueue.main.async{s.showHome(false)}}
+                Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)
                 Spacer()
                 Button("Quit Glide"){NSApp.terminate(nil)}
             }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
         }.padding(18).frame(width:354).onAppear{s.refresh()}
-    }
-}
-
-private struct BridgeStatus:View {
-    @State private var revision=0
-    @State private var message="Checking connection…"
-    @State private var checking=true
-    var body:some View {
-        HStack{
-            Text(message).font(.caption).fixedSize(horizontal:false,vertical:true)
-            Spacer()
-            Button("Retry"){revision+=1}.disabled(checking).controlSize(.small)
-        }.task(id:revision){
-            checking=true
-            defer{checking=false}
-            do{try await CodexBridge.check();message="codex-local · Connected"}
-            catch{if !Task.isCancelled {message=HomeEnglish.status(error.localizedDescription)}}
-        }
     }
 }

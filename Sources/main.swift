@@ -7,7 +7,7 @@ import AppKit
     var monitor:Any?
     func applicationDidFinishLaunching(_ n:Notification){
         if CommandLine.arguments.contains("--check-cross") || CommandLine.arguments.contains("--verify") {session.page=0}
-        let mode=CommandLine.arguments.dropFirst().first
+        let mode=CommandLine.arguments.dropFirst().first.flatMap{$0.hasPrefix("--") ? $0:nil}
         if mode=="--verify-agent" || mode=="--check-terra" {
             session.url=Terra.endpoint;session.model=Terra.model
         }
@@ -45,7 +45,6 @@ import AppKit
         NSApp.mainMenu=menu
         session.simpleHome=mode==nil || ["--ark-key-stdin","--astra-key-stdin","--codex-local","--restore-draft","--home-check"].contains(mode ?? "")
         if mode=="--dive-test",CommandLine.arguments.dropFirst(2).first=="local" {session.simpleHome=true}
-        if (mode==nil || mode=="--restore-draft") && UserDefaults.standard.bool(forKey:"useCodexBridge") {session.diveModel = .local}
         if session.simpleHome {session.axMode=true;session.appVision=true}
         let launchSize=session.simpleHome ? homeSize:fullSize
         w=DiveWindow(contentRect:NSRect(origin:.zero,size:launchSize),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -90,6 +89,11 @@ import AppKit
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ [weak self] event in
+            if event.keyCode==53,let s=self?.session,s.dictation.busy {s.dictation.cancel();return nil}
+            if [36,76].contains(event.keyCode),let s=self?.session,s.dictation.busy,event.window==s.window {
+                if !event.isARepeat {s.dictation.finish()}
+                return nil
+            }
             if event.keyCode==36,event.modifierFlags.intersection(.deviceIndependentFlagsMask)==[.command],
                let s=self?.session,s.simpleHome,event.window==s.window {
                 if !event.isARepeat {s.submitDraft()}
@@ -258,7 +262,7 @@ import AppKit
         session.refresh()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ n:Notification){session.cancel();Terra.shared.stop()}
+    func applicationWillTerminate(_ n:Notification){session.dictation.cancel();session.cancel();Terra.shared.stop()}
     func snapshot(_ dest:URL)throws ->CGImage{
         guard let v=w.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw Problem("view missing")}
         v.cacheDisplay(in:v.bounds,to:rep)

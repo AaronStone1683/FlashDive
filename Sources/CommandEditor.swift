@@ -1,11 +1,53 @@
 import AppKit
 import SwiftUI
 
+// Composition lives in AppKit before a SwiftUI binding sees any text.
+final class CommandTextView:NSTextView {
+    var prompt="" {didSet{if prompt != oldValue {needsDisplay=true}}}
+    var promptVisible:Bool {string.isEmpty && !hasMarkedText()}
+    var changed:((CommandTextView)->Void)?
+    override func viewDidMoveToWindow(){
+        super.viewDidMoveToWindow()
+        (window as? DiveWindow)?.editor=self
+    }
+    override func draw(_ dirtyRect:NSRect){
+        if promptVisible {
+            let style=NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            let attributes:[NSAttributedString.Key:Any]=[
+                .font:CommandEditor.font,.foregroundColor:(textColor ?? .labelColor).withAlphaComponent(0.54),
+                .paragraphStyle:style
+            ]
+            (prompt as NSString).draw(in:visibleRect,withAttributes:attributes)
+        }
+        super.draw(dirtyRect)
+    }
+    private func signalChange(){
+        needsDisplay=true
+        changed?(self)
+    }
+    override func setMarkedText(_ value:Any,selectedRange:NSRange,replacementRange:NSRange){
+        super.setMarkedText(value,selectedRange:selectedRange,replacementRange:replacementRange)
+        signalChange()
+    }
+    override func unmarkText(){
+        super.unmarkText()
+        signalChange()
+    }
+    override func didChangeText(){
+        super.didChangeText()
+        signalChange()
+    }
+}
+
 // A field editor shared by NSTextField can keep its old wrapping width when
 // the borderless window grows. This text view always tracks its own viewport.
 struct CommandEditor:NSViewRepresentable {
     @Binding var draft:String
     let color:Color
+    let prompt:String
+    let locked:Bool
+    let resize:(String)->Void
     let submit:()->Void
     static let font=NSFont.systemFont(ofSize:16)
     static var paragraph:NSParagraphStyle {
@@ -34,9 +76,9 @@ struct CommandEditor:NSViewRepresentable {
     final class Coordinator:NSObject,NSTextViewDelegate {
         var parent:CommandEditor
         init(_ parent:CommandEditor){self.parent=parent}
-        func textDidChange(_ notification:Notification){
-            guard let view=notification.object as? NSTextView else{return}
-            parent.draft=view.string
+        func changed(_ view:CommandTextView){
+            if !view.hasMarkedText(),view.string != parent.draft {parent.draft=view.string}
+            parent.resize(view.string)
         }
         func textView(_ textView:NSTextView,doCommandBy selector:Selector)->Bool {
             guard selector == #selector(NSResponder.insertNewline(_:)),!textView.hasMarkedText() else{return false}
@@ -50,7 +92,8 @@ struct CommandEditor:NSViewRepresentable {
         let scroll=NSScrollView(frame:NSRect(x:0,y:0,width:100,height:21))
         scroll.drawsBackground=false
         scroll.borderType = .noBorder
-        let view=NSTextView(frame:scroll.contentView.bounds)
+        let view=CommandTextView(frame:scroll.contentView.bounds)
+        view.changed={ [weak coordinator=context.coordinator] view in coordinator?.changed(view) }
         view.isRichText=false
         view.drawsBackground=false
         view.focusRingType = .none
@@ -77,11 +120,14 @@ struct CommandEditor:NSViewRepresentable {
     }
     func updateNSView(_ scroll:NSScrollView,context:Context) {
         context.coordinator.parent=self
-        guard let view=scroll.documentView as? NSTextView else{return}
+        guard let view=scroll.documentView as? CommandTextView else{return}
+        view.prompt=prompt
+        if view.isEditable==locked {view.isEditable = !locked}
         if view.textColor != NSColor(color) {view.textColor=NSColor(color)}
         view.insertionPointColor = .systemBlue
         if view.string != draft && !view.hasMarkedText() {
             view.string=draft
+            view.needsDisplay=true
             view.textStorage?.addAttribute(.paragraphStyle,value:Self.paragraph,range:NSRange(location:0,length:draft.utf16.count))
             view.setSelectedRange(NSRange(location:draft.utf16.count,length:0))
             DispatchQueue.main.async {view.scrollRangeToVisible(view.selectedRange())}

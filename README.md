@@ -5,13 +5,17 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+</p>
+
 <h3 align="center">Give your Mac a task. Follow up in the same bar.</h3>
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Version 0.20.1" src="https://img.shields.io/badge/version-0.20.1-367FCF?style=flat-square">
+  <img alt="Version 0.21.0" src="https://img.shields.io/badge/version-0.21.0-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -44,7 +48,54 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
 
 <a id="install"></a>
 
-## Install from source
+## Install Glide
+
+1. [Download Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
+2. Open the disk image and drag **Glide** into **Applications**. Eject the image and launch Glide from Applications. The disk image includes the app and its resources. No source checkout, Xcode or command line tools are required.
+3. If upgrading, quit the earlier app first. Glide has a separate app identity from OpenDive, so grant access to Glide and enter your own key.
+
+This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
+
+<a id="setup"></a>
+
+## First run
+
+1. Type `Open Safari` and press <kbd>Return</kbd>. With **Target → Automatic**, a recognized app launch runs locally without a model key.
+2. Click the **sliders** and enter your **Ark API key**. Visual tasks use **DeepSeek** through Volcengine Ark. The key needs access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Glide ships without keys. You may need to re-enter yours after a restart.
+3. For visual tasks, use **Accessibility** and **Screen Recording** in Settings to open the corresponding panes under **System Settings → Privacy & Security**. Enable Glide for both, then quit and reopen the same copy if macOS requests it.
+
+> [!IMPORTANT]
+> Visual tasks can send your command, recent requests, action history, window images and visible text to DeepSeek via Ark. Glide can click, type, save files and send messages without asking at every step. Start in a test window with non-sensitive data. **Esc** stops further actions. It cannot undo a send or a save.
+
+<a id="usage"></a>
+
+## Use the floating bar
+
+| Try typing | What to watch for |
+| --- | --- |
+| `In Chrome, search for SwiftUI` | Glide can open the app automatically. If two apps have similar names, pick the running app under **Target**. |
+| `Open the first result` | Follow up in the same app. **New session** clears the conversation and restores automatic targeting. |
+| `In VS Code, create a new txt file on the Desktop containing Hello world` | Use a fresh file. Check the saved name, location and contents. macOS may ask for Desktop access. |
+
+- **Run or redirect** · Press <kbd>Return</kbd> or click the arrow to run. Submitting a new instruction during a task cancels the current run and starts the new request.
+- **Review** · Click the clock in Settings for **Activity**. If a task stops after a window change, bring the target window forward and check **Target** before retrying.
+- **Take over** · Click **Stop** or press <kbd>Esc</kbd>. Leave the target window in front and the pointer idle while Glide works. Keep **Pointer → System** for the first run.
+
+### Dictate a command
+
+Click the **microphone** and grant Microphone and Speech Recognition access when prompted. **Settings → Dictation** offers Mandarin by default and US English. Recognition runs on device. If your language is unavailable, check **System Settings → Keyboard → Dictation** and your input device.
+
+1. Position the caret or select text to replace. Start speaking when the red waveform appears.
+2. Click **✓** or press <kbd>Return</kbd> once to finish dictation. Pauses and recognition results never run a task. Click **×** or press <kbd>Esc</kbd> while dictating to restore the original draft.
+3. Review names, dates and file paths. When the arrow returns, click it or press <kbd>Return</kbd> to run the edited command. Submitted text follows the same path as typed instructions.
+
+<a id="development"></a>
+
+## Development
+
+Start with the [floating bar](./Sources/Home.swift) and [app selection](./Sources/AppTarget.swift). The [visual loop](./Sources/DiveLoop.swift) connects [window capture](./Sources/DiveWindows.swift), the [model and action protocol](./Sources/DiveProtocol.swift) and [input dispatch](./Sources/DiveInput.swift). The [conversation](./Sources/HomeConversation.swift) keeps up to three short requests and their outcomes in memory for the same running app.
+
+### Install from source
 
 Use an **Apple silicon Mac running macOS 15 or later**. Install Xcode or the Command Line Tools with Swift and the macOS 15 SDK or newer. Run `xcode-select --install` if you need the tools. Cloning a private repository requires a GitHub account with access.
 
@@ -87,45 +138,13 @@ For a quick build, run `./build.sh` again. macOS may ask for permissions again a
 
 </details>
 
-<a id="setup"></a>
-
-## First run
-
-1. Type `Open Safari` and press <kbd>Return</kbd>. With **Target → Automatic**, a recognized app launch runs locally without a model key.
-2. Click the **sliders** in the bar. Under **Model**, choose a provider below and configure its credentials. Glide ships without keys.
-3. For visual tasks, use **Accessibility** and **Screen Recording** in Settings to open the corresponding panes under **System Settings → Privacy & Security**. Enable Glide for both, then quit and reopen the same copy if macOS requests it.
-
-| Model in Settings | What you need |
-| --- | --- |
-| **DeepSeek** · default | A Volcengine Ark API key with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Enter it in **Ark API key**. |
-| **GPT-6.3 Astra** | A **Portdan API key** with access to `gpt-6.3-astra`. This route uses the third-party service at `portdan.com`. |
-| **Local GPT** | A separately installed CodexBridge running at `http://127.0.0.1:8317/v1`, serving `codex-local`. Glide reads `~/Library/Application Support/CodexBridge/key`. The bridge uses Codex in the cloud. |
-
-> [!IMPORTANT]
-> Visual tasks can send your command, recent requests, action history, window images and visible text to the selected provider. Glide can click, type, save files and send messages without asking at every step. Start in a test window with non-sensitive data. **Esc** stops further actions. It cannot undo a send or a save.
-
-<a id="usage"></a>
-
-## Use the floating bar
-
-| Try typing | What to watch for |
-| --- | --- |
-| `In Chrome, search for SwiftUI` | Glide can open the app automatically. If two apps have similar names, pick the running app under **Target**. |
-| `Open the first result` | Follow up in the same app. **New session** clears the conversation and restores automatic targeting. |
-| `In VS Code, create a new txt file on the Desktop containing Hello world` | Use a fresh file. Check the saved name, location and contents. macOS may ask for Desktop access. |
-
-- **Run or redirect** · Press <kbd>Return</kbd> or click the arrow to run. Submitting a new instruction during a task cancels the current run and starts the new request.
-- **Review** · Click the clock in Settings for **Activity**. If a task stops after a window change, bring the target window forward and check **Target** before retrying.
-- **Take over** · Click **Stop** or press <kbd>Esc</kbd>. Leave the target window in front and the pointer idle while Glide works. Keep **Pointer → System** for the first run.
-
-<a id="development"></a>
-
-## Development
-
-Start with the [floating bar](./Sources/Home.swift) and [app selection](./Sources/AppTarget.swift). The [visual loop](./Sources/DiveLoop.swift) connects [window capture](./Sources/DiveWindows.swift), the [model and action protocol](./Sources/DiveProtocol.swift) and [input dispatch](./Sources/DiveInput.swift). The [conversation](./Sources/HomeConversation.swift) keeps up to three short requests and their outcomes in memory for the same running app. Switching models clears this context.
+### Checks and packaging
 
 | Command | Purpose |
 | --- | --- |
+| `./check-home.sh` | Check bar resizing, marked text, rapid typing, draft recovery and Return behavior. |
+| `./check-home.sh --speech` | Include on-device recognition of synthesized Mandarin and English samples without recording a microphone. |
+| `./package.sh` | With `dmgbuild==2.0.0` on your packaging path, build `build/Glide.dmg` and its checksum. |
 | `./verify.sh` | After building, run local checks for parsing, cancellation, matching, OCR and a 12-target click exercise. |
 | `./live-test.sh` | Open a test window and exercise real clicks and typing. Allow the test runner access if prompted and leave the pointer idle. |
 | `./Artwork/render.sh` | Regenerate the bundled artwork and app icon. |
