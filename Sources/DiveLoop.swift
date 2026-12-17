@@ -1,5 +1,11 @@
 import AppKit
 
+struct DiveReview:LocalizedError {
+    static let prefix="Review needed · "
+    let message:String
+    var errorDescription:String? {Self.prefix+(message.isEmpty ? "Please review the current screen.":message)}
+}
+
 // The file check only supplies a permitted filename and verifies the result.
 // No directory listing, window title or document contents enter the model request.
 struct VisualFile {
@@ -100,7 +106,8 @@ struct DocumentProgress {
     var document=DocumentProgress()
     let clock=TaskClock.snapshot()
     let dates:[TaskDate]
-    private(set) var recovery=Recovery()
+    private var corrections=0
+    private var lastClick:(action:DiveAction,surface:DiveSurface,image:CGImage)?
     var steps=0,revision=0,misses=0,repeats=0
     var reason="初始观察"
     var app:NSRunningApplication {windows.app}
@@ -130,7 +137,6 @@ struct DocumentProgress {
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
-        info["recovery"]=recovery.payload
         if !dates.isEmpty {info["dates"]=dates.map(\.fields)}
         if !labels.isEmpty {
             info["landmarks"]=labels.filter{(1...36).contains($0.text.count)}.prefix(64).map{ w in
@@ -153,12 +159,19 @@ struct DocumentProgress {
         completedFile=file.url
         return true
     }
-    private func redirect(_ signal:RecoverySignal,_ state:DiveObservation,proposal:String?=nil)throws->Result {
-        try check()
-        try recovery.schedule(signal,window:state.surface.id,last:history.last,proposed:proposal)
-        reason="未派发新动作，核对历史与当前截图。"
-        if let stage=recovery.stage {report(stage.title+" · "+String(recovery.attempts)+"/3")}
+    private func replan(_ message:String)throws->Result {
+        corrections+=1
+        guard corrections<=2 else{throw Problem("重新规划未解决问题。"+message)}
+        reason="未执行上一个建议。"+message
+        report(reason+" · 重新截图")
         return .observe
+    }
+    private func repeatedClick(_ action:DiveAction,_ state:DiveObservation)->Bool {
+        guard action.verb == .click,let old=lastClick,old.surface==state.surface,
+              action.isNearbyClick(old.action) else{return false}
+        guard let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
+        let point=CGRect(x:x/1000-0.06,y:y/1000-0.04,width:0.12,height:0.08)
+        return !regionChanged(old.image,state.shot.image,point.intersection(CGRect(x:0,y:0,width:1,height:1)))
     }
     func run()async throws {
         defer{windows.stop()}
@@ -171,19 +184,17 @@ struct DocumentProgress {
                 try check()
                 if try verifiedFile(){return}
                 revision+=1
-                recovery.observed(state)
                 let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
-                let rules=DiveAction.policy(document:file != nil,dates:!dates.isEmpty,
-                                            landmarks:!labels.isEmpty,recovering:recovery.attempts>0)
-                let request=try model.request(policy:rules,input:payload(state,labels:labels),jpeg:state.image,key:secret)
-                session.beginVisualWait(frame:revision,model:model.rawValue,token:token,phase:recovery.stage?.title)
+                let request=try model.request(policy:DiveAction.rules,input:payload(state,labels:labels),jpeg:state.image,key:secret)
+                session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 if try await consume(request,state) == .finished{return}
                 retries=0
                 try await Task.sleep(for:.milliseconds(220))
                 try check()
                 if try verifiedFile(){return}
-            } catch let handoff as RecoveryHandoff {
-                throw handoff
+            } catch let review as DiveReview {
+                // A model handoff is terminal, even if its reason mentions HTTP 5xx.
+                throw review
             } catch let miss as VisualMiss {
                 session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
                 try await recover(miss)
@@ -228,55 +239,50 @@ struct DocumentProgress {
                 session.updateVisualWait(token:token)
             case .end:
                 session.endVisualWait(token:token)
-                guard finish else{throw Problem("没有可核实的已执行动作。")}
-                if history.isEmpty {
-                    return try redirect(.replan("No action has run. Check the goal and find the first step."),state,proposal:"hangup")
-                }
-                if file != nil,try !verifiedFile(){return try redirect(.replan("尚未验证目标文件，请核实保存目录和完整文件名。"),state,proposal:"hangup")}
+                guard finish,!history.isEmpty else{throw Problem("没有可核实的已执行动作。")}
+                if file != nil,try !verifiedFile(){return try replan("尚未验证目标文件，请核实保存目录和完整文件名。")}
                 return .finished
             case .line(let suggested):
                 var action=suggested
                 var clickLabel:String?
                 if suggested.verb == .click,suggested.args.count==1 {
-                    // OCR is a local step, outside the model response timer.
                     session.endVisualWait(token:token)
                     session.status("Locating control…")
                     let label=String(suggested.args[0].dropFirst())
                     let words=try await words(in:state)
                     try check();try windows.validate(state)
                     guard let click=try DiveAction.locate(label,in:words) else{
-                        return try redirect(.replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。"),state,proposal:suggested.row)
+                        return try replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。")
                     }
                     action=click;clickLabel=label
                 }
                 if action.verb == .hangup {finish=true;continue}
                 session.endVisualWait(token:token)
-                if let signal=RecoverySignal(action) {return try redirect(signal,state)}
+                if action.verb == .confirm {throw DiveReview(message:action.args.joined(separator:","))}
                 if action.verb == .wait || action.verb == .screenshot {
-                    if recovery.repeatedWait() {
-                        return try redirect(.replan("Repeated observations without an action. Check for an alternative."),state)
-                    }
                     try await Task.sleep(for:.milliseconds(Int(action.args.first ?? "") ?? 350))
                     reason="模型请求新截图";return .observe
                 }
                 guard steps<20 else{throw Problem("达到 20 步上限。")}
                 if try verifiedFile(){return .finished}
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
-                    return try redirect(.replan(fix),state,proposal:suggested.row)
+                    return try replan(fix)
                 }
-                if let reason=recovery.rejection(action,on:state) {
-                    return try redirect(.replan(reason),state,proposal:suggested.row)
+                if repeatedClick(action,state) {
+                    return try replan("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
                 }
                 var count=history.last==action.row && action.verb != .click ? repeats+1:0
                 if action.verb == .scroll,let old=scrollSource,
                    regionChanged(old,state.shot.image,CGRect(x:0,y:0,width:1,height:1)) {count=0}
                 if count>=3 || (count>0 && (![.scroll,.press].contains(action.verb) || action.row=="press,enter")){
-                    return try redirect(.replan("Repeated action blocked. Check for an alternative."),state,proposal:suggested.row)
+                    throw Problem("阻止连续重复动作 · "+action.verb.rawValue)
                 }
                 let terminal=try await perform(action,state,label:clickLabel)
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
                 if file != nil {document.dispatched(action,window:state.surface.id)}
-                recovery.dispatched(action,on:state)
+                if action.verb == .click {lastClick=(action,state.surface,state.shot.image)}
+                else if ![.move,.canvas].contains(action.verb) {lastClick=nil}
+                corrections=0
                 steps+=1;misses=0;repeats=count;history.append(suggested.row)
                 report("执行 \(steps) · "+action.row)
                 if terminal {return .finished}
@@ -391,7 +397,7 @@ extension Session {
                 guard gen==token else{return}
                 let summary=runner.completedFile.map{"已保存并验证 · "+$0.path} ?? "模型结束 · \(runner.steps) 步 · \(runner.revision) 轮观察"
                 status(summary);log(Entry(title:summary,detail:diveModel.rawValue))
-            }catch let handoff as RecoveryHandoff {
+            }catch let handoff as DiveReview {
                 guard gen==token else{return}
                 if simpleHome {pendingRequest=goal}
                 recordIssue(handoff.localizedDescription,source:diveModel.rawValue)

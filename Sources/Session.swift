@@ -79,9 +79,9 @@ struct Entry:Identifiable {
     @Published var history=false
     @Published var rows:[Entry]=[]
     private var visualWait:(id:UUID,token:Int,frame:Int,started:Double)?
-    func beginVisualWait(frame:Int,model:String,token:Int,phase:String?=nil) {
+    func beginVisualWait(frame:Int,model:String,token:Int) {
         guard running,gen==token else{return}
-        let title=phase ?? "第 \(frame) 帧 · 等待 \(model)"
+        let title="第 \(frame) 帧 · 等待 \(model)"
         let row=Entry(title:title,detail:"已等 0 秒",pending:true)
         visualWait=(row.id,token,frame,timeNow())
         status(title);log(row)

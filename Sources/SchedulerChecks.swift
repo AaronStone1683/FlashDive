@@ -106,7 +106,6 @@ import AppKit
               (try? named.destination(in:testDir))==nil,try String(contentsOf:initialFile,encoding:.utf8)=="original" else{throw bad}
         try checkCreatePanel(in:testDir)
         try diveProtocol()
-        try recoveryChecks()
         try visualWaitHistory()
         print("EDITOR DOCUMENT PASS")
         print("AUTOMATIC APP TARGET PASS")

@@ -116,7 +116,7 @@ extension Delegate {
             s.status(Session.prompt)
             try await Task.sleep(for:.milliseconds(80))
             s.running=true
-            let review=RecoveryHandoff(kind:.confirm,message:"Check the saved file.").localizedDescription
+            let review=DiveReview(message:"Check the saved file.").localizedDescription
             s.recordIssue(review,source:"Test")
             s.running=false
             try await Task.sleep(for:.milliseconds(330))

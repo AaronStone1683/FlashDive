@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.2" src="https://img.shields.io/badge/source-0.22.2-367FCF?style=flat-square">
+  <img alt="Source 0.22.3" src="https://img.shields.io/badge/source-0.22.3-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -83,11 +83,11 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 
 ### When a task gets stuck
 
-Source builds of v0.22.2 keep one action per observation. When the target is missing or a repeated click would hit an unchanged area, Glide checks the window again and gives DeepSeek the failure reason and action history. It allows up to three recovery rounds per blockage. Every round uses DeepSeek with thinking disabled. Click the clock to open **Activity**. Glide logs recovery attempts, verification results and errors there without opening a popover or requesting focus.
+Glide v0.22.3 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
-If Glide needs input, requires approval or reaches the retry limit, read the reason in **Activity**. **Edit original request** restores the instruction to an empty bar for review. Check what already happened before resubmitting, especially after a possible send or save. Pressing **Esc** or taking over stops recovery along with the task.
+Click the clock to open **Activity**. Errors stay in the log without opening a popover. When the model hands control back, **Edit original request** restores the instruction to an empty bar for review. Check what already happened before resubmitting, especially after a possible send or save. Pressing **Esc** or taking over stops the task.
 
 ### Dictate a command
 

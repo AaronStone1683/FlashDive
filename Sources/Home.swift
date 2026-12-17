@@ -251,10 +251,7 @@ struct Home:View {
 @MainActor private enum HomeEnglish {
     static func status(_ text:String)->String {
         if text==Session.prompt {return "Ready"}
-        if RecoveryHandoff.isNotice(text) {return text}
-        if [Recovery.Stage.observe,.replan].contains(where:{text.hasPrefix($0.title)}) {
-            return text.replacingOccurrences(of:"已等 ",with:"").replacingOccurrences(of:" 秒",with:"s")
-        }
+        if text.hasPrefix(DiveReview.prefix) {return text}
         if text.contains("缩短指令") {return "Keep your command within 1,000 characters."}
         guard text.range(of:"[\\p{Han}]",options:.regularExpression) != nil else{return text}
         let n=text.split(whereSeparator:{!$0.isNumber}).map(String.init)

@@ -12,7 +12,7 @@ extension Delegate {
         do {
             let local=mode=="local"
             let key=local ? "" : (readLine() ?? "").clean
-            guard local || !key.isEmpty && ["vision","virtual","deepseek","chrome","recovery"].contains(mode) else{throw Problem("缺少测试参数。")}
+            guard local || !key.isEmpty && ["vision","virtual","deepseek","chrome"].contains(mode) else{throw Problem("缺少测试参数。")}
             if local {
                 try await CodexBridge.check()
                 print("BRIDGE MODELS PASS")
@@ -36,27 +36,12 @@ extension Delegate {
             }else{app=try await demo.open(mode:"--vision-direct")}
             session.axMode=true;session.appVision=true
             if local {session.diveModel = .local}
-            else if ["deepseek","chrome","recovery"].contains(mode){session.diveModel = .ark;session.key=key}else{session.diveModel = .astra;session.astraKey=key}
+            else if mode=="deepseek" || mode=="chrome"{session.diveModel = .ark;session.key=key}else{session.diveModel = .astra;session.astraKey=key}
             session.pointer=mode=="virtual" ? .virtual:.system
             session.text=mode=="chrome" ? "在 Chrome 打开 baidu.com，搜索 DeepSeek，直到看见搜索结果。":"在关键词输入框输入「Glide」，按回车，等「确定」按钮出现后点击它。看到「预览完成」就停止。"
             session.apps=[app];session.selected=app.processIdentifier
             guard session.target==app else{throw Problem("未绑定隔离测试进程。")}
-            if mode=="recovery" {
-                // Force three no-action turns before a real, isolated Ark run.
-                session.running=true
-                session.watchOperator(token:session.gen)
-                try await session.activate(app,visual:true)
-                let runner=try DiveLoop(session,app:app,token:session.gen)
-                defer{runner.windows.stop()}
-                for row in ["confirm,未看到目标输入框","retry,画面不清晰","replan,当前路径无效"] {
-                    let frame=try await runner.windows.observe()
-                    try await replay([row],runner:runner,frame:frame)
-                }
-                guard runner.steps==0,runner.recovery.stage == .replan,runner.recovery.attempts==3 else{throw Problem("Recovery escalation failed.")}
-                try await runner.run()
-                session.status("模型结束 · recovery")
-                session.running=false
-            }else if local {
+            if local {
                 session.simpleHome=true
                 session.runHomeCommand()
             }else{session.startDive()}
@@ -82,7 +67,7 @@ extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,Glide"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","retry","replan,受阻","ask,哪一天","confirm,检查","wait,300","screenshot","hangup"]
+        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
@@ -90,7 +75,7 @@ extension SchedulerChecks {
             kinds.insert(action.verb)
         }
         guard kinds==Set(DiveVerb.allCases) else{throw bad}
-        for invalid in ["ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
+        for invalid in ["retry","replan","ask,Which item?","ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
             guard (try? DiveAction(invalid,goal:goal))==nil else{throw bad}
         }
         var rows=DiveRows(goal:goal)
@@ -126,7 +111,10 @@ extension SchedulerChecks {
               !DiveAction.explicitSystemAction(.spotlight,goal:"不要打开 Spotlight") else{throw bad}
         let frame=try DiveModel.ark.request(policy:DiveAction.rules,input:"{}",jpeg:Data([1,2,3]),key:"fixture")
         guard let body=try JSONSerialization.jsonObject(with:frame.httpBody!) as? Ark.Object,
-              let msgs=body["messages"] as? [Ark.Object],
+              (body["thinking"] as? [String:String])?["type"]=="disabled",body["max_tokens"] as? Int==256,
+              let msgs=body["messages"] as? [Ark.Object],msgs.first?["content"] as? String==DiveAction.rules,
+              ["documentPhase","dates 是","landmarks 是","confirm,"].allSatisfy({DiveAction.rules.contains($0)}),
+              !DiveAction.rules.contains("recovery"),
               let parts=msgs.last?["content"] as? [Ark.Object],
               parts.count==2,parts.last?["type"] as? String=="image_url",
               !DiveAction.rules.contains("ax,"),!DiveAction.rules.contains("controls"),
@@ -192,7 +180,7 @@ extension SchedulerChecks {
         guard clock["tomorrow"]?.hasPrefix("2025-01-01")==true else{throw bad}
         print("FORM PASS · text content / exact bytes / temporal context / unique screenshot labels")
         print("DOCUMENT PASS · exact extension / move / premature typing / new window / nearby clicks")
-        print("DIVE PROTOCOL PASS · 20 个视觉原语、拒绝控件编号、流分片和模型隔离")
+        print("DIVE PROTOCOL PASS · 17 个视觉原语、拒绝控件编号、流分片和模型隔离")
     }
 }
 
@@ -241,18 +229,15 @@ extension Delegate {
             defer{runner.windows.stop();demo.close()}
             let first=try await runner.windows.observe()
             let json=try runner.payload(first)
-            guard !json.contains("controls"),!json.contains("focus"),!json.contains("title"),
+            guard !json.contains("recovery"),!json.contains("controls"),!json.contains("focus"),!json.contains("title"),
                   !first.image.isEmpty else{throw Problem("多余的窗口信息。")}
-            for row in ["ask,Which item?","confirm,请确认是否发送"] {
-                do {
-                    try await replay([row],runner:runner,frame:first)
-                    throw Problem("Handoff was ignored.")
-                }catch is RecoveryHandoff {}
+            do {
+                try await replay(["confirm,找不到下一步按钮","click,493,715"],runner:runner,frame:first)
+                throw Problem("Confirmation must stop immediately.")
+            }catch let review as DiveReview {
+                guard review.message=="找不到下一步按钮",runner.steps==0 else{throw Problem("Incorrect handoff.")}
             }
-            try await replay(["confirm,找不到下一步按钮","click,493,715"],runner:runner,frame:first)
-            guard runner.steps==0,runner.recovery.attempts==1,
-                  try runner.payload(first).contains("recovery") else{throw Problem("Recovery replay failed.")}
-            print("RECOVERY WINDOW PASS · ask, confirm, refresh without dispatch")
+            print("HANDOFF PASS · confirm stops before any trailing action")
             try await replay(["click,193,715","click,493,715"],runner:runner,frame:first)
             guard runner.steps==1 else{throw Problem("执行了过期余行。")}
             do {
@@ -281,11 +266,19 @@ extension Delegate {
             let payload=try follow.payload(fresh)
             guard payload.contains("previousTurns"),payload.contains("测试 Glide"),!payload.contains("click,"),
                   session.contextFor(NSRunningApplication.current).isEmpty else{throw Problem("Turn isolation failed.")}
-            try await replay(["retry"],runner:follow,frame:fresh)
+            for attempt in 1...3 {
+                let observation=try await follow.windows.observe()
+                do {
+                    try await replay(["click,@MissingFixtureLabel"],runner:follow,frame:observation)
+                    guard attempt<3 else{throw Problem("Unexpected third replan.")}
+                }catch let issue as Problem where attempt==3 && issue.localizedDescription.hasPrefix("重新规划未解决问题") {}
+            }
+            guard follow.steps==0 else{throw Problem("Unresolved label caused input.")}
+            print("REPLAN PASS · two corrections, no input for missing labels")
             session.cancel()
             do {
                 try await replay(["click,193,715"],runner:follow,frame:fresh)
-                throw Problem("Cancelled recovery dispatched a click.")
+                throw Problem("Cancelled task dispatched a click.")
             }catch is CancellationError {}
             guard session.contextFor(app).last?["outcome"]=="interrupted" else{throw Problem("Lost interruption.")}
             session.resetConversation()
