@@ -4,8 +4,8 @@ cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 trap 'rm -r "$d"' EXIT
 ./compiler.sh -O Artwork/Render.swift -o "$d/render"
-mkdir -p "$d/AppIcon.iconset" Assets
-"$d/render" Assets
+mkdir -p "$d/AppIcon.iconset" Assets docs/media
+"$d/render" Assets docs/media
 for size in 16 32 128 256 512; do
   for s in 1 2; do
     suffix=""

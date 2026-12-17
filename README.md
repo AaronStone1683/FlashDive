@@ -6,17 +6,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.24.1</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.24.2</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
 </p>
 
 <h3 align="center">Give your Mac a task. Follow up in the same bar.</h3>
 
 <p align="center">
-  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
-  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
-  <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.1" src="https://img.shields.io/badge/source-0.24.1-367FCF?style=flat-square">
-  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
+  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-291F26?style=flat-square&amp;logo=apple">
+  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-673044?style=flat-square">
+  <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
+  <img alt="Source 0.24.2" src="https://img.shields.io/badge/source-0.24.2-AE2741?style=flat-square">
+  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -52,11 +52,11 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
 
 > **Already using a locally signed build?** If Settings shows **Local signature**, use the [local update script](#development). Replacing that copy with the DMG changes its signing identity and may require fresh permissions.
 
-1. [Download Glide.dmg v0.24.1](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
+1. [Download Glide.dmg v0.24.2](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
 2. Open the disk image and drag **Glide** into **Applications**. Eject the image and launch Glide from Applications. The disk image includes the app and its resources. No source checkout, Xcode or command line tools are required.
 3. If upgrading, quit the earlier app first. Glide has a separate app identity from OpenDive, so grant access to Glide and enter your own key.
 
-This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
+This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
 
 <a id="setup"></a>
 
@@ -94,7 +94,7 @@ If a name cannot be resolved, Glide reads visible desktop text locally. The desk
 
 ### When a task gets stuck
 
-Glide v0.24.1 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.24.2 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
@@ -184,7 +184,7 @@ The installer reuses the signing identity and path, checks both builds’ design
 | `./package.sh` | With `dmgbuild==2.0.0` on your packaging path, build `build/Glide.dmg` and its checksum. |
 | `./verify.sh` | After building, run local checks for parsing, cancellation, matching, OCR and a 12-target click exercise. |
 | `./live-test.sh` | Open a test window and exercise real clicks and typing. Allow the test runner access if prompted and leave the pointer idle. |
-| `./Artwork/render.sh` | Regenerate the bundled artwork and app icon. |
+| `./Artwork/render.sh` | Regenerate the app icon, console artwork and light and dark README banners. |
 
 These checks run locally. Model availability, website changes and dialog layouts can affect real tasks.
 

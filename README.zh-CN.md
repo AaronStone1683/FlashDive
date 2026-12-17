@@ -6,17 +6,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.24.1</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.24.2</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
 </p>
 
 <h3 align="center">一句话交代任务，下一句接着做。</h3>
 
 <p align="center">
-  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
-  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
-  <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.1" src="https://img.shields.io/badge/source-0.24.1-367FCF?style=flat-square">
-  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
+  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-291F26?style=flat-square&amp;logo=apple">
+  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-673044?style=flat-square">
+  <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
+  <img alt="Source 0.24.2" src="https://img.shields.io/badge/source-0.24.2-AE2741?style=flat-square">
+  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -52,11 +52,11 @@
 
 > **已经安装本机固定签名版？** 如果设置底部显示 **Local signature**，请用[本机更新脚本](#development)升级。用 DMG 覆盖会改变应用身份，可能需要重新授权。
 
-1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.24.1](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
+1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.24.2](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
 2. 打开磁盘映像，将 **Glide** 拖到 **Applications（应用程序）**。推出磁盘映像，从「应用程序」启动 Glide。安装包已包含应用和资源，无需源码、Xcode 或命令行工具。
 3. 从旧版升级时，先退出旧应用。Glide 与 OpenDive 的应用身份不同，需要为 Glide 单独授权并填写密钥。
 
-此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
+此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
 
 <a id="setup"></a>
 
@@ -94,7 +94,7 @@
 
 ### 任务受阻时会发生什么
 
-Glide v0.24.1 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.24.2 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
@@ -184,7 +184,7 @@ open build/Glide.app
 | `./package.sh` | 在打包环境安装 `dmgbuild==2.0.0` 后，生成 `build/Glide.dmg` 和校验文件。 |
 | `./verify.sh` | 构建后检查解析、取消、匹配、文字识别和 12 个目标的点击表现。 |
 | `./live-test.sh` | 打开测试窗口，执行真实点击和输入。若系统提示，请给测试进程授权，测试时不要移动鼠标。 |
-| `./Artwork/render.sh` | 重新生成应用内置插画和图标。 |
+| `./Artwork/render.sh` | 重新生成应用图标、控制台背景和 README 的浅色与深色横幅。 |
 
 这些测试在本机运行。实际任务还会受到模型可用性、网页改版和对话框布局的影响。
 

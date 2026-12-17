@@ -265,9 +265,9 @@ struct Console:View {
         else {
             VStack(spacing:0){
                 HStack(spacing:11) {
-                    asset(s.dark ? "WhiteMark":"Mark").resizable().scaledToFit().frame(width:55,height:51).shadow(color:.blue.opacity(0.14),radius:3,y:3)
-                    Text("Glide").font(.system(size:39,weight:.bold,design:.rounded)).tracking(-1.25)
-                        .foregroundColor(s.dark ? .white:Color(rgb:0x0b254f))
+                    asset(s.dark ? "WhiteMark":"Mark").resizable().scaledToFit().frame(width:50,height:50)
+                    Text("Glide").font(.system(size:39,weight:.bold)).tracking(-1.6)
+                        .foregroundColor(s.dark ? .white:Color(rgb:0x1f171d))
                 }.frame(height:96).frame(maxWidth:.infinity).background(Grip())
                 Composer(s:s).padding(.top,14)
                 HStack(spacing:6) {
