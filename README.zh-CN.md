@@ -21,20 +21,14 @@
 
 ## 演示
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <a href="./docs/media/zhihu.mp4"><img width="100%" src="./docs/media/zhihu.jpg" alt="搜索知乎，浏览问题和回答"></a>
-      <br><b>搜索知乎，浏览问题和回答</b>
-      <br><a href="./docs/media/zhihu.mp4?raw=true">▶ 查看原片 · 0:57</a>
-    </td>
-    <td width="50%" align="center">
-      <a href="./docs/media/2048.mp4"><img width="100%" src="./docs/media/2048.jpg" alt="在 Chrome 打开 2048 并移动方块"></a>
-      <br><b>在 Chrome 打开 2048 并移动方块</b>
-      <br><a href="./docs/media/2048.mp4?raw=true">▶ 查看原片 · 0:33</a>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4"><img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · 玩2048小游戏 · 逛知乎帖子"></a>
+</p>
+
+<p align="center">
+  <b>玩2048小游戏 · 逛知乎帖子</b><br>
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+</p>
 
 ## 下载与安装
 

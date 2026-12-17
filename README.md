@@ -19,22 +19,16 @@
   <sub>Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.8 MB &nbsp; · &nbsp; <a href="./LICENSE">MIT</a></sub>
 </p>
 
-## Demos
+## Demo
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <a href="./docs/media/zhihu.mp4"><img width="100%" src="./docs/media/zhihu.jpg" alt="Find Zhihu and browse questions and answers"></a>
-      <br><b>Find Zhihu and browse questions and answers</b>
-      <br><a href="./docs/media/zhihu.mp4?raw=true">▶ Original recording · 0:57</a>
-    </td>
-    <td width="50%" align="center">
-      <a href="./docs/media/2048.mp4"><img width="100%" src="./docs/media/2048.jpg" alt="Open 2048 in Chrome and play a few moves"></a>
-      <br><b>Open 2048 in Chrome and play a few moves</b>
-      <br><a href="./docs/media/2048.mp4?raw=true">▶ Original recording · 0:33</a>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4"><img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · Play 2048 and browse posts on Zhihu"></a>
+</p>
+
+<p align="center">
+  <b>Play 2048 and browse posts on Zhihu</b><br>
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+</p>
 
 ## Download and install
 
