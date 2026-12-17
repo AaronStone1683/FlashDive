@@ -77,13 +77,24 @@ struct AppTarget {
     }
     static func extracted(_ raw:String,goal:String,list:[Self])->Self? {
         let name=raw.clean
-        guard !name.isEmpty,name.count<=80,name.lowercased() != "stop",
-              let range=goal.range(of:name,options:.caseInsensitive),
-              goal[..<range.lowerBound].range(of:#"[「“\"『]|输入|搜索|查找|发送|复制|不要|别打开"#,options:.regularExpression)==nil else{return nil}
-        let right=goal[range.upperBound...]
-        if let c=right.first,c.isASCII && (c.isLetter || c.isNumber || c=="." || c=="_") {return nil}
-        let matches=list.filter{$0.aliases.contains(key(name))}
-        return matches.count==1 ? matches[0]:nil
+        guard !name.isEmpty,name.count<=80,name.lowercased() != "stop" else{return nil}
+        // Check both edges of a name in the original instruction. Chinese
+        // verbs may touch a Latin name, but a word, domain or path may contain it.
+        func joined(_ c:Character?)->Bool {
+            guard let c,c.isASCII else{return false}
+            return c.isLetter || c.isNumber || "._-+/@".contains(c)
+        }
+        var start=goal.startIndex
+        while start<goal.endIndex,let range=goal.range(of:name,options:.caseInsensitive,range:start..<goal.endIndex) {
+            let prefix=goal[..<range.lowerBound]
+            guard prefix.range(of:#"[「“\"『]|输入|搜索|查找|发送|复制|不要|别打开"#,options:.regularExpression)==nil else{return nil}
+            if !joined(prefix.last),!joined(goal[range.upperBound...].first) {
+                let matches=list.filter{$0.aliases.contains(key(name))}
+                return matches.count==1 ? matches[0]:nil
+            }
+            start=range.upperBound
+        }
+        return nil
     }
 }
 

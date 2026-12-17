@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.3" src="https://img.shields.io/badge/source-0.22.3-367FCF?style=flat-square">
+  <img alt="Source 0.22.4" src="https://img.shields.io/badge/source-0.22.4-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -74,6 +74,7 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 | Try typing | What to watch for |
 | --- | --- |
 | `In Chrome, search for SwiftUI` | Glide can open the app automatically. If two apps have similar names, pick the running app under **Target**. |
+| `Open Chrome` → `Open Gmail` | Submit these separately. The second request stays in the browser unless you specify another app. |
 | `Open the first result` | Follow up in the same app. **New session** clears the conversation and restores automatic targeting. |
 | `In VS Code, create a new txt file on the Desktop containing Hello world` | Use a fresh file. Check the saved name, location and contents. macOS may ask for Desktop access. |
 
@@ -83,7 +84,7 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 
 ### When a task gets stuck
 
-Glide v0.22.3 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.22.4 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 

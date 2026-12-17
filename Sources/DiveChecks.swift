@@ -254,6 +254,16 @@ extension Delegate {
             session.boundTarget=app
             session.rememberTurn("finished")
             session.boundTarget=nil
+            // No network or personal accounts. A false app switch would need
+            // model extraction, which cannot run with an empty fixture key.
+            session.catalog=[AppTarget(url:URL(fileURLWithPath:"/Applications/Mail.app"),id:"com.apple.mail",name:"Mail")]
+            session.key=""
+            session.text="打开gmail"
+            guard session.automatic==nil,try await session.prepareTarget(session.text,token:session.gen,planner:.ark)==app else{
+                throw Problem("Embedded app name broke follow-up.")
+            }
+            session.boundTarget=nil
+            print("FOLLOW-UP TARGET PASS · Gmail stayed in the previous app")
             session.text="再点击第一个结果"
             session.running=true
             guard session.automatic==nil,

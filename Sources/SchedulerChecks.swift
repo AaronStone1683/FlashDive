@@ -73,6 +73,18 @@ import AppKit
               VisionChoice.next(compact:false,hasGoal:true,launchOnly:false,ark:true,hasKey:true,canLoad:false,allowed:true) == .run,
               VisionChoice.readArk("OTHER=hello\nARK_API_KEY='test-only'")=="test-only",
               VisionChoice.readArk("ARK_API_KEY=$TOKEN")==nil else{throw bad}
+        let mail=fixture("Mail","com.apple.mail")
+        let choices=apps+[mail]
+        for goal in ["打开gmail","打开 Gmail","打开 Hotmail","Open webmail","打开 Mailbox","打开 mail.example.com","打开 work-mail","打开 https://example.org/mail","搜索 Mail"] {
+            guard AppTarget.match(goal,in:choices)==nil,AppTarget.extracted("Mail",goal:goal,list:choices)==nil else{
+                throw Problem("Embedded app name matched: "+goal)
+            }
+        }
+        for goal in ["打开Mail","请把 Mail 切到前台","从 Gmail 切换到 Mail"] {
+            guard AppTarget.extracted("mail",goal:goal,list:choices)?.id==mail.id else{throw bad}
+        }
+        guard AppTarget.match("打开 Mail",in:choices)?.app.id==mail.id else{throw bad}
+        print("APP NAME PASS · browser follow-ups and explicit app names")
         let auto=Session()
         auto.catalog=apps;auto.axMode=true;auto.text="打开企微"
         guard auto.launchOnly,auto.target==nil,auto.targetLabel=="企业微信" else{throw bad}

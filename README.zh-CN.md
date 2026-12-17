@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.3" src="https://img.shields.io/badge/source-0.22.3-367FCF?style=flat-square">
+  <img alt="Source 0.22.4" src="https://img.shields.io/badge/source-0.22.4-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -74,6 +74,7 @@
 | 试着输入 | 操作提示 |
 | --- | --- |
 | `用 Chrome 搜索 SwiftUI` | Glide 会尝试自动打开目标应用。如果有重名，在 **Target** 中指定已打开的应用。 |
+| `进入浏览器` → `打开 Gmail` | 分两次提交。第二条指令沿用刚打开的浏览器，明确指定其他应用时才切换。 |
 | `打开第一条结果` | 在同一个应用里可以接着提要求。点 **New session** 清空对话并恢复自动选取应用。 |
 | `用 VS Code 在桌面新建一个 txt 文件，内容是 Hello world` | 使用新文件，完成后核对保存位置、文件名和内容。macOS 可能要求允许访问桌面。 |
 
@@ -83,7 +84,7 @@
 
 ### 任务受阻时会发生什么
 
-Glide v0.22.3 恢复了 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.22.4 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
