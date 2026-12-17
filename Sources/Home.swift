@@ -443,10 +443,24 @@ private struct HomeSettings:View {
                     ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
                 }
                 if s.voiceGate == .jev {
-                    SecureField("Jev API key (this session)",text:$s.jevKey).textFieldStyle(.roundedBorder)
+                    SecureField(ProviderKeys.supported ? "Jev API key":"Jev API key (this session)",text:$s.jevKey).textFieldStyle(.roundedBorder)
                 }
                 Text("Mic starts continuous listening and automatic actions. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+". Audio stays on device. Esc stops both.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            if ProviderKeys.supported {
+                HStack {
+                    Label(s.storedKeys != nil && s.storedKeys==s.providerKeys ? "Saved in Keychain":"Session keys",systemImage:"key")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if s.storedKeys != s.providerKeys && !s.providerKeys.empty {
+                        Button("Save in Keychain"){s.saveProviderKeys()}
+                    }
+                    if s.storedKeys != nil {
+                        Button("Forget"){s.forgetProviderKeys()}.help("Remove both API keys from Glide and Keychain")
+                    }
+                }.font(.caption).controlSize(.small)
+                if let error=s.keychainError {Text(error).font(.caption).foregroundStyle(.orange)}
             }
             Picker("Language",selection:$language){
                 Text("中文（普通话）").tag("zh-CN")
@@ -479,9 +493,19 @@ private struct HomeSettings:View {
             Divider()
             HStack{
                 Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)
+                if ProviderKeys.supported {
+                    Label("Local signature",systemImage:"checkmark.seal").font(.caption)
+                        .help("Use install-local.sh for updates to keep this app identity.")
+                }
                 Spacer()
                 Button("Quit Glide"){NSApp.terminate(nil)}
             }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
         }.padding(18).frame(width:354).onAppear{s.refresh()}
+        .onChange(of:s.liveMode){_,value in
+            if ProviderKeys.supported {UserDefaults.standard.set(value,forKey:"liveMode")}
+        }
+        .onChange(of:s.voiceGate){_,value in
+            if ProviderKeys.supported {UserDefaults.standard.set(value.rawValue,forKey:"voiceGate")}
+        }
     }
 }

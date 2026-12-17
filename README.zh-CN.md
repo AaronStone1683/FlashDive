@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.0" src="https://img.shields.io/badge/source-0.24.0-367FCF?style=flat-square">
+  <img alt="Source 0.24.1" src="https://img.shields.io/badge/source-0.24.1-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -61,7 +61,7 @@
 ## 首次配置
 
 1. 在悬浮栏输入 `打开 Safari`，按 <kbd>Return</kbd>。保持 **Target → Automatic**，单纯打开能识别的应用可以在本机完成，无需模型密钥。
-2. 点击**滑杆图标**打开设置，在 **Ark API key** 输入火山方舟密钥。视觉操作使用 **DeepSeek**，需要密钥有权通过方舟 Coding 接口调用 `deepseek-v4-1-flash-1214-261214`。安装包不含密钥，重新启动后可能需要重新输入。
+2. 点击**滑杆图标**打开设置，在 **Ark API key** 输入火山方舟密钥。视觉操作使用 **DeepSeek**，需要密钥有权通过方舟 Coding 接口调用 `deepseek-v4-1-flash-1214-261214`。安装包不含密钥。DMG 版仅在本次会话保留密钥。本机固定签名版支持 **Save in Keychain**，填好或修改密钥后点一次即可。**Forget** 会清除两项密钥。
 3. 执行视觉任务前，点设置里的 **Accessibility** 和 **Screen Recording**，前往「系统设置 → 隐私与安全性」，为 Glide 开启「辅助功能」和「屏幕与系统音频录制」。如果 macOS 提示重启应用，请退出并重新打开刚才授权的那一份。
 
 > [!IMPORTANT]
@@ -92,7 +92,7 @@
 
 ### 任务受阻时会发生什么
 
-Glide v0.24.0 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.24.1 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
@@ -100,7 +100,7 @@ Glide v0.24.0 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与
 
 ### Live Voice · 连续语音操作
 
-1. 进入 **Settings → Voice**，选择 **Live Voice**。在 **Start decision** 选择 **Jev**，输入本次会话使用的 TypeSafe 密钥。也可以手动选择 **DeepSeek**，使用方舟密钥判断。视觉规划仍需配置方舟密钥。
+1. 进入 **Settings → Voice**，选择 **Live Voice**。在 **Start decision** 选择 **Jev**，输入 TypeSafe 密钥。也可以手动选择 **DeepSeek**，使用方舟密钥判断。视觉规划仍需配置方舟密钥。
 2. 空白输入框右侧的蓝色声波按钮可以开始监听。试着说“打开浏览器”，接着说“搜索明天上海的天气”。声波会随音量变化。输入文字时，同一个位置会变成发送箭头。
 3. 说“暂停”可以中断当前任务，继续听下一句。改口会取消待执行的视觉动作并重新观察窗口。按 **Esc** 或再次点声波按钮结束监听和执行。在 Glide 输入框打字也会结束监听。
 
@@ -144,28 +144,30 @@ cd Glide
 open build/Glide.app
 ```
 
-**日常使用** · 固定安装到 `~/Applications/Glide.app` 并沿用同一份本地签名，减少更新后反复授权的情况。
+**日常使用** · 本机固定签名版
 
-```sh
-./install-local.sh --setup
-open "$HOME/Applications/Glide.app"
-```
+先退出 Glide。在项目目录按当前安装位置选择一条命令。
 
-首次安装会在登录钥匙串中创建自签名证书和不可导出的私钥。签名工具和公开证书保存在 `~/Library/Application Support/Glide/LocalSigning/`。脚本不会修改系统信任设置或代你授权。
+| 当前安装情况 | 首次执行 |
+| --- | --- |
+| 已将临时签名的 Glide 拖入 `/Applications` | `./install-local.sh --migrate`，备份后原位替换 |
+| 尚未安装 | `./install-local.sh --setup`，安装到 `~/Applications/Glide.app` |
+
+首次安装在登录钥匙串创建本机自签名证书和不可导出的私钥。保留 `~/Library/Application Support/Glide/LocalSigning/` 中的签名工具、公开证书和安装位置标记。首次迁移后 macOS 可能要求重新授予辅助功能、屏幕录制、麦克风或语音识别权限。脚本不修改系统信任或权限数据库。
+
+设置底部出现 **Local signature** 即为本机版。点 **Save in Keychain** 将方舟和 Jev 密钥一并保存到登录钥匙串。正常重开时恢复密钥和语音模式，麦克风保持关闭。自动化测试和临时命令行会话单独提供密钥。
 
 <details>
-<summary><b>更新日常使用版</b></summary>
+<summary><b>后续更新</b></summary>
 
-先退出 Glide，保留原来的签名身份和签名工具，然后在项目目录运行以下命令。
+退出 Glide，更新源码后运行以下命令。按脚本输出的路径打开应用。不要用临时签名 DMG 覆盖本机版。
 
 ```sh
-git pull --ff-only
 ./install-local.sh
 ./install-local.sh --check
-open "$HOME/Applications/Glide.app"
 ```
 
-如果使用快速试用版，重新运行 `./build.sh` 即可。临时签名发生变化时，macOS 可能要求重新授权。
+脚本复用原来的签名和安装位置，核对新旧应用的签名要求。若证书或身份不匹配，保留原安装。权限由 macOS 管理，系统仍可能要求再次确认。此流程仅用于本机，不会下载或后台安装 GitHub 发布包。
 
 </details>
 

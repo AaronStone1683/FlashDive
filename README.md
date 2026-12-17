@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.0" src="https://img.shields.io/badge/source-0.24.0-367FCF?style=flat-square">
+  <img alt="Source 0.24.1" src="https://img.shields.io/badge/source-0.24.1-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -61,7 +61,7 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 ## First run
 
 1. Type `Open Safari` and press <kbd>Return</kbd>. With **Target → Automatic**, a recognized app launch runs locally without a model key.
-2. Click the **sliders** and enter your **Ark API key**. Visual tasks use **DeepSeek** through Volcengine Ark. The key needs access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Glide ships without keys. You may need to re-enter yours after a restart.
+2. Click the **sliders** and enter your **Ark API key**. Visual tasks use **DeepSeek** through Volcengine Ark. The key needs access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Glide ships without keys. The DMG build keeps keys for this session. In the signed local build, choose **Save in Keychain** after entering or changing keys. **Forget** removes both saved keys.
 3. For visual tasks, use **Accessibility** and **Screen Recording** in Settings to open the corresponding panes under **System Settings → Privacy & Security**. Enable Glide for both, then quit and reopen the same copy if macOS requests it.
 
 > [!IMPORTANT]
@@ -92,7 +92,7 @@ If a name cannot be resolved, Glide reads visible desktop text locally. The desk
 
 ### When a task gets stuck
 
-Glide v0.24.0 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.24.1 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
@@ -100,7 +100,7 @@ Click the clock to open **Activity**. Errors stay in the log without opening a p
 
 ### Live Voice · continuous commands
 
-1. In **Settings → Voice**, choose **Live Voice**. Set **Start decision** to **Jev** and enter your TypeSafe key for this session. You can explicitly choose **DeepSeek** to use your Ark key for this decision instead. Visual planning still needs Ark.
+1. In **Settings → Voice**, choose **Live Voice**. Set **Start decision** to **Jev** and enter your TypeSafe key. You can explicitly choose **DeepSeek** to use your Ark key for this decision instead. Visual planning still needs Ark.
 2. Click the blue waveform on the empty bar. Say “Open the browser”, then “Search for the weather in Shanghai”. The bars respond to your voice. Type a command to switch to the send arrow.
 3. Say “pause” to halt the current operation and keep listening for another instruction. A correction cancels pending visual steps and uses a fresh window observation. Press **Esc** or click the waveform again to end listening and execution. Typing into Glide also ends listening.
 
@@ -144,28 +144,30 @@ Choose one of the following builds. They use separate macOS permission entries.
 open build/Glide.app
 ```
 
-**Daily use** · Install to `~/Applications/Glide.app` with a consistent local signing identity. This helps macOS recognize Glide across updates.
+**Daily use** · Locally signed builds
 
-```sh
-./install-local.sh --setup
-open "$HOME/Applications/Glide.app"
-```
+Quit Glide first and choose the command that matches your installation.
 
-The first setup creates a self-signed certificate and a non-exportable private key in your login keychain. The signing helper and public certificate live in `~/Library/Application Support/Glide/LocalSigning/`. Setup leaves system trust and permission decisions to you.
+| Existing installation | Run once |
+| --- | --- |
+| Ad hoc Glide in `/Applications` | `./install-local.sh --migrate` backs up the old app and replaces it in place |
+| No installation | `./install-local.sh --setup` installs to `~/Applications/Glide.app` |
+
+Setup creates a self-signed certificate and a non-exportable private key in the login keychain. Keep the signing helper, public certificate and location marker in `~/Library/Application Support/Glide/LocalSigning/`. macOS may ask again for Accessibility, Screen Recording, Microphone or Speech Recognition when you first migrate. The installer leaves system trust and privacy decisions to macOS.
+
+Look for **Local signature** in Settings. **Save in Keychain** stores both Ark and Jev keys in the login keychain. Normal launches restore saved keys and the voice mode with the mic off. Tests and temporary CLI sessions use separate credentials.
 
 <details>
 <summary><b>Update an existing daily installation</b></summary>
 
-Quit Glide first, then run these commands from the checkout. Keep the original signing identity and helper.
+Quit Glide and update the checkout. Run the commands below and reopen the app at the printed path. Avoid replacing it with an ad hoc DMG build.
 
 ```sh
-git pull --ff-only
 ./install-local.sh
 ./install-local.sh --check
-open "$HOME/Applications/Glide.app"
 ```
 
-For a quick build, run `./build.sh` again. macOS may ask for permissions again after an ad hoc rebuild.
+The installer reuses the signing identity and path, checks both builds’ designated requirements and keeps the old installation on a mismatch. macOS can still request permission renewals. This local flow does not download or install GitHub releases in the background.
 
 </details>
 

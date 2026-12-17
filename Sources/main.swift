@@ -8,6 +8,21 @@ import AppKit
     func applicationDidFinishLaunching(_ n:Notification){
         if CommandLine.arguments.contains("--check-cross") || CommandLine.arguments.contains("--verify") {session.page=0}
         let mode=CommandLine.arguments.dropFirst().first.flatMap{$0.hasPrefix("--") ? $0:nil}
+        // Only ordinary launches restore saved secrets. Tests and CLI sessions
+        // never silently inherit or overwrite the user's credentials.
+        if mode==nil {session.restoreProviderKeys()}
+        if mode=="--import-provider-keys" {
+            guard ProviderKeys.supported,let ark=readLine()?.clean,!ark.isEmpty,
+                  let jev=readLine()?.clean,!jev.isEmpty else{exit(1)}
+            do {
+                let keys=ProviderKeys(ark:ark,jev:jev)
+                try keys.save(replace:false)
+                guard try ProviderKeys.read()==keys else{exit(2)}
+                UserDefaults.standard.set(true,forKey:"liveMode")
+                print("Provider keys stored and verified.")
+                exit(0)
+            }catch{print(error.localizedDescription);exit(1)}
+        }
         if mode=="--verify-agent" || mode=="--check-terra" {
             session.url=Terra.endpoint;session.model=Terra.model
         }
