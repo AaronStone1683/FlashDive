@@ -20,8 +20,11 @@ struct Runner {
         v.receipt={commands.append($0);print("RECEIPT",$0);fflush(stdout)}
         let args=CommandLine.arguments
         if args.count==1 {
+            var level=SpeechLevel()
+            for i in 0..<60 {_=level.voiced(i%2==0 ? 0.005:0.006,duration:0.02)}
+            guard !level.voiced(0.005,duration:0.02),level.voiced(0.045,duration:0.02) else{throw Problem("Background noise pinned speech detection.")}
             try v.replay(s,key:"fixture")
-            v.testGate={ phrase in
+            v.testGate={ phrase,_ in
                 if phrase=="old" {try? await Task.sleep(for:.milliseconds(900))}
                 return phrase != "wait"
             }
@@ -63,6 +66,29 @@ struct Runner {
             try await Task.sleep(for:.milliseconds(700))
             guard commands.suffix(2)==["切换到周视图","然后查看周五的安排"] else{throw Problem("Queue lost a clause.")}
             v.stop()
+            try v.replay(s,key:"fixture")
+            var decisions=0
+            v.testGate={_,phase in if phase != .preview {decisions+=1};return phase == .settled}
+            v.inject("关掉当前窗口")
+            try await Task.sleep(for:.milliseconds(1550))
+            guard commands.count==7,commands.last=="关掉当前窗口",decisions==2 else{throw Problem("Expected one endpoint retry and one receipt.")}
+            v.stop()
+            try v.replay(s,key:"fixture")
+            decisions=0
+            v.testGate={_,phase in if phase != .preview {decisions+=1};return false}
+            v.inject("帮我打开")
+            try await Task.sleep(for:.milliseconds(1610))
+            guard decisions==2,commands.count==7 else{throw Problem("WAIT must end after boundary and one retry.")}
+            v.stop()
+            try v.replay(s,key:"fixture")
+            v.testGate={_,_ in true}
+            v.inject("不要关掉这个窗口")
+            try await Task.sleep(for:.milliseconds(1150))
+            v.inject("他说要打开日历")
+            try await Task.sleep(for:.milliseconds(1150))
+            guard commands.count==7 else{throw Problem("Non-command was dispatched.")}
+            v.stop()
+            print("ENDPOINT PASS · single retry, incomplete request, negation and reported speech")
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
             return
         }

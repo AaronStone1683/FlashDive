@@ -17,3 +17,6 @@ xcuserdata/
 *.der
 *.pfx
 *.mobileprovision
+*.glidepack
+*Invites*.txt
+*invites*.txt

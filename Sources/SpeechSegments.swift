@@ -7,7 +7,8 @@ struct VoiceTurn {
     struct Piece:Equatable {
         let text:String
         // An unbroken utterance may have a stable prefix without an endpoint.
-        let tentative:Bool
+        let phase:VoiceGate.Phase
+        var tentative:Bool {phase == .preview}
     }
     private(set) var pending=""
     private(set) var previous=""
@@ -19,6 +20,12 @@ struct VoiceTurn {
     private var spoken=""
     private var breaks=[String]()
     private var tried=Set<String>()
+    // A real WAIT on the complete phrase earns one second look after silence.
+    // Never promote a partial ASR hypothesis or a failed request this way.
+    private var recheck:Int?
+    mutating func waited(_ piece:Piece) {
+        if piece.phase == .boundary && pending==piece.text {recheck=revision}
+    }
     private var stable=""
     private var lastProbe=0.0
     private static let separators=CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"，,。！？!?；;"))
@@ -26,6 +33,11 @@ struct VoiceTurn {
     static func control(_ phrase:String)->Bool {
         let command=phrase.folded.trimmingCharacters(in:.punctuationCharacters)
         return ["暂停","停下","停一下","停止","等一下","等一等","等下","先停一下","取消","别动","pause","stop","holdon","wait"].contains(command)
+    }
+    // The binary classifier sometimes treats quoted or negated imperatives
+    // as requests. Block unambiguous lead-ins before any speculative work.
+    static func nonRequest(_ text:String)->Bool {
+        text.clean.range(of:#"^(?:(?:请|麻烦你|你|我)?\s*(?:先别|别|不要|不用|不需要|不想|不许|禁止|千万别|如果|假如|假设)|(?:他|她|他们|她们|有人|别人)(?:刚才)?说|(?:please\s+)?(?:don't|don’t|do not|never|if|what if|(?:he|she|they) (?:said|says?))\b)"#,options:[.regularExpression,.caseInsensitive]) != nil
     }
     static func correction(_ phrase:String)->Bool {
         phrase.range(of:#"^(?:不对|说错了|改成|改为|算了|先别|取消|不要|别打开|no[ ,]|instead\b|actually\b|cancel\b|don't\b)"#,options:[.regularExpression,.caseInsensitive]) != nil
@@ -40,6 +52,7 @@ struct VoiceTurn {
         return String(rest).trimmingCharacters(in:separators)
     }
     func contains(_ piece:Piece)->Bool {
+        if piece.phase == .settled {return pending==piece.text}
         guard let tail=Self.suffix(pending,after:piece.text) else{return false}
         return !Self.correction(tail) && !Self.control(tail)
     }
@@ -68,6 +81,7 @@ struct VoiceTurn {
             if now-changed>=0.14 {stable=old}
         }else if !old.isEmpty {
             stable="";lastProbe=0
+            tried=tried.filter{next.hasPrefix($0.hasPrefix("~") ? String($0.dropFirst()):$0)}
         }
         changed=now;revision+=1;pending=next
         breaks.removeAll{Self.suffix(next,after:$0)==nil}
@@ -88,16 +102,21 @@ struct VoiceTurn {
         if pause && !streaming {mark(pending)}
         let solid=breaks.filter{!tried.contains($0) && !VoiceRecognition.incompleteAddress($0) &&
             ($0==pending || $0.last?.isNumber != true)}
-        if let first=solid.filter({contains(Piece(text:$0,tentative:false))}).min(by:{$0.count<$1.count}) {
+        if let first=solid.filter({contains(Piece(text:$0,phase:.boundary))}).min(by:{$0.count<$1.count}) {
             tried.insert(first)
-            return Piece(text:first,tentative:false)
+            return Piece(text:first,phase:.boundary)
+        }
+        if recheck==revision,quiet>=1.05,now-changed>=0.55,breaks.contains(pending),
+           !pending.isEmpty,!VoiceRecognition.incompleteAddress(pending) {
+            recheck=nil
+            return Piece(text:pending,phase:.settled)
         }
         guard allowProbe,now-lastProbe >= (pause ? 0.32:0.85) else{return nil}
         let sample=now-changed>=0.18 ? pending:stable
         guard sample.count>=4,!tried.contains(sample),!tried.contains("~"+sample),
-              pending.hasPrefix(sample),!VoiceRecognition.incompleteAddress(sample),contains(Piece(text:sample,tentative:true)) else{return nil}
+              pending.hasPrefix(sample),!VoiceRecognition.incompleteAddress(sample),contains(Piece(text:sample,phase:.preview)) else{return nil}
         lastProbe=now;tried.insert("~"+sample)
-        return Piece(text:sample,tentative:true)
+        return Piece(text:sample,phase:.preview)
     }
     mutating func commit(_ text:String,now:Double){
         guard let rest=Self.suffix(pending,after:text) else{return}

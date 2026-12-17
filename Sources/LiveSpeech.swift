@@ -3,6 +3,25 @@ import AVFoundation
 import Accelerate
 import Speech
 
+/// A fan can sit above the initial speech threshold indefinitely. Only
+/// learn louder background levels from sustained low-variation buffers.
+struct SpeechLevel {
+    private(set) var floor:Float=0.001
+    private var low=Float.infinity,high:Float=0
+    private var span=0.0
+    mutating func voiced(_ level:Float,duration:Double)->Bool {
+        span+=duration
+        low=min(low,level);high=max(high,level)
+        if span>=0.48 {
+            if low>floor,high<=low*1.65 {floor=min(0.012,low)}
+            span=0;low = .infinity;high=0
+        }
+        if level>max(0.003,floor*3) {return true}
+        floor=min(0.012,0.96*floor+0.04*level)
+        return false
+    }
+}
+
 /// One tap survives recognition-task boundaries. Only the current recognition
 /// request receives audio. No microphone buffers cross into the decision API.
 final class LiveAudio {
@@ -22,7 +41,7 @@ final class LiveAudio {
     private var strength=0.0
     var meter:Double {lock.lock();defer{lock.unlock()};return strength}
     private var lastSound=0.0
-    private var floor:Float=0.001
+    private var levels=SpeechLevel()
     var lastVoice:Double {lock.lock();defer{lock.unlock()};return lastSound}
     func replace(_ next:DictationStream?) {
         lock.lock()
@@ -41,13 +60,11 @@ final class LiveAudio {
             vDSP_rmsqv(samples,1,&level,vDSP_Length(buffer.frameLength))
         }
         lock.lock()
-        let power=min(1,sqrt(Double(max(0,level-floor*2))*12))
+        let power=min(1,sqrt(Double(max(0,level-levels.floor*2))*12))
         strength=0.68*strength+0.32*power
-        if level>max(0.003,floor*3) {
-            let now=timeNow()
-            lastSound=now
+        if levels.voiced(level,duration:Double(buffer.frameLength)/buffer.format.sampleRate) {
+            lastSound=timeNow()
         }
-        else {floor=min(0.012,0.96*floor+0.04*level)}
         if draining,handoff.count<96,let copy=buffer.copy() as? AVAudioPCMBuffer {handoff.append(copy)}
         else {stream?.append(buffer)}
         lock.unlock()
@@ -68,6 +85,7 @@ final class LiveAudio {
     private var judging:VoiceTurn.Piece?
     private var preview:(piece:VoiceTurn.Piece,command:SpokenCommand)?
     private var gateSerial=0
+    private var decisionAudioTime=0.0
     private var escape:Any?
     private var hints=[String]()
     private var generation=0,segment=0
@@ -85,8 +103,8 @@ final class LiveAudio {
             s.recordIssue("Finish your draft before starting Live Voice.",source:"Voice");return
         }
         provider=s.voiceGate
-        secret=provider == .jev ? s.jevKey.clean:s.key.clean
-        guard !secret.isEmpty else{s.recordIssue("Set the \(provider.rawValue) key in Settings.",source:"Voice");return}
+        secret=provider == .jev ? s.activeJev.clean:s.activeArk.clean
+        guard !secret.isEmpty else{s.recordIssue("Activate an invite or add your \(provider.rawValue) key in Settings → Developer.",source:"Voice");return}
         session=s;generation+=1;enabled=true;caption="Preparing microphone…"
         s.status(Session.prompt)
         let id=generation
@@ -153,7 +171,7 @@ final class LiveAudio {
             }
             return
         }
-        if !transcript.isEmpty && (age>51 || (quiet>0.62 && now-turn.changed>0.25)) {
+        if !transcript.isEmpty && (age>51 || (quiet>0.52 && now-turn.changed>0.25)) {
             finishing=now
             audio.finishSegment()
         }else if transcript.isEmpty && (age>51 || (age>43 && quiet>0.6)) {rotate()}
@@ -231,7 +249,13 @@ final class LiveAudio {
             return
         case .unchanged,.changed:break
         }
-        if let active=judging,!turn.contains(active) {
+        if VoiceTurn.nonRequest(turn.pending) {
+            if s.running && VoiceTurn.correction(turn.pending) {s.cancel(reason:"Voice correction.")}
+            if final {dropPending("Ignored non-command speech.")}
+            else {cancelDecision();caption=turn.pending}
+            return
+        }
+        if let active=judging,!turn.contains(active) || (final && active.tentative) {
             cancelDecision()
         }
         if let preview,!turn.contains(preview.piece) {
@@ -248,22 +272,23 @@ final class LiveAudio {
     // Single-flight decisions, coalesced ASR updates. WAIT retains the entire
     // uncommitted buffer. Only a successful handoff consumes its exact prefix.
     private func offer(now:Double,quiet:Double){
-        guard enabled,decision==nil,!turn.pending.isEmpty,let s=session,
+        guard enabled,decision==nil,!turn.pending.isEmpty,!VoiceTurn.nonRequest(turn.pending),let s=session,
               let piece=turn.next(now:now,quiet:quiet,allowProbe:preview==nil && !s.running,streaming:recognizer != nil),
               turn.contains(piece) else{return}
         gateSerial+=1
         let id=gateSerial
         judging=piece
+        decisionAudioTime=audio.lastVoice
         decision=Task { [weak self] in
             guard let self else{return}
             defer{if self.gateSerial==id {self.decision=nil;self.judging=nil}}
             do {
                 let start=timeNow()
-                let ready=try await self.judge(piece.text,previous:self.turn.previous,tentative:piece.tentative)
+                let ready=try await self.judge(piece,previous:self.turn.previous)
                 guard self.current(id,piece) else{return}
                 let elapsed=Int((timeNow()-start)*1000)
-                s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(self.provider.rawValue) · \(elapsed) ms"))
-                guard ready else{return}
+                s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(self.provider.rawValue) · \(piece.phase.rawValue) · \(elapsed) ms"))
+                guard ready else{self.turn.waited(piece);return}
                 // A normal continuation waits for the current operation. Only
                 // an explicit stop/correction preempts already dispatched work.
                 while s.running {
@@ -278,13 +303,14 @@ final class LiveAudio {
         }
     }
     private func current(_ id:Int,_ piece:VoiceTurn.Piece)->Bool {
-        enabled && gateSerial==id && !Task.isCancelled && turn.contains(piece)
+        enabled && gateSerial==id && !Task.isCancelled && turn.contains(piece) &&
+            (piece.phase != .settled || audio.lastVoice==decisionAudioTime)
     }
-    private func judge(_ input:String,previous:String,tentative:Bool)async throws->Bool {
+    private func judge(_ piece:VoiceTurn.Piece,previous:String)async throws->Bool {
         #if GLIDE_LIVE_TEST
-        if let testGate {return try await testGate(input)}
+        if let testGate {return try await testGate(piece.text,piece.phase)}
         #endif
-        return try await provider.ready(input,previous:String(previous.suffix(320)),key:secret,tentative:tentative)
+        return try await provider.ready(piece.text,previous:String(previous.suffix(320)),key:secret,phase:piece.phase)
     }
     private func submit(_ piece:VoiceTurn.Piece,session s:Session) {
         let now=timeNow()
@@ -296,6 +322,8 @@ final class LiveAudio {
         }
         let launch=s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
             AppTarget.match(input,in:s.applicationChoices)?.openOnly==true
+        // A close request cannot use the speculative navigation executor.
+        if piece.tentative,let intent=EntryIntent.parse(input),intent.kind != .open {return}
         let tentative=piece.tentative && !launch
         let command=SpokenCommand(provisional:tentative,prior:preview?.command,session:s)
         if tentative {
@@ -337,7 +365,7 @@ final class LiveAudio {
     #if GLIDE_LIVE_TEST
     var allowPreview=false
     var receipt:((String)->Void)?
-    var testGate:((String) async throws->Bool)?
+    var testGate:((String,VoiceGate.Phase) async throws->Bool)?
     func replay(_ s:Session,key:String,withAudio:Bool=false)throws {
         provider = .jev;secret=key;session=s;enabled=true;generation+=1
         if withAudio {try connect(language:"zh-CN",hints:s.apps.compactMap(\.localizedName))}else{startClock()}

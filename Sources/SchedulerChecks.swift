@@ -64,6 +64,16 @@ import AppKit
               VoiceRecognition.incompleteAddress("邮箱是 tom@126"),
               VoiceRecognition.incompleteAddress("邮箱是小明艾特栗子点C"),
               !VoiceRecognition.incompleteAddress("tina@example.com") else{throw bad}
+        var end=VoiceTurn()
+        _=end.hear("检查明天的安排",now:1,final:true)
+        guard let complete=end.next(now:1,quiet:0,allowProbe:false,streaming:true),complete.phase == .boundary else{throw bad}
+        end.waited(complete)
+        end.boundary()
+        guard end.next(now:2,quiet:0.9,allowProbe:false,streaming:true)==nil,
+              let retry=end.next(now:2.2,quiet:1.1,allowProbe:false,streaming:true),retry.phase == .settled,
+              end.next(now:5,quiet:4,allowProbe:true,streaming:true)==nil else{throw bad}
+        _=end.hear("改成下周一",now:5.1,final:true)
+        guard !end.contains(retry),VoiceTurn.nonRequest("请不要点击"),!VoiceTurn.nonRequest("在文档里输入不要点击") else{throw bad}
         var delayed=VoiceTurn()
         _=delayed.hear("查找编号123",now:1)
         guard delayed.next(now:1.4,quiet:0.4,allowProbe:false,streaming:true)==nil else{throw bad}
@@ -136,6 +146,13 @@ import AppKit
               EntryIntent.parse("请把当前标签页关掉")==EntryIntent(kind:.tab,name:""),
               EntryIntent.parse("关闭 Chrome 的当前标签页")==EntryIntent(kind:.tab,name:"Chrome"),
               EntryIntent.parse("Close the current tab")==EntryIntent(kind:.tab,name:""),
+              EntryIntent.parse("然后把当前窗口关掉")==EntryIntent(kind:.window,name:""),
+              EntryIntent.parse("把这个应用关了")==EntryIntent(kind:.window,name:""),
+              EntryIntent.parse("关闭浏览器窗口")?.windowShortcut(bundle:"com.google.Chrome",browser:true,buttonVisible:false)==[.maskCommand,.maskShift],
+              EntryIntent.parse("关闭当前窗口")?.windowShortcut(bundle:"org.example.app",browser:false,buttonVisible:false) == .maskCommand,
+              EntryIntent.parse("关闭当前窗口")?.windowShortcut(bundle:"org.example.app",browser:false,buttonVisible:true)==nil,
+              EntryIntent.parse("关闭当前窗口")?.windowShortcut(bundle:"org.example.browser",browser:true,buttonVisible:false)==nil,
+              EntryIntent.parse("关闭标签页")?.windowShortcut(bundle:"com.google.Chrome",browser:true,buttonVisible:false)==nil,
               EntryIntent.parse("关闭Clash")==EntryIntent(kind:.close,name:"Clash"),
               EntryIntent.parse("退出 Clash Verge")?.kind == .quit,
               EntryIntent.parse("关闭当前窗口")?.kind == .window,

@@ -9,7 +9,8 @@ struct EntryIntent:Equatable {
     let name:String
     static func parse(_ goal:String)->Self? {
         var text=goal.clean.trimmingCharacters(in:CharacterSet(charactersIn:"。！!"))
-        text=text.replacingOccurrences(of:#"^(?:请帮我|帮我|麻烦你|请)?\s*把(.+?)(?:关掉|关闭)$"#,with:"关闭$1",options:.regularExpression)
+        text=text.replacingOccurrences(of:#"^(?:(?:然后|接着|再)\s*|then\s+)(?=(?:请帮我|帮我|麻烦你|请|please\s+)?\s*(?:把|关闭|关掉|退出|close\s|quit\s))"#,with:"",options:[.regularExpression,.caseInsensitive])
+        text=text.replacingOccurrences(of:#"^(?:请帮我|帮我|麻烦你|请)?\s*把(.+?)(?:关掉|关闭|关了)$"#,with:"关闭$1",options:.regularExpression)
         let options:String.CompareOptions=[.regularExpression,.caseInsensitive]
         guard let verb=text.range(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?|please\s+)?\s*(?:打开一下|打开|进入|启动|关掉|关闭|退出|(?:open|launch|close|quit)\s+(?:the\s+)?)\s*"#,options:options) else{return nil}
         let head=text[verb].lowercased()
@@ -20,6 +21,8 @@ struct EntryIntent:Equatable {
             return Self(kind:.open,name:value)
         }
         guard value.range(of:#"然后|再打开|不要|别关|除了|[，,。；;！\n]|\band\b"#,options:options)==nil else{return nil}
+        let current=value.range(of:#"^(?:(?:当前|这个|该|正在使用)(?:的)?(?:应用程序|应用|软件|app)|(?:current|active|this)\s+app(?:lication)?)$"#,options:options) != nil
+        if current && !head.contains("退出") && !head.contains("quit") {return Self(kind:.window,name:"")}
         if head.contains("退出") || head.contains("quit") {return Self(kind:.quit,name:value)}
         for (suffix,kind) in [(#"(?:标签页?|选项卡|页签|\btabs?)$"#,Kind.tab),(#"(?:窗口|视窗|\bwindow)$"#,Kind.window)] {
             guard let end=value.range(of:suffix,options:options) else{continue}
@@ -32,6 +35,19 @@ struct EntryIntent:Equatable {
             return Self(kind:kind,name:value)
         }
         return Self(kind:.close,name:value)
+    }
+    // On tabbed apps Cmd-W can target a document. Scope a window shortcut
+    // to bundles with a known Close Window mapping. Never send Cmd-Option-W.
+    func windowShortcut(bundle:String?,browser:Bool,buttonVisible:Bool)->CGEventFlags? {
+        guard kind == .window || kind == .close else{return nil}
+        switch bundle?.lowercased() {
+        case "com.google.chrome","com.google.chrome.canary","com.apple.safari","com.apple.safaritechnologypreview",
+             "com.microsoft.edgemac","org.mozilla.firefox","com.brave.browser","com.microsoft.vscode":
+            return [.maskCommand,.maskShift]
+        default:
+            guard !browser,!buttonVisible else{return nil}
+            return .maskCommand
+        }
     }
     var genericBrowser:Bool {["浏览器","browser"].contains(name.folded)}
 }

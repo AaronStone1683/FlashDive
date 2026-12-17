@@ -62,6 +62,9 @@ extension Session {
         }else if named.count==1 && choices.count==1 {
             app=named.first
         }
+        if app==nil && (intent.name.isEmpty || intent.genericBrowser || intent.kind == .quit) {
+            throw Problem("No matching running application. Nothing was closed.")
+        }
         if app==nil {
             let permitted=Set(pool.filter{candidate in
                 (!intent.genericBrowser || browser(candidate)) && (choices.isEmpty || named.contains(candidate))
@@ -84,12 +87,11 @@ extension Session {
             entryStatus("Quit "+label)
             return
         }
+        guard let intended=hit?.surface ?? DiveSurface.visible(app).first else {
+            throw Problem("No visible window to close. Restore the window first.")
+        }
         if let hit {try await bindEntry(hit,token:token)}
         else{
-            guard !DiveSurface.visible(app).isEmpty else{
-                _=try await visibleEntry(intent,among:[app.processIdentifier],token:token)
-                throw Problem("No visible window to close. Restore the window first.")
-            }
             try await activate(app,visual:true)
             boundTarget=app
         }
@@ -97,17 +99,28 @@ extension Session {
         let windows=try DiveWindows(app)
         defer{windows.stop()}
         let surface=windows.current
-        guard hit==nil || hit?.surface==surface else{throw VisualMiss.changed}
+        guard surface==intended else{throw VisualMiss.changed}
         if !tabs && (hit==nil || intent.kind == .window) {
-            guard let point=try await DesktopEntry.windowButton(surface) else {
-                throw Problem("No standard window close button found. Nothing was closed.")
-            }
+            let isBrowser=browser(app)
+            let preferred=intent.windowShortcut(bundle:app.bundleIdentifier,browser:isBrowser,buttonVisible:true)
+            var button=preferred==nil ? try await DesktopEntry.windowButton(surface):nil
             try entryCheck(token)
-            avoidBar(point)
+            if let point=button {
+                avoidBar(point)
+                do{try surface.verify(point)}
+                catch VisualMiss.covered {button=nil}
+            }
             guard try !windows.sync(),windows.current==surface else{throw VisualMiss.changed}
-            try surface.verify(point)
-            Driver.click(point)
-            entryStatus("Window close sent · "+label)
+            // One dispatch only. A delayed response or a save sheet must
+            // never cause another window/tab to be closed.
+            if let flags=intent.windowShortcut(bundle:app.bundleIdentifier,browser:isBrowser,buttonVisible:button != nil) {
+                DiveInput.send(13,flags,to:surface.pid)
+                entryStatus((flags.contains(.maskShift) ? "⌘⇧W":"⌘W")+" sent · "+label)
+            }else if let button {
+                try surface.verify(button)
+                Driver.click(button)
+                entryStatus("Window close sent · "+label)
+            }else{throw Problem("No reliable window close action. Nothing was closed.")}
             for _ in 0..<14 {
                 try await Task.sleep(for:.milliseconds(100))
                 try entryCheck(token)
@@ -115,7 +128,7 @@ extension Session {
                     entryStatus("Window closed · "+label);return
                 }
             }
-            throw Problem("Window still open. Check for an unsaved document or prompt.")
+            throw Problem("Close sent once. Window still open. Check the active tab or a save prompt.")
         }
         let frame=try await windows.observe()
         try entryCheck(token)

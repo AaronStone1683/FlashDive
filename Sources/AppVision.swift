@@ -374,7 +374,7 @@ enum VisionChoice:String {
 
 extension Session {
     var localArkFile:URL? {
-        guard ark,Bundle.main.bundleIdentifier=="dev.glide.macos.local" else{return nil}
+        guard invitedKeys==nil,ark,Bundle.main.bundleIdentifier=="dev.glide.macos.local" else{return nil}
         let file=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Glide/ArkConfigPath.txt")
         guard let path=try? String(contentsOf:file,encoding:.utf8).clean,path.hasPrefix("/"),path.hasSuffix(".env") else{return nil}
         return URL(fileURLWithPath:path)

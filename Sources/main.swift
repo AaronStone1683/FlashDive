@@ -12,7 +12,7 @@ import AppKit
         // never silently inherit or overwrite the user's credentials.
         if mode==nil {session.restoreProviderKeys()}
         if mode=="--import-provider-keys" {
-            guard ProviderKeys.supported,let ark=readLine()?.clean,!ark.isEmpty,
+            guard ProviderKeys.local,let ark=readLine()?.clean,!ark.isEmpty,
                   let jev=readLine()?.clean,!jev.isEmpty else{exit(1)}
             do {
                 let keys=ProviderKeys(ark:ark,jev:jev)

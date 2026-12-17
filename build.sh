@@ -10,6 +10,11 @@ if [[ -e "$HOME/Applications/Glide.app" && "$app" -ef "$HOME/Applications/Glide.
 fi
 mkdir -p "$dir/MacOS" "$dir/Resources"
 cp Info.plist "$dir/"
+# An ordinary build must never inherit a previous release's invite pack.
+rm -f "$dir/Resources/Invites.glidepack"
+if [[ -n "${GLIDE_INVITE_PACK:-}" ]]; then
+    install -m 644 "$GLIDE_INVITE_PACK" "$dir/Resources/Invites.glidepack"
+fi
 cp Assets/*.png "$dir/Resources/"
 if test -f AppIcon.icns; then cp AppIcon.icns "$dir/Resources/"; fi
 ./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/Glide"

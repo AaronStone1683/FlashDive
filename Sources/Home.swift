@@ -106,8 +106,8 @@ extension Session {
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
-        if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
-        guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
+        if !launchOnly && diveModel == .ark && activeArk.clean.isEmpty && localArkFile != nil {loadLocalArk()}
+        guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置中激活邀请码，或在 Developer 填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive(voice:voice)
     }
@@ -344,7 +344,7 @@ struct Home:View {
         if text.hasPrefix("已连接") {return "Connected"}
         if text.contains("识别应用") {return "Finding the app…"}
         if text.contains("重新截图") {return "Refreshing the window…"}
-        if text.contains("密钥") || text.contains("鉴权") {return "Check your model credentials in Settings."}
+        if text.contains("密钥") || text.contains("鉴权") {return "Activate an invite in Settings or add API keys under Developer."}
         if text.contains("CodexBridge") {return "Check CodexBridge and your Codex sign-in."}
         if text.contains("已填入") {return "Ready to edit"}
         if text.contains("辅助功能") || text.contains("权限") {return "Check Accessibility and Screen Recording."}
@@ -399,6 +399,82 @@ private struct HomeHistory:View {
         }.frame(width:352).padding(18)
     }
 }
+private struct HomeAccess:View {
+    @ObservedObject var s:Session
+    @ObservedObject var live:LiveSpeech
+    @State private var developer=false
+    @State private var invite=""
+    @State private var ark=""
+    @State private var jev=""
+    private var locked:Bool {s.busy || live.enabled}
+    private func activate(){
+        if s.activateInvite(invite) {invite=""}
+    }
+    private func back(){
+        developer=false;ark="";jev="";s.keychainError=nil
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:8){
+            HStack {
+                if developer {
+                    Label("Developer",systemImage:"chevron.left.forwardslash.chevron.right").fontWeight(.medium)
+                    Spacer()
+                    Button("Back"){back()}
+                }else{
+                    if s.invitedKeys != nil {
+                        Label("Invite active",systemImage:"checkmark.seal.fill").foregroundStyle(ocean)
+                    }else if s.storedKeys != nil && s.storedKeys?.invite==nil {
+                        Label("Personal API keys",systemImage:"key.fill")
+                    }else{
+                        Text("Access").fontWeight(.medium)
+                    }
+                    Spacer()
+                    Button("Developer"){
+                        invite="";ark=s.key;jev=s.jevKey;s.keychainError=nil;developer=true
+                    }.disabled(locked)
+                }
+            }
+            if developer {
+                Text("DeepSeek · Volcengine Ark Coding").font(.caption)
+                SecureField("Ark API key",text:$ark).textFieldStyle(.roundedBorder)
+                Text("Jev · TypeSafe").font(.caption)
+                SecureField("Jev API key (optional)",text:$jev).textFieldStyle(.roundedBorder)
+                Text("Saving replaces existing access. Leave Jev blank to use DeepSeek for voice decisions.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Button("Save in Keychain"){if s.useDeveloperKeys(ark:ark,jev:jev){back()}}
+                    .disabled(locked || ark.clean.isEmpty).buttonStyle(.borderedProminent).tint(ocean)
+            }else{
+                if s.invitedKeys==nil {
+                    if InvitePack.resource != nil {
+                        HStack{
+                            SecureField("Invite code",text:$invite).textFieldStyle(.roundedBorder)
+                                .onSubmit{activate()}
+                            Button("Activate"){activate()}.buttonStyle(.borderedProminent).tint(ocean)
+                                .disabled(locked || invite.clean.isEmpty)
+                        }
+                        if s.storedKeys != nil {
+                            Text("Activation replaces saved access.").foregroundStyle(.secondary).font(.caption)
+                        }else{
+                            Link("Request an invite ↗",destination:URL(string:"mailto:zhiyugege@gmail.com?subject=Glide%20invite")!).font(.caption)
+                        }
+                    }else if s.storedKeys==nil {
+                        Text("Add your API keys in Developer. Invite codes work in the release DMG.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if s.storedKeys != nil {
+                    HStack{
+                        Label("Saved in Keychain",systemImage:"lock").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Forget"){s.forgetProviderKeys();invite=""}.disabled(locked)
+                    }.font(.caption)
+                }
+            }
+            if locked {Text("Stop the task and Live Voice to change access.").font(.caption).foregroundStyle(.secondary)}
+            if let error=s.keychainError {Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
+        }.controlSize(.small)
+    }
+}
+
 private struct HomeSettings:View {
     @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
     @ObservedObject var s:Session
@@ -423,15 +499,7 @@ private struct HomeSettings:View {
                 Button{s.dark.toggle()}label:{Image(systemName:s.dark ? "sun.max":"moon")}.help("Change appearance")
                 Button{isPresented=false}label:{Image(systemName:"xmark")}.help("Close")
             }.buttonStyle(CircleButton())
-            HStack {
-                Text("DeepSeek").fontWeight(.medium)
-                Spacer()
-                Text("via Ark").foregroundStyle(.secondary)
-            }
-            HStack {
-                SecureField("Ark API key",text:$s.key).textFieldStyle(.roundedBorder)
-                if s.key.isEmpty && s.localArkFile != nil {Button("Load key"){s.loadLocalArk()}.controlSize(.small)}
-            }
+            HomeAccess(s:s,live:s.liveSpeech)
             Text("Visual tasks share commands, recent context and window images with DeepSeek via Ark.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
@@ -443,25 +511,8 @@ private struct HomeSettings:View {
                 Picker("Start decision",selection:$s.voiceGate){
                     ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
                 }
-                if s.voiceGate == .jev {
-                    SecureField(ProviderKeys.supported ? "Jev API key":"Jev API key (this session)",text:$s.jevKey).textFieldStyle(.roundedBorder)
-                }
                 Text("Mic starts continuous listening and automatic actions. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+". Audio stays on device. Esc stops both.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-            if ProviderKeys.supported {
-                HStack {
-                    Label(s.storedKeys != nil && s.storedKeys==s.providerKeys ? "Saved in Keychain":"Session keys",systemImage:"key")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if s.storedKeys != s.providerKeys && !s.providerKeys.empty {
-                        Button("Save in Keychain"){s.saveProviderKeys()}
-                    }
-                    if s.storedKeys != nil {
-                        Button("Forget"){s.forgetProviderKeys()}.help("Remove both API keys from Glide and Keychain")
-                    }
-                }.font(.caption).controlSize(.small)
-                if let error=s.keychainError {Text(error).font(.caption).foregroundStyle(.orange)}
             }
             Picker("Language",selection:$language){
                 Text("中文（普通话）").tag("zh-CN")
@@ -494,7 +545,7 @@ private struct HomeSettings:View {
             Divider()
             HStack{
                 Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)
-                if ProviderKeys.supported {
+                if ProviderKeys.local {
                     Label("Local signature",systemImage:"checkmark.seal").font(.caption)
                         .help("Use install-local.sh for updates to keep this app identity.")
                 }

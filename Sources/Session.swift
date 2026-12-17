@@ -52,6 +52,7 @@ struct Entry:Identifiable {
     @Published var liveMode=false
     @Published var voiceGate=VoiceGate.jev
     @Published var jevKey=""
+    @Published var invitedKeys:InvitePack.Keys?
     @Published var storedKeys:ProviderKeys?
     @Published var keychainError:String?
     @Published var homeDraft=""

@@ -376,7 +376,7 @@ extension Session {
         switch diveModel {
         case .local:return CodexBridge.readKey()
         case .astra:return astraKey
-        case .ark:return key
+        case .ark:return activeArk
         }
     }
     var hasDiveKey:Bool {
