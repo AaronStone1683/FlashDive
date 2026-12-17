@@ -310,7 +310,8 @@ struct DocumentProgress {
                 guard file != nil,document.editor==state.surface.id,!document.saving else{throw Problem("无法确认新文件的目录、名称或当前编辑器，未执行保存。")}
             }
             if let file,try !BlankDocument.unused(file.url){throw Problem("目标文件已存在，未执行覆盖。")}
-            if [.click,.hotkey,.press,.type,.paste].contains(action.verb){
+            // A drop can present an editor or sheet, just like a click.
+            if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
                 windows.arm(typing:action.verb == .type || action.verb == .paste)
             }
             let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)

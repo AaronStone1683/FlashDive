@@ -147,8 +147,9 @@ final class AXCourse:NSView {
     let names=["海风","青山","晨星","松林","白云","晚霞"]
     var pop:NSWindow?
     var shiftPending=false
+    private var populatesInOrder:Bool {CommandLine.arguments.contains("--ax-window") || CommandLine.arguments.contains("--ax-drag")}
     func show(_ items:[String]){
-        for (i,name) in (CommandLine.arguments.contains("--ax-window") ? items:items.shuffled()).enumerated(){
+        for (i,name) in (populatesInOrder ? items:items.shuffled()).enumerated(){
             let b=NSButton(title:name,target:self,action:#selector(pressed(_:)))
             b.bezelStyle = .regularSquare
             b.frame=NSRect(x:50+210*(i%3),y:90+130*(i/3),width:170,height:68)
@@ -156,6 +157,7 @@ final class AXCourse:NSView {
         }
     }
     func start(_ mode:String){
+        if mode=="--ax-drag" {return}
         if mode=="--ax-window" {show(["目录","帮助"]);return}
         show(mode=="--ax-direct" ? ["确定"]+Array(names.dropFirst()):names)
         let field=NSSearchField(frame:NSRect(x:50,y:22,width:260,height:30))
@@ -183,14 +185,25 @@ final class AXCourse:NSView {
     @objc func pressed(_ b:NSButton){
         let tag=NSApp.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
         print("HIT",b.title,timeNow(),tag);fflush(stdout)
-        if b.title=="目录" {
-            let next=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-            pop=next;next.title="章节";next.center()
-            let scene=AXCourse(frame:NSRect(x:0,y:0,width:700,height:410))
-            scene.show(["摘要","附录","正文"])
-            next.contentView=scene
-            next.makeKeyAndOrderFront(nil)
-        }
+        if b.title=="目录" {openDetail()}
+    }
+    private var dragged=false
+    override func mouseDragged(with event:NSEvent) {
+        if CommandLine.arguments.contains("--ax-drag") {dragged=true}
+    }
+    override func mouseUp(with event:NSEvent) {
+        guard dragged else{return}
+        dragged=false
+        print("DROP");fflush(stdout)
+        openDetail()
+    }
+    private func openDetail(){
+        let next=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        pop=next;next.title="章节";next.center()
+        let scene=AXCourse(frame:NSRect(x:0,y:0,width:700,height:410))
+        scene.show(["摘要","附录","正文"])
+        next.contentView=scene
+        next.makeKeyAndOrderFront(nil)
     }
 }
 if let arg=CommandLine.arguments.dropFirst().first,arg.hasPrefix("--ax-"){

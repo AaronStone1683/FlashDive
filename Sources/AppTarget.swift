@@ -57,7 +57,7 @@ struct AppTarget {
     /// Match the longest complete name, never a mention inside a search or typed string.
     static func match(_ text:String,in list:[Self]) -> Match? {
         let command=text.clean.lowercased().replacingOccurrences(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?|please\s+)?\s*(?:先\s*)?(?:切换到|打开一下|打开应用|打开|进入|启动|使用|在|用|去|open\s+|launch\s+|in\s+|use\s+)?"#,with:"",options:.regularExpression).clean
-        let explicit=text.clean.range(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?)?\s*(?:在|用|使用|打开|进入|切换到)"#,options:.regularExpression) != nil
+        let explicit=text.clean.range(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?)?\s*(?:先\s*)?(?:在|用|使用|打开|进入|切换到|去)"#,options:.regularExpression) != nil
         let compact=key(command)
         var best=0,results=[Match]()
         for item in list {

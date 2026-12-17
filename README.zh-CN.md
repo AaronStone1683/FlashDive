@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.1" src="https://img.shields.io/badge/source-0.22.1-367FCF?style=flat-square">
+  <img alt="Source 0.22.2" src="https://img.shields.io/badge/source-0.22.2-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -83,7 +83,9 @@
 
 ### 任务受阻时会发生什么
 
-从源码构建的 v0.22.1 保留单步执行。目标暂时不可见或同一点击区域没有变化时，Glide 会重新查看窗口，把受阻原因和操作记录交给 DeepSeek。一次连续受阻最多恢复三轮，所有轮次都关闭 DeepSeek 深度推理。点击时钟图标打开 **Activity**，可以查看恢复过程、校验结果和异常原因。Glide 只记录这些信息，不自动弹窗或抢占焦点。
+从源码构建的 v0.22.2 保留单步执行。目标暂时不可见或同一点击区域没有变化时，Glide 会重新查看窗口，把受阻原因和操作记录交给 DeepSeek。一次连续受阻最多恢复三轮，所有轮次都关闭 DeepSeek 深度推理。点击时钟图标打开 **Activity**，可以查看恢复过程、校验结果和异常原因。Glide 只记录这些信息，不自动弹窗或抢占焦点。
+
+拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
 如果 Glide 缺少信息、需要授权或已达到恢复上限，请在 **Activity** 中查看原因。点 **Edit original request** 可将原指令填回空白输入框。核实已执行的操作，再修改并提交。发送或保存的结果不明确时，请先手动核对，避免重复操作。按 **Esc** 或手动接管会结束任务和恢复过程。
 

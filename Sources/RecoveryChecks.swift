@@ -9,7 +9,7 @@ extension SchedulerChecks {
             guard let result=RecoverySignal(try DiveAction(row,goal:"test")) else{throw Problem("Missing recovery signal")}
             return result
         }
-        func frame(_ black:Bool=false,_ id:Int=12)throws->DiveObservation {
+        func frame(_ black:Bool=false,_ id:Int=12,sidePanel:Bool=false)throws->DiveObservation {
             let entry:[String:Any]=[kCGWindowOwnerPID as String:pid_t(123),kCGWindowNumber as String:CGWindowID(id),
                 kCGWindowLayer as String:0,kCGWindowBounds as String:["X":0,"Y":0,"Width":256,"Height":128] as [String:CGFloat]]
             guard let surface=DiveSurface(entry),
@@ -17,6 +17,10 @@ extension SchedulerChecks {
                                         space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0) else{throw Problem("Invalid fixture")}
             context.setFillColor(gray:black ? 0:1,alpha:1)
             context.fill(surface.rect)
+            if sidePanel {
+                context.setFillColor(gray:0,alpha:1)
+                context.fill(CGRect(x:160,y:0,width:96,height:128))
+            }
             guard let image=context.makeImage() else{throw Problem("Missing screenshot")}
             return DiveObservation(surface:surface,shot:Shot(image:image,serial:42,stamp:0),image:Data())
         }
@@ -74,6 +78,22 @@ extension SchedulerChecks {
         test.dispatched(enter,on:white)
         try require(test.rejection(enter,on:white) != nil,"no double submission")
         test.observed(other)
+        // A control in a static sidebar may be revisited after navigating
+        // elsewhere. The control itself never changes colour.
+        let panel=try frame(sidePanel:true)
+        var navigate=Recovery()
+        navigate.dispatched(click,on:white)
+        navigate.observed(panel)
+        try require(navigate.rejection(click,on:panel) != nil,"same click despite distant change")
+        navigate.dispatched(try DiveAction("click,810,410",goal:""),on:panel)
+        navigate.observed(white)
+        try require(navigate.rejection(click,on:white)==nil,"valid return to earlier control")
+        var loading=Recovery()
+        loading.dispatched(enter,on:white)
+        loading.observed(white)
+        try require(!loading.repeatedWait() && !loading.repeatedWait(),"two waits while loading")
+        loading.observed(panel)
+        try require(!loading.repeatedWait(),"new page has its own wait budget")
         var fallback=Recovery()
         try require(!fallback.repeatedWait() && !fallback.repeatedWait() && fallback.repeatedWait(),"idle loop")
         fallback.dispatched(try DiveAction("type,hello",goal:"hello"),on:white)

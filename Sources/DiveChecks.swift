@@ -212,9 +212,30 @@ extension Delegate {
         _=try await runner.consume(events:events,frame)
         try await Task.sleep(for:.milliseconds(225))
     }
+    private func checkDropWindow()async throws {
+        let demo=DemoWindow()
+        defer{demo.close()}
+        let app=try await demo.open(mode:"--ax-drag")
+        let runner=try await fixtureRunner(app)
+        defer{runner.windows.stop();session.cancel()}
+        let source=try await runner.windows.observe()
+        try await replay(["drag,832,490,862,550","click,493,715"],runner:runner,frame:source)
+        guard runner.steps==1 else{throw Problem("Incorrect drag dispatch count.")}
+        let panel=try await runner.windows.observe()
+        guard panel.surface.id != source.surface.id,runner.windows.isChild else{throw Problem("Missing drop window.")}
+        do {
+            try runner.windows.validate(source)
+            throw Problem("Stale drag frame accepted.")
+        }catch VisualMiss.changed {}
+        try await replay(["click,493,715"],runner:runner,frame:panel)
+        let receipts=try demo.received().split(separator:"\n")
+        guard receipts.count==2,receipts.first=="DROP",receipts.last?.hasPrefix("HIT 附录 ")==true else{throw Problem("Unexpected drop receipts.")}
+        print("DROP WINDOW PASS · one drag, fresh panel, stale frame rejected")
+    }
     func diveLocal()async {
         let demo=DemoWindow()
         do {
+            try await checkDropWindow()
             let app=try await demo.open(mode:"--ax-window")
             let runner=try await fixtureRunner(app)
             defer{runner.windows.stop();demo.close()}

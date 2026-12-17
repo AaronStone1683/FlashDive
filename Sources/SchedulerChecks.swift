@@ -57,6 +57,8 @@ import AppKit
         let apps=[fixture("Clash Verge","test"),fixture("Safari","com.apple.Safari"),fixture("企业微信","com.tencent.WeWorkMac"),fixture("Google Chrome","com.google.Chrome")]
         func named(_ text:String)->String? {AppTarget.match(text,in:apps)?.app.name}
         guard named("打开clash verge的设置")=="Clash Verge",named("在 Safari 中搜索")=="Safari",
+              named("帮我去企业微信定一个明天下午4点的会议")=="企业微信",
+              named("去 Safari查看书签")=="Safari",named("去 SafariBeta查看书签")==nil,
               named("打开企微的设置")=="企业微信",named("请帮我在企微里搜索王明")=="企业微信",
               named("打开 Chrome，搜索企微")=="Google Chrome",named("用chrome搜索2048")=="Google Chrome",
               AppTarget.match("打开企微",in:apps)?.openOnly==true,AppTarget.match("打开企微的设置",in:apps)?.openOnly==false,

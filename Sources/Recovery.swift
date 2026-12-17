@@ -129,6 +129,13 @@ struct Recovery {
         }
         guard let (surface,old)=baseline else{return}
         guard surface != state.surface || regionChanged(old,current,Self.whole) else{return}
+        // Progress ends the previous interaction. A persistent toolbar
+        // should not be blacklisted merely because its own pixels are static.
+        // Keep the latest click guarded even when a distant area changed.
+        if let action=uncertainInput,action.verb == .click {
+            clicks.removeAll{!$0.action.isNearbyClick(action)}
+        }else{clicks.removeAll()}
+        waits=0
         baseline=nil
         uncertainInput=nil
         attempts=0
