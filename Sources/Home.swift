@@ -20,7 +20,7 @@ final class DiveWindow:NSWindow {
         let visible=editor.flatMap{$0.hasMarkedText() ? $0.string:nil} ?? draft
         let measured=ceil((visible as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
         // Match the insets, settings, microphone, activity and submit controls in Home.
-        let controls:CGFloat=65 + (running ? 0 : 70) + (activity ? 32 : 0)
+        let controls:CGFloat=65 + (running ? 0 : (visible.isEmpty ? 38:70)) + (activity ? 32 : 0)
         let natural=max(homeSize.width+measured*0.48,controls+measured+46)
         let width=min(820,bounds.width,ceil(natural/2)*2)
         let editorHeight=CommandEditor.height(visible,width:width-controls-2)
@@ -95,21 +95,21 @@ extension Session {
         dispatchCommand(homeDraft)
         if running {homeDraft=""}
     }
-    func dispatchCommand(_ goal:String,launchOnly:Bool=false,prepared:PreparedEditor?=nil){
+    func dispatchCommand(_ goal:String,launchOnly:Bool=false,voice:SpokenCommand?=nil){
         if running {cancel(reason:"Updated instruction.")}
         let manual=selected
         text=goal
         selected=manual
-        runHomeCommand(requireLaunch:launchOnly,prepared:prepared)
+        runHomeCommand(requireLaunch:launchOnly,voice:voice)
     }
-    func runHomeCommand(requireLaunch:Bool=false,prepared:PreparedEditor?=nil){
+    func runHomeCommand(requireLaunch:Bool=false,voice:SpokenCommand?=nil){
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
         if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
         guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
-        startDive(prepared:prepared)
+        startDive(voice:voice)
     }
 
     func showHome(_ enabled:Bool) {
@@ -156,6 +156,42 @@ private struct Adjustments:View {
     }
 }
 
+private struct VoiceWave:View {
+    let listening:Bool
+    let meter:()->Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body:some View {
+        TimelineView(.animation(minimumInterval:1/30,paused:reduceMotion || !listening)) { time in
+            let moving=listening && !reduceMotion
+            let t=moving ? time.date.timeIntervalSinceReferenceDate*6:0
+            let level=moving ? meter():0
+            HStack(spacing:2) {
+                ForEach(0..<5,id:\.self) { index in
+                    let peak=Double(2-abs(index-2))
+                    let wave=0.5+0.5*sin(t+Double(index)*1.45)
+                    let h=moving ? 4+peak*3+wave*4+level*(3+7*wave) : 6+peak*5.5
+                    Capsule().fill(.white).frame(width:2.25,height:h)
+                }
+            }.frame(width:24,height:26)
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct PrimaryButton:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration:Configuration)->some View {
+        configuration.label
+            .frame(width:34,height:34)
+            .background(LinearGradient(colors:[Color(rgb:0x52d8ff),Color(rgb:0x2580fe),Color(rgb:0x3445f8)],
+                startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.18),lineWidth:0.6))
+            .contentShape(Circle()).foregroundStyle(.white)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92:1)
+            .animation(reduceMotion ? nil:.smooth(duration:0.16),value:configuration.isPressed)
+    }
+}
+
 struct Home:View {
     @ObservedObject var s:Session
     @State private var settings=false
@@ -168,7 +204,12 @@ struct Home:View {
         live=s.liveSpeech
         speech=s.dictation
     }
+    @State private var hoveringVoice=false
     private var active:Bool {s.running}
+    private var voicePrimary:Bool {live.enabled || speech.busy || (!active && s.homeDraft.clean.isEmpty)}
+    private var voiceLabel:String {
+        live.enabled ? "Stop Live Voice":speech.busy ? "Finish dictation":s.liveMode ? "Start Live Voice":"Dictate"
+    }
     private var subtitle:String {HomeEnglish.status(s.note)}
     private var ink:Color {s.dark ? .white:Color(rgb:0x142e56)}
     private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
@@ -198,7 +239,6 @@ struct Home:View {
                 if active {
                     HStack(spacing:6){
                         ProgressView().controlSize(.mini)
-                        if live.enabled {Image(systemName:"waveform").foregroundStyle(ocean)}
                         Text(subtitle).lineLimit(1).truncationMode(.head).help(subtitle)
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
@@ -217,36 +257,43 @@ struct Home:View {
                         .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
                         .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
                 }
+                if !voicePrimary && !s.liveMode {
+                    Button{speech.start(s,language:language)}label:{
+                        Image(systemName:"mic.fill").foregroundStyle(ocean)
+                    }.buttonStyle(CircleButton()).help("Dictate").accessibilityLabel("Dictate")
+                }
+                Spacer().frame(width:6)
+            }
+            if voicePrimary {
                 Button{
                     if live.enabled {live.stop()}
                     else if speech.busy {speech.finish()}
                     else if s.liveMode {live.start(s,language:language)}
                     else {speech.start(s,language:language)}
                 }label:{
-                    Image(systemName:live.enabled || speech.busy ? "waveform":s.liveMode ? "waveform.circle":"mic")
-                        .symbolEffect(.variableColor.iterative,isActive:live.enabled || speech.phase == .listening)
-                        .foregroundStyle(live.enabled ? ocean:speech.busy ? Color.red:muted)
-                }.buttonStyle(CircleButton()).padding(.trailing,6)
-                    .help(live.enabled ? "Stop Live Voice (Esc)":s.liveMode ? "Start Live Voice":speech.busy ? "Finish dictation":"Dictate a command")
-                    .accessibilityLabel(live.enabled ? "Stop Live Voice":s.liveMode ? "Start Live Voice":speech.busy ? "Finish dictation":"Dictate")
+                    if speech.phase == .finishing || speech.phase == .preparing {
+                        ProgressView().controlSize(.small).colorScheme(.dark)
+                    }else if hoveringVoice && live.enabled {
+                        RoundedRectangle(cornerRadius:3).frame(width:12,height:12)
+                    }else if hoveringVoice && speech.busy {
+                        Image(systemName:"checkmark").font(.system(size:16,weight:.bold))
+                    }else{
+                        VoiceWave(listening:live.enabled || speech.phase == .listening,meter:{live.meter})
+                    }
+                }.buttonStyle(PrimaryButton()).onHover{hoveringVoice=$0}
+                    .onChange(of:live.enabled){_,_ in hoveringVoice=false}
+                    .onChange(of:speech.busy){_,_ in hoveringVoice=false}
+                    .accessibilityLabel(voiceLabel).help(voiceLabel+(live.enabled ? " (Esc)":""))
+            }else{
+                Button{
+                    if active {s.cancel(reason:"Stopped.")}else{s.submitDraft()}
+                }label:{
+                    if active {RoundedRectangle(cornerRadius:3).frame(width:12,height:12)}
+                    else {Image(systemName:"arrow.up").font(.system(size:17,weight:.semibold))}
+                }.buttonStyle(PrimaryButton())
+                    .accessibilityLabel(active ? "Stop":"Run")
+                    .help(active ? "Stop (Esc)":"Run (Return)")
             }
-            Button{
-                if live.enabled {live.stop()}
-                else if active {s.cancel(reason:"Stopped.")}
-                else if speech.busy {speech.finish()}
-                else if s.homeDraft.clean.isEmpty,let w=s.window as? DiveWindow {w.makeFirstResponder(w.editor)}
-                else {s.submitDraft()}
-            }label:{
-                ZStack {
-                    Circle().fill(LinearGradient(colors:[Color(rgb:0x52d8ff),Color(rgb:0x2580fe),Color(rgb:0x3445f8)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                    if active || live.enabled {RoundedRectangle(cornerRadius:3).fill(.white).frame(width:12,height:12)}
-                    else if speech.phase == .finishing || speech.phase == .preparing {ProgressView().controlSize(.small).colorScheme(.dark)}
-                    else {Image(systemName:speech.busy ? "checkmark":"arrow.up").font(.system(size:17,weight:.semibold)).foregroundStyle(.white)}
-                }.frame(width:34,height:34).contentShape(Circle())
-            }.buttonStyle(.plain)
-                .opacity(!active && !speech.busy && s.homeDraft.clean.isEmpty ? 0.85:1)
-                .accessibilityLabel(active || live.enabled ? "Stop":speech.busy ? "Finish dictation":"Run")
-                .help(active || live.enabled ? "Stop (Esc)":speech.busy ? "Finish dictation and review":"Run (Return)")
         }.padding(.trailing,7)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .background(Grip()).background(s.dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:24))

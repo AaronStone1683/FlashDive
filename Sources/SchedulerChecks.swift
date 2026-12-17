@@ -46,17 +46,17 @@ import AppKit
               let gatePayload=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
               gatePayload["assets"]==nil,gatePayload["state"] as? [String:String]==["previous":"previous","speech":"continuation"],
               !String(decoding:bytes,as:UTF8.self).contains("test-only") else{throw bad}
-        let labelBox=CGRect(x:0.06,y:0.25,width:0.1,height:0.05)
-        let write=Word(text:"写邮件",box:labelBox)
-        let inbox=Word(text:"收件箱",box:labelBox.offsetBy(dx:0,dy:0.1))
-        let note=Word(text:"New Note",box:labelBox)
-        guard VoiceEditor.candidate([write,inbox])?.0 == .mail,VoiceEditor.candidate([note])?.0 == .note,
-              VoiceEditor.candidate([write])==nil,VoiceEditor.candidate([write,inbox,write])==nil,
-              VoiceEditor.candidate([write,inbox,Word(text:"收件人",box:labelBox)])==nil,
-              VoiceEditor.candidate([Word(text:"发送",box:labelBox)])==nil,
-              VoicePreparation.compatible("写一封邮件","写一封邮件给同事"),
-              !VoicePreparation.compatible("写一封邮件","写一封邮件不对改成日程"),
-              !VoicePreparation.compatible("写一封邮件","不要写一封邮件"),
+        var segments=VoiceTurn()
+        _=segments.hear("展开光谱图",now:2)
+        guard segments.next(now:2.3,quiet:0.3,allowProbe:false)==nil,
+              let segment=segments.next(now:2.4,quiet:0.4,allowProbe:false),!segment.tentative else{throw bad}
+        _=segments.hear("展开光谱图，然后切换到红外",now:3,final:true)
+        guard segments.contains(segment),segments.next(now:3,quiet:0,allowProbe:false)?.text=="展开光谱图，然后切换到红外" else{throw bad}
+        segments.commit(segment.text,now:3)
+        guard segments.pending=="然后切换到红外",
+              let probe=segments.next(now:3.1,quiet:0,allowProbe:true) else{throw bad}
+        _=segments.hear("展开光谱图，然后切换到紫外",now:4)
+        guard !segments.contains(probe),
               VoiceRecognition.hints(language:"zh-CN",apps:[],custom:"Atlas，atlas，测试").prefix(2)==["Atlas","测试"],
               VoiceRecognition.finalized("邮箱是 tina 艾特 example 点 com")=="邮箱是 tina@example.com",
               VoiceRecognition.finalized("地址是123@126 .com")=="地址是123@126.com",
@@ -64,7 +64,16 @@ import AppKit
               VoiceRecognition.incompleteAddress("邮箱是 tom@126"),
               VoiceRecognition.incompleteAddress("邮箱是小明艾特栗子点C"),
               !VoiceRecognition.incompleteAddress("tina@example.com") else{throw bad}
-        print("VOICE EDITOR PASS · unique visible entry, corrections, vocabulary and complete addresses")
+        var delayed=VoiceTurn()
+        _=delayed.hear("查找编号123",now:1)
+        guard delayed.next(now:1.4,quiet:0.4,allowProbe:false,streaming:true)==nil else{throw bad}
+        _=delayed.hear("查找编号123456 的记录并排序",now:2,pauses:["查找编号123456 的记录"])
+        guard delayed.next(now:2,quiet:0,allowProbe:false,streaming:true)?.text=="查找编号123456 的记录",
+              SpokenCommand.allows(try DiveAction("click,@光谱分析",goal:"")),
+              !SpokenCommand.allows(try DiveAction("click,@删除",goal:"")),
+              !SpokenCommand.allows(try DiveAction("press,enter",goal:"")),
+              !SpokenCommand.allows(try DiveAction("click,42,99",goal:"")) else{throw bad}
+        print("VOICE SEGMENTS PASS · pauses, retained prefixes, corrections, vocabulary and complete addresses")
         print("VOICE GATE PASS · bounded text, binary decisions, partial revisions and rollover")
         let locate=VisualStage.locate
         let typed=VisualStage.readback

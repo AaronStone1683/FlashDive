@@ -19,6 +19,8 @@ final class LiveAudio {
         lock.unlock()
         old?.end()
     }
+    private var strength=0.0
+    var meter:Double {lock.lock();defer{lock.unlock()};return strength}
     private var lastSound=0.0
     private var floor:Float=0.001
     var lastVoice:Double {lock.lock();defer{lock.unlock()};return lastSound}
@@ -39,74 +41,16 @@ final class LiveAudio {
             vDSP_rmsqv(samples,1,&level,vDSP_Length(buffer.frameLength))
         }
         lock.lock()
-        if level>max(0.003,floor*3) {lastSound=timeNow()}
+        let power=min(1,sqrt(Double(max(0,level-floor*2))*12))
+        strength=0.68*strength+0.32*power
+        if level>max(0.003,floor*3) {
+            let now=timeNow()
+            lastSound=now
+        }
         else {floor=min(0.012,0.96*floor+0.04*level)}
         if draining,handoff.count<96,let copy=buffer.copy() as? AVAudioPCMBuffer {handoff.append(copy)}
         else {stream?.append(buffer)}
         lock.unlock()
-    }
-}
-
-/// Tracks committed prefixes of Apple's revisable, cumulative transcription.
-/// A new recognition task starts with an empty prefix, not an empty dialogue.
-struct VoiceTurn {
-    private(set) var consumed=""
-    private(set) var pending=""
-    private var carry=""
-    private(set) var continuation=""
-    private(set) var previous=""
-    private(set) var changed=0.0
-    private(set) var revision=0
-    private(set) var submitted=0.0
-    static func control(_ phrase:String)->Bool {
-        let command=phrase.folded.trimmingCharacters(in:.punctuationCharacters)
-        return ["暂停","停下","停一下","停止","等一下","等一等","等下","先停一下","取消","别动","pause","stop","holdon","wait"].contains(command)
-    }
-    static func suffix(_ words:String,after prefix:String)->String? {
-        if prefix.isEmpty {return words.clean}
-        var rest=words[...]
-        for c in prefix.folded {
-            while rest.first?.isWhitespace==true {rest=rest.dropFirst()}
-            guard let first=rest.first,first.lowercased()==String(c) else{return nil}
-            rest=rest.dropFirst()
-        }
-        return String(rest).trimmingCharacters(in:.whitespacesAndNewlines.union(CharacterSet(charactersIn:",，。!！")))
-    }
-    enum Update {case unchanged,changed,stop,revised}
-    static func leadingLaunch(_ words:String,in apps:[AppTarget])->String? {
-        guard let boundary=words.range(of:#"(?:然后|接着|并且|再帮我|[，,]|\s+and\s+)"#,options:[.regularExpression,.caseInsensitive]) else{return nil}
-        let head=String(words[..<boundary.lowerBound]).clean
-        guard EntryIntent.parse(head)?.kind == .open,AppTarget.match(head,in:apps)?.openOnly==true else{return nil}
-        return head
-    }
-    mutating func hear(_ words:String,now:Double,apps:[AppTarget]=[])->Update {
-        guard let tail=Self.suffix(words,after:consumed) else{return .revised}
-        if Self.control(tail) {return .stop}
-        let joined=[carry,tail].filter{!$0.isEmpty}.joined(separator:" ")
-        let new=Self.leadingLaunch(joined,in:apps) ?? joined
-        // Further words do not invalidate a still-identical launch decision.
-        continuation=String(joined.dropFirst(new.count))
-        if Self.control(continuation.clean) {return .stop}
-        if pending==new {return .unchanged}
-        changed=now;revision+=1;pending=new
-        return .changed
-    }
-    mutating func boundary(){
-        carry=pending+continuation
-        consumed=""
-    }
-    mutating func commit(_ words:String,now:Double){
-        previous=pending
-        if !continuation.isEmpty && words.hasSuffix(continuation) {
-            consumed=String(words.dropLast(continuation.count))
-            carry=""
-        }else{
-            consumed=words;carry=continuation
-        }
-        pending="";continuation="";revision+=1;submitted=now
-    }
-    mutating func discard(_ words:String) {
-        consumed=words;carry="";pending="";continuation="";revision+=1
     }
 }
 
@@ -116,11 +60,14 @@ struct VoiceTurn {
     private weak var session:Session?
     private var engine:AVAudioEngine?
     private var audio=LiveAudio()
+    var meter:Double {audio.meter}
     private var recognizer:SFSpeechRecognizer?
     private var recognition:SFSpeechRecognitionTask?
     private var renewal:Task<Void,Never>?
     private var decision:Task<Void,Never>?
-    private let preparation=VoicePreparation()
+    private var judging:VoiceTurn.Piece?
+    private var preview:(piece:VoiceTurn.Piece,command:SpokenCommand)?
+    private var gateSerial=0
     private var escape:Any?
     private var hints=[String]()
     private var generation=0,segment=0
@@ -129,7 +76,6 @@ struct VoiceTurn {
     private var turn=VoiceTurn()
     private var failures=0
     private var finishing:Double?
-    private var finalizedRevision:Int?
     private var provider=VoiceGate.jev
     private var secret=""
 
@@ -178,10 +124,13 @@ struct VoiceTurn {
         recognizer=service
         caption="Listening…"
         rotate()
+        startClock()
+    }
+    private func startClock(){
         let id=generation
         renewal=Task { [weak self] in
             while !Task.isCancelled {
-                do {try await Task.sleep(for:.milliseconds(200))}catch{return}
+                do {try await Task.sleep(for:.milliseconds(60))}catch{return}
                 guard let self,self.generation==id else{return}
                 self.tick()
             }
@@ -190,12 +139,13 @@ struct VoiceTurn {
     private func tick(){
         let now=timeNow(),age=now-segmentStarted
         if let engine,!engine.isRunning {fail("Microphone stopped. Check your input device.");return}
-        if !turn.pending.isEmpty,now-turn.changed>8 {
-            preparation.reset()
-            decision?.cancel()
-            turn.discard(transcript)
-            caption="Listening…"
+        let last=audio.lastVoice
+        let quiet=now-last
+        if !turn.pending.isEmpty,now-turn.changed>10,decision==nil {
+            dropPending("Unfinished phrase expired.")
         }
+        offer(now:now,quiet:recognizer==nil ? now-turn.changed:quiet)
+        guard recognizer != nil else{return}
         if let finishing {
             if now-finishing>1.25 {
                 dropPending("No final transcription. Please repeat.")
@@ -203,7 +153,6 @@ struct VoiceTurn {
             }
             return
         }
-        let quiet=now-audio.lastVoice
         if !transcript.isEmpty && (age>51 || (quiet>0.62 && now-turn.changed>0.25)) {
             finishing=now
             audio.finishSegment()
@@ -220,15 +169,22 @@ struct VoiceTurn {
         old?.cancel()
         recognition=recognizer.recognitionTask(with:input.request){[weak self] result,error in
             let phrase=result?.bestTranscription.formattedString ?? ""
+            // Recognition can trail the mic by several words. Locate pauses
+            // on the transcription timeline, never at the last partial string.
+            let words=result?.bestTranscription.segments ?? []
+            let pauses=zip(words,words.dropFirst()).compactMap { a,b -> String? in
+                guard b.timestamp-a.timestamp-a.duration>=0.32,
+                      let range=Range(b.substringRange,in:phrase) else{return nil}
+                return String(phrase[..<range.lowerBound])
+            }
             let final=result?.isFinal==true
             let failure=error as NSError?
             Task { @MainActor in
                 guard let self,self.enabled,self.segment==token else{return}
                 if !phrase.clean.isEmpty {
                     self.failures=0
-                    self.hear(final ? VoiceRecognition.finalized(phrase):phrase)
+                    self.hear(final ? VoiceRecognition.finalized(phrase):phrase,final:final,pauses:pauses)
                     if final && self.segment==token {
-                        self.finalizedRevision=self.turn.revision
                         if VoiceRecognition.incompleteAddress(self.turn.pending) {
                             self.dropPending("Incomplete address. Please repeat the full address.")
                             self.caption="Repeat the full address…"
@@ -247,21 +203,22 @@ struct VoiceTurn {
             }
         }
     }
+    private func cancelDecision(){
+        gateSerial+=1
+        decision?.cancel();decision=nil;judging=nil
+    }
     private func dropPending(_ message:String){
-        preparation.reset()
-        decision?.cancel()
+        if let s=session,preview != nil,s.running,s.gen==previewGeneration {s.cancel(reason:message)}
+        cancelDecision();preview=nil
         turn.discard(transcript)
         caption="Listening…"
         session?.log(Entry(title:message,detail:"Voice"))
     }
-    private func hear(_ phrase:String){
+    private func hear(_ phrase:String,final:Bool=false,pauses:[String]=[]){
         guard enabled,let s=session else{return}
+        let now=timeNow()
         transcript=phrase.clean
-        let apps=s.selected==0 ? s.applicationChoices:[]
-        switch turn.hear(transcript,now:timeNow(),apps:apps){
-        case .unchanged:
-            if !turn.continuation.isEmpty {caption=turn.pending+turn.continuation}
-            return
+        switch turn.hear(transcript,now:now,final:final,pauses:pauses){
         case .stop:
             if s.running {s.cancel(reason:"Paused by voice.")}
             dropPending("Paused by voice. Listening for the next command.")
@@ -272,87 +229,92 @@ struct VoiceTurn {
             dropPending("Earlier words changed. Please repeat the correction.")
             rotate()
             return
-        case .changed:break
+        case .unchanged,.changed:break
         }
-        finalizedRevision=nil
-        decision?.cancel()
-        let input=turn.pending
-        guard !input.isEmpty else{preparation.reset();caption="Listening…";return}
-        guard input.count<=1000 else{dropPending("Voice command too long.");return}
-        caption=input+turn.continuation
-        // Stop an in-flight visual decision as soon as new words arrive, before
-        // waiting for any network response. A pure app launch can finish.
-        if s.running && !s.launchOnly {s.cancel(reason:"New speech. Rechecking the task.")}
-        let rev=turn.revision,id=generation
-        let launch=EntryIntent.parse(input)?.kind == .open && AppTarget.match(input,in:apps)?.openOnly==true
-        if launch {preparation.reset()}
-        else if recognizer != nil {
-            #if GLIDE_LIVE_TEST
-            if allowPreparation {preparation.update(input,session:s,gate:provider,key:secret)}
-            #else
-            preparation.update(input,session:s,gate:provider,key:secret)
-            #endif
+        if let active=judging,!turn.contains(active) {
+            cancelDecision()
         }
-        if VoiceRecognition.incompleteAddress(input) {return}
+        if let preview,!turn.contains(preview.piece) {
+            if s.running && s.gen==previewGeneration {s.cancel(reason:"Speech revised.")}
+            self.preview=nil
+        }
+        if s.running && VoiceTurn.correction(turn.pending) {s.cancel(reason:"Voice correction.")}
+        guard turn.pending.count<=1000 else{dropPending("Voice command too long.");return}
+        caption=turn.pending.isEmpty ? "Listening…":turn.pending
+        offer(now:now,quiet:0)
+    }
+    private var previewGeneration = -1
+
+    // Single-flight decisions, coalesced ASR updates. WAIT retains the entire
+    // uncommitted buffer. Only a successful handoff consumes its exact prefix.
+    private func offer(now:Double,quiet:Double){
+        guard enabled,decision==nil,!turn.pending.isEmpty,let s=session,
+              let piece=turn.next(now:now,quiet:quiet,allowProbe:preview==nil && !s.running,streaming:recognizer != nil),
+              turn.contains(piece) else{return}
+        gateSerial+=1
+        let id=gateSerial
+        judging=piece
         decision=Task { [weak self] in
+            guard let self else{return}
+            defer{if self.gateSerial==id {self.decision=nil;self.judging=nil}}
             do {
-                try await Task.sleep(for:.milliseconds(launch ? 150:130))
-                guard let self,self.current(id,rev) else{return}
-                // Avoid repeatedly cancelling network requests on every partial.
-                while !launch && self.recognizer != nil && self.finalizedRevision != rev {
-                    try await Task.sleep(for:.milliseconds(60))
-                    guard self.current(id,rev) else{return}
-                }
-                let began=timeNow()
-                let ready=try await self.judge(input,previous:self.turn.previous)
-                guard self.current(id,rev) else{return}
-                let elapsed=Int((timeNow()-began)*1000)
+                let start=timeNow()
+                let ready=try await self.judge(piece.text,previous:self.turn.previous,tentative:piece.tentative)
+                guard self.current(id,piece) else{return}
+                let elapsed=Int((timeNow()-start)*1000)
                 s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(self.provider.rawValue) · \(elapsed) ms"))
                 guard ready else{return}
-                // Only an explicit local launch can run during speech. Keep
-                // every other action pending until both audio and text settle.
-                while self.current(id,rev) {
-                    let now=timeNow()
-                    guard now-self.turn.changed<5 else{self.dropPending("Voice decision expired.");return}
-                    if !s.running && (launch || (now-self.audio.lastVoice>=0.72 && now-self.turn.changed>=0.56)) {
-                        self.submit(input,launch:launch,now:now);return
-                    }
+                // A normal continuation waits for the current operation. Only
+                // an explicit stop/correction preempts already dispatched work.
+                while s.running {
                     try await Task.sleep(for:.milliseconds(50))
+                    guard self.current(id,piece) else{return}
                 }
-            }catch{
-                guard let self,self.current(id,rev) else{return}
-                self.fail(error.localizedDescription)
+                guard self.current(id,piece),s.simpleHome,s.homeDraft.isEmpty else{return}
+                self.submit(piece,session:s)
+            }catch {
+                if self.current(id,piece){self.fail(error.localizedDescription)}
             }
         }
     }
-    private func current(_ id:Int,_ rev:Int)->Bool {
-        enabled && id==generation && rev==turn.revision && !Task.isCancelled
+    private func current(_ id:Int,_ piece:VoiceTurn.Piece)->Bool {
+        enabled && gateSerial==id && !Task.isCancelled && turn.contains(piece)
     }
-    private func judge(_ input:String,previous:String)async throws->Bool {
+    private func judge(_ input:String,previous:String,tentative:Bool)async throws->Bool {
         #if GLIDE_LIVE_TEST
         if let testGate {return try await testGate(input)}
         #endif
-        return try await provider.ready(input,previous:String(previous.suffix(320)),key:secret)
+        return try await provider.ready(input,previous:String(previous.suffix(320)),key:secret,tentative:tentative)
     }
-    private func submit(_ input:String,launch:Bool,now:Double) {
-        guard let s=session,s.simpleHome,!s.running,s.homeDraft.isEmpty else{stop();return}
+    private func submit(_ piece:VoiceTurn.Piece,session s:Session) {
+        let now=timeNow()
+        let input=piece.text
         if input.folded==turn.previous.folded,now-turn.submitted<2 {
-            dropPending("Duplicate voice result ignored.");return
+            turn.commit(input,now:now)
+            caption=turn.pending.isEmpty ? "Listening…":turn.pending
+            return
         }
-        let prepared=preparation.result
-        preparation.reset()
-        let more = !turn.continuation.isEmpty
-        turn.commit(transcript,now:now)
-        defer{if more && enabled {
-            let finalized=finalizedRevision != nil
-            hear(transcript)
-            if finalized {finalizedRevision=turn.revision}
-        }}
-        caption="Listening…"
+        let launch=s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
+            AppTarget.match(input,in:s.applicationChoices)?.openOnly==true
+        let tentative=piece.tentative && !launch
+        let command=SpokenCommand(provisional:tentative,prior:preview?.command,session:s)
+        if tentative {
+            // Keep an unpunctuated prefix until the next actual boundary.
+            // The final turn receives the performed action and a new frame.
+            preview=(piece,command)
+        }else{
+            preview=nil
+            turn.commit(input,now:now)
+            caption=turn.pending.isEmpty ? "Listening…":turn.pending
+        }
         #if GLIDE_LIVE_TEST
-        if let receipt {receipt(input);return}
+        if let receipt {
+            if !tentative {receipt(input)}
+            if !tentative || !allowPreview {return}
+        }
         #endif
-        s.dispatchCommand(input,launchOnly:launch,prepared:prepared)
+        s.dispatchCommand(input,launchOnly:launch,voice:command)
+        if tentative {previewGeneration=s.gen}
     }
     private func fail(_ message:String){
         let s=session
@@ -362,9 +324,8 @@ struct VoiceTurn {
     func stop(){
         guard enabled else{return}
         enabled=false;generation+=1;segment+=1
-        preparation.reset()
-        finishing=nil;finalizedRevision=nil
-        decision?.cancel();decision=nil;renewal?.cancel();renewal=nil
+        cancelDecision();preview=nil;previewGeneration = -1;finishing=nil
+        renewal?.cancel();renewal=nil
         if let escape {NSEvent.removeMonitor(escape);self.escape=nil}
         engine?.inputNode.removeTap(onBus:0);engine?.stop();engine=nil
         audio.replace(nil);audio=LiveAudio()
@@ -374,12 +335,12 @@ struct VoiceTurn {
         session=nil;secret="";hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
     }
     #if GLIDE_LIVE_TEST
-    var allowPreparation=false
+    var allowPreview=false
     var receipt:((String)->Void)?
     var testGate:((String) async throws->Bool)?
     func replay(_ s:Session,key:String,withAudio:Bool=false)throws {
         provider = .jev;secret=key;session=s;enabled=true;generation+=1
-        if withAudio {try connect(language:"zh-CN",hints:s.apps.compactMap(\.localizedName))}
+        if withAudio {try connect(language:"zh-CN",hints:s.apps.compactMap(\.localizedName))}else{startClock()}
     }
     func inject(_ phrase:String){hear(phrase)}
     func inject(_ buffer:AVAudioPCMBuffer){audio.append(buffer)}

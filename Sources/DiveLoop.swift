@@ -91,6 +91,7 @@ struct DocumentProgress {
     let start=timeNow(),file:VisualFile?
     var windows:DiveWindows
     var apps:[NSRunningApplication]
+    var voice:SpokenCommand?
     var history=[String]()
     var completedFile:URL?
     private var scrollSource:CGImage?
@@ -110,7 +111,6 @@ struct DocumentProgress {
     private var lastClick:(action:DiveAction,surface:DiveSurface,image:CGImage)?
     var steps=0,revision=0,misses=0,repeats=0
     var reason="初始观察"
-    var prepared:PreparedEditor?
     var app:NSRunningApplication {windows.app}
     init(_ s:Session,app:NSRunningApplication,token:Int)throws {
         session=s;self.token=token;goal=s.text.clean;model=s.diveModel;secret=s.diveKey
@@ -186,7 +186,8 @@ struct DocumentProgress {
                 if try verifiedFile(){return}
                 revision+=1
                 let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
-                let request=try model.request(policy:prepared==nil ? DiveAction.rules:PreparedEditor.policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
+                let policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
+                let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 if try await consume(request,state) == .finished{return}
                 retries=0
@@ -244,6 +245,14 @@ struct DocumentProgress {
                 if file != nil,try !verifiedFile(){return try replan("尚未验证目标文件，请核实保存目录和完整文件名。")}
                 return .finished
             case .line(let suggested):
+                if voice?.provisional==true && !SpokenCommand.allows(suggested) {
+                    session.endVisualWait(token:token)
+                    return .finished
+                }
+                if steps==1,suggested.verb == .click,suggested.row==voice?.prior?.action {
+                    session.endVisualWait(token:token)
+                    return try replan("第一步已经执行，请根据新画面选择下一步。")
+                }
                 var action=suggested
                 var clickLabel:String?
                 if suggested.verb == .click,suggested.args.count==1 {
@@ -253,25 +262,10 @@ struct DocumentProgress {
                     let words=try await words(in:state)
                     try check();try windows.validate(state)
                     guard let click=try DiveAction.locate(label,in:words) else{
+                        if voice?.provisional==true {return .finished}
                         return try replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。")
                     }
                     action=click;clickLabel=label
-                }
-                if let prepared {
-                    if prepared.repeats(action,label:clickLabel,in:state) {
-                        throw Problem("The editor was already requested. No second click was sent.")
-                    }
-                    // The continuation of an early click is draft-only. Explicit
-                    // follow-up commands use the ordinary planner on a new frame.
-                    switch action.verb {
-                    case .click:
-                        let visible=try await words(in:state)
-                        try check();try windows.validate(state)
-                        guard prepared.allowsClick(action,words:visible) else{throw Problem("Kept the draft open.")}
-                    case .press where action.args.first=="tab":break
-                    case .hangup,.type,.paste,.wait,.screenshot,.confirm,.scroll:break
-                    default:throw Problem("Kept the draft open.")
-                    }
                 }
                 if action.verb == .hangup {finish=true;continue}
                 session.endVisualWait(token:token)
@@ -284,6 +278,10 @@ struct DocumentProgress {
                 if try verifiedFile(){return .finished}
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
                     return try replan(fix)
+                }
+                if steps==1,let prior=voice?.prior,prior.clickWindow==state.surface.id,
+                   let click=prior.click,click.isNearbyClick(action) {
+                    return try replan("此前已经点击该位置，请检查界面变化。")
                 }
                 if repeatedClick(action,state) {
                     return try replan("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
@@ -302,6 +300,11 @@ struct DocumentProgress {
                 corrections=0
                 steps+=1;misses=0;repeats=count;history.append(suggested.row)
                 report("执行 \(steps) · "+action.row)
+                if let voice,voice.provisional {
+                    voice.action=suggested.row
+                    if action.verb == .click {voice.click=action;voice.clickWindow=state.surface.id}
+                    return .finished
+                }
                 if terminal {return .finished}
                 // One snapshot authorizes at most one dispatched action. Discard all trailing lines.
                 reason="上一步已派发，请通过新截图核实结果"
@@ -379,7 +382,7 @@ extension Session {
     var hasDiveKey:Bool {
         diveModel == .local ? FileManager.default.isReadableFile(atPath:CodexBridge.keyFile.path):!diveKey.clean.isEmpty
     }
-    func startDive(prepared:PreparedEditor?=nil){
+    func startDive(voice:SpokenCommand?=nil){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
         guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"Glide");return}
@@ -398,39 +401,39 @@ extension Session {
             defer {
                 if gen==token {
                     if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
-                    rememberTurn(alert ? "stopped":"finished")
+                    if voice?.provisional != true {rememberTurn(alert ? "stopped":"finished")}
                     boundTarget=nil;running=false;operation=nil;windowVision=false
                 }
             }
             do {
+                if voice?.provisional != true,let verb=[DiveVerb.spotlight,.space_left,.space_right].first(where:{DiveAction.explicitSystemAction($0,goal:goal)}) {
+                    if verb == .spotlight {DiveInput.send(49,.maskCommand)}
+                    else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
+                    status("已派发系统快捷键 · "+verb.rawValue);return
+                }
+                if voice?.provisional != true,let intent=closeRequest {
+                    try await closeEntry(intent,token:token)
+                    return
+                }
                 let app:NSRunningApplication
-                if let prepared {
-                    try entryCheck(token)
-                    try DiveWindows.foreground(prepared.app)
-                    guard DiveSurface.visible(prepared.app).first==prepared.surface else{
-                        throw Problem("The prepared window changed. Check the new editor before continuing.")
-                    }
-                    boundTarget=prepared.app
-                    app=prepared.app
+                let implicit=selected==0 && automatic==nil && followUpApp==nil && EntryIntent.parse(goal)==nil
+                if let voice,voice.provisional || voice.prior?.action != nil || (implicit && voice.surface != nil) {
+                    guard let surface=voice.surface,let focused=NSRunningApplication(processIdentifier:surface.pid),
+                          DiveSurface.visible(focused).first?.id==surface.id else{throw VisualMiss.changed}
+                    if voice.provisional,let match=automatic,match.app.id != focused.bundleIdentifier {return}
+                    try await activate(focused,visual:true)
+                    try Task.checkCancellation()
+                    guard gen==token,DiveSurface.visible(focused).first?.id==surface.id else{throw VisualMiss.changed}
+                    boundTarget=focused;app=focused
                 }else{
-                    if let verb=[DiveVerb.spotlight,.space_left,.space_right].first(where:{DiveAction.explicitSystemAction($0,goal:goal)}) {
-                        if verb == .spotlight {DiveInput.send(49,.maskCommand)}
-                        else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
-                        status("已派发系统快捷键 · "+verb.rawValue);return
-                    }
-                    if let intent=closeRequest {
-                        try await closeEntry(intent,token:token)
-                        return
-                    }
                     guard let target=try await prepareTarget(goal,token:token,planner:diveModel) else{return}
                     app=target
                 }
                 let runner=try DiveLoop(self,app:app,token:token)
-                if let prepared {
-                    runner.prepared=prepared
-                    runner.history=["click,@"+prepared.label]
-                    runner.reason="语音期间已点击新建入口打开"+prepared.editor.description+"编辑器，请核对当前画面，继续填写已明确的内容。禁止再次新建、猜测地址或自行发送、提交。无更多可填写内容时 hangup。"
-                    runner.steps=1
+                runner.voice=voice
+                if let first=voice?.prior?.action {
+                    runner.history=[first];runner.steps=1
+                    runner.reason="history 中第一步在说话时已执行。请核对画面，继续未完成的部分，禁止重复操作。"
                 }
                 try await runner.run()
                 guard gen==token else{return}

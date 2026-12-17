@@ -1,5 +1,6 @@
 #!/bin/bash
 # Offline by default. --jev reads a key from stdin and sends synthetic text only.
+# --form takes Ark then Jev keys via stdin and shares only the test window.
 set -eu
 cd "$(dirname "$0")"
 case "$*" in ""|--jev|--form) ;; *) echo "usage: ./check-voice.sh [--jev | --form]" >&2;exit 2;; esac
@@ -16,7 +17,7 @@ fi
 codesign --force --sign - "$app"
 "$exe" </dev/null
 if [[ "$*" == --form ]]; then
-    say -v Tingting -r 170 -o "$out/form.aiff" "我要写一封邮件给我的同事，同事的邮箱号是一二三四五六，艾特，一二六，点 com。"
+    say -v Tingting -r 170 -o "$out/form.aiff" "请帮我查看项目概览里面这个月团队所有成员正在进行的详细工作进度。"
     "$exe" --form "$out/form.aiff"
 elif [[ "$#" == 1 ]]; then
     say -v Tingting -o "$out/first.aiff" "请帮我打开浏览器。"

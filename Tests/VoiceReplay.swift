@@ -26,7 +26,7 @@ struct Runner {
                 return phrase != "wait"
             }
             v.inject("old")
-            try await Task.sleep(for:.milliseconds(320))
+            try await Task.sleep(for:.milliseconds(450))
             v.inject("new")
             try await Task.sleep(for:.milliseconds(1050))
             v.inject("new")
@@ -53,6 +53,16 @@ struct Runner {
             try await Task.sleep(for:.milliseconds(750))
             v.stop()
             guard commands.suffix(2)==["打开浏览器","然后搜索今天的天气"] else{throw Problem("Lost continuation.")}
+            try v.replay(s,key:"fixture")
+            s.running=true
+            v.inject("切换到周视图，")
+            try await Task.sleep(for:.milliseconds(440))
+            v.inject("切换到周视图，然后查看周五的安排")
+            guard s.running,commands.count==4 else{throw Problem("Follow-up interrupted active work.")}
+            s.running=false
+            try await Task.sleep(for:.milliseconds(700))
+            guard commands.suffix(2)==["切换到周视图","然后查看周五的安排"] else{throw Problem("Queue lost a clause.")}
+            v.stop()
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
             return
         }
@@ -63,7 +73,8 @@ struct Runner {
             let target=try await demo.open(mode:"--voice-form")
             s.apps=[target];s.selected=target.processIdentifier
             try await s.activate(target,visual:true)
-            v.allowPreparation=true
+            s.key=(readLine() ?? "").clean
+            v.allowPreview=true
         }
         let start=timeNow()
         var audioEnd=start
@@ -98,10 +109,10 @@ struct Runner {
             let events=try demo.received()
             let parts=events.split(whereSeparator:{$0.isWhitespace})
             guard parts.count==2,parts[0]=="OPEN",let click=Double(parts[1]),click<audioEnd,
-                  commands.count==1,commands.first?.contains("123456@126.com")==true,v.enabled else{
-                throw Problem("Expected one early click and one complete voice command.")
+                  commands.joined().contains("项目"),commands.joined().contains("进度"),v.enabled else{
+                throw Problem("Expected one early click and retained speech.")
             }
-            print(String(format:"VOICE FORM PASS · click %.2fs, end %.2fs, complete address",click-start,audioEnd-start))
+            print(String(format:"VOICE FORM PASS · click %.2fs, end %.2fs, project overview",click-start,audioEnd-start))
             return
         }
         guard commands.count==args.count-1,commands[0].contains("浏览器"),commands[1].contains("天气"),!s.running,v.enabled else{throw Problem("Bad live voice sequence")}
