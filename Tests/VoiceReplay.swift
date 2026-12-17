@@ -56,9 +56,20 @@ struct Runner {
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
             return
         }
+        let form=args.count==3 && args[1]=="--form"
+        let demo=DemoWindow()
+        defer{if form {demo.close()}}
+        if form {
+            let target=try await demo.open(mode:"--voice-form")
+            s.apps=[target];s.selected=target.processIdentifier
+            try await s.activate(target,visual:true)
+            v.allowPreparation=true
+        }
+        let start=timeNow()
+        var audioEnd=start
         try v.replay(s,key:(readLine() ?? "").clean,withAudio:true)
         defer{v.stop()}
-        for name in args.dropFirst() {
+        for name in args.dropFirst(form ? 2:1) {
             let file=try AVAudioFile(forReading:URL(fileURLWithPath:name))
             var last=""
             while file.framePosition<file.length {
@@ -68,6 +79,7 @@ struct Runner {
                 try await Task.sleep(for:.seconds(Double(buffer.frameLength)/file.processingFormat.sampleRate))
                 if v.caption != last {last=v.caption;print("Partial",last);fflush(stdout)}
             }
+            audioEnd=timeNow()
             // Keep the audio clock running across pauses, as the mic tap does.
             let silence=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024)!
             silence.frameLength=1024
@@ -82,6 +94,16 @@ struct Runner {
             if !v.enabled {break}
         }
         for e in s.rows.reversed(){print(e.title,e.detail)}
+        if form {
+            let events=try demo.received()
+            let parts=events.split(whereSeparator:{$0.isWhitespace})
+            guard parts.count==2,parts[0]=="OPEN",let click=Double(parts[1]),click<audioEnd,
+                  commands.count==1,commands.first?.contains("123456@126.com")==true,v.enabled else{
+                throw Problem("Expected one early click and one complete voice command.")
+            }
+            print(String(format:"VOICE FORM PASS · click %.2fs, end %.2fs, complete address",click-start,audioEnd-start))
+            return
+        }
         guard commands.count==args.count-1,commands[0].contains("浏览器"),commands[1].contains("天气"),!s.running,v.enabled else{throw Problem("Bad live voice sequence")}
         print("SPEECH PASS · local recognition, real Jev, continuous commands, still listening")
     }

@@ -110,6 +110,7 @@ struct DocumentProgress {
     private var lastClick:(action:DiveAction,surface:DiveSurface,image:CGImage)?
     var steps=0,revision=0,misses=0,repeats=0
     var reason="初始观察"
+    var prepared:PreparedEditor?
     var app:NSRunningApplication {windows.app}
     init(_ s:Session,app:NSRunningApplication,token:Int)throws {
         session=s;self.token=token;goal=s.text.clean;model=s.diveModel;secret=s.diveKey
@@ -185,7 +186,7 @@ struct DocumentProgress {
                 if try verifiedFile(){return}
                 revision+=1
                 let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
-                let request=try model.request(policy:DiveAction.rules,input:payload(state,labels:labels),jpeg:state.image,key:secret)
+                let request=try model.request(policy:prepared==nil ? DiveAction.rules:PreparedEditor.policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 if try await consume(request,state) == .finished{return}
                 retries=0
@@ -255,6 +256,22 @@ struct DocumentProgress {
                         return try replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。")
                     }
                     action=click;clickLabel=label
+                }
+                if let prepared {
+                    if prepared.repeats(action,label:clickLabel,in:state) {
+                        throw Problem("The editor was already requested. No second click was sent.")
+                    }
+                    // The continuation of an early click is draft-only. Explicit
+                    // follow-up commands use the ordinary planner on a new frame.
+                    switch action.verb {
+                    case .click:
+                        let visible=try await words(in:state)
+                        try check();try windows.validate(state)
+                        guard prepared.allowsClick(action,words:visible) else{throw Problem("Kept the draft open.")}
+                    case .press where action.args.first=="tab":break
+                    case .hangup,.type,.paste,.wait,.screenshot,.confirm,.scroll:break
+                    default:throw Problem("Kept the draft open.")
+                    }
                 }
                 if action.verb == .hangup {finish=true;continue}
                 session.endVisualWait(token:token)
@@ -362,7 +379,7 @@ extension Session {
     var hasDiveKey:Bool {
         diveModel == .local ? FileManager.default.isReadableFile(atPath:CodexBridge.keyFile.path):!diveKey.clean.isEmpty
     }
-    func startDive(){
+    func startDive(prepared:PreparedEditor?=nil){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
         guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"Glide");return}
@@ -386,17 +403,35 @@ extension Session {
                 }
             }
             do {
-                if let verb=[DiveVerb.spotlight,.space_left,.space_right].first(where:{DiveAction.explicitSystemAction($0,goal:goal)}) {
-                    if verb == .spotlight {DiveInput.send(49,.maskCommand)}
-                    else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
-                    status("已派发系统快捷键 · "+verb.rawValue);return
+                let app:NSRunningApplication
+                if let prepared {
+                    try entryCheck(token)
+                    try DiveWindows.foreground(prepared.app)
+                    guard DiveSurface.visible(prepared.app).first==prepared.surface else{
+                        throw Problem("The prepared window changed. Check the new editor before continuing.")
+                    }
+                    boundTarget=prepared.app
+                    app=prepared.app
+                }else{
+                    if let verb=[DiveVerb.spotlight,.space_left,.space_right].first(where:{DiveAction.explicitSystemAction($0,goal:goal)}) {
+                        if verb == .spotlight {DiveInput.send(49,.maskCommand)}
+                        else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
+                        status("已派发系统快捷键 · "+verb.rawValue);return
+                    }
+                    if let intent=closeRequest {
+                        try await closeEntry(intent,token:token)
+                        return
+                    }
+                    guard let target=try await prepareTarget(goal,token:token,planner:diveModel) else{return}
+                    app=target
                 }
-                if let intent=closeRequest {
-                    try await closeEntry(intent,token:token)
-                    return
+                let runner=try DiveLoop(self,app:app,token:token)
+                if let prepared {
+                    runner.prepared=prepared
+                    runner.history=["click,@"+prepared.label]
+                    runner.reason="语音期间已点击新建入口打开"+prepared.editor.description+"编辑器，请核对当前画面，继续填写已明确的内容。禁止再次新建、猜测地址或自行发送、提交。无更多可填写内容时 hangup。"
+                    runner.steps=1
                 }
-                guard let target=try await prepareTarget(goal,token:token,planner:diveModel) else{return}
-                let runner=try DiveLoop(self,app:target,token:token)
                 try await runner.run()
                 guard gen==token else{return}
                 let summary=runner.completedFile.map{"已保存并验证 · "+$0.path} ?? "模型结束 · \(runner.steps) 步 · \(runner.revision) 轮观察"

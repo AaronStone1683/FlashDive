@@ -8,12 +8,26 @@ import Speech
 final class LiveAudio {
     private let lock=NSLock()
     private var stream:DictationStream?
+    // While the old recognizer flushes its last words, the tap keeps the
+    // beginning of the next utterance (bounded to the hand-off deadline).
+    private var handoff=[AVAudioPCMBuffer]()
+    private var draining=false
+    func finishSegment(){
+        lock.lock()
+        let old=stream
+        stream=nil;draining=true
+        lock.unlock()
+        old?.end()
+    }
     private var lastSound=0.0
     private var floor:Float=0.001
     var lastVoice:Double {lock.lock();defer{lock.unlock()};return lastSound}
     func replace(_ next:DictationStream?) {
         lock.lock()
         let old=stream
+        if let next {for buffer in handoff {next.append(buffer)}}
+        handoff.removeAll()
+        draining=false
         stream=next
         lock.unlock()
         old?.end()
@@ -27,9 +41,9 @@ final class LiveAudio {
         lock.lock()
         if level>max(0.003,floor*3) {lastSound=timeNow()}
         else {floor=min(0.012,0.96*floor+0.04*level)}
-        let input=stream
+        if draining,handoff.count<96,let copy=buffer.copy() as? AVAudioPCMBuffer {handoff.append(copy)}
+        else {stream?.append(buffer)}
         lock.unlock()
-        input?.append(buffer)
     }
 }
 
@@ -106,6 +120,7 @@ struct VoiceTurn {
     private var recognition:SFSpeechRecognitionTask?
     private var renewal:Task<Void,Never>?
     private var decision:Task<Void,Never>?
+    private let preparation=VoicePreparation()
     private var escape:Any?
     private var hints=[String]()
     private var generation=0,segment=0
@@ -113,6 +128,8 @@ struct VoiceTurn {
     private var transcript=""
     private var turn=VoiceTurn()
     private var failures=0
+    private var finishing:Double?
+    private var finalizedRevision:Int?
     private var provider=VoiceGate.jev
     private var secret=""
 
@@ -157,12 +174,8 @@ struct VoiceTurn {
     private func connect(language:String,hints:[String])throws {
         guard let service=SFSpeechRecognizer(locale:Locale(identifier:language)),
               service.supportsOnDeviceRecognition,service.isAvailable else{throw Problem("On-device speech is unavailable for this language.")}
-        // Bias recognition toward general desktop vocabulary, never replace
-        // recognized words or route tasks based on these hints.
-        let actions=language.hasPrefix("zh") ?
-            ["打开","启动","显示","查看","搜索","新建","切换","关闭","输入","暂停","停止","等一下"] :
-            ["open","launch","show","search","create","switch","close","type","pause","stop"]
-        self.hints=actions+hints;recognizer=service
+        self.hints=VoiceRecognition.hints(language:language,apps:hints)
+        recognizer=service
         caption="Listening…"
         rotate()
         let id=generation
@@ -178,13 +191,23 @@ struct VoiceTurn {
         let now=timeNow(),age=now-segmentStarted
         if let engine,!engine.isRunning {fail("Microphone stopped. Check your input device.");return}
         if !turn.pending.isEmpty,now-turn.changed>8 {
+            preparation.reset()
             decision?.cancel()
             turn.discard(transcript)
             caption="Listening…"
         }
-        let quiet=now-max(audio.lastVoice,turn.changed)
-        // Renew during silence. Incomplete fragments survive short pauses.
-        if age>51 || (age>43 && quiet>0.6) || (!transcript.isEmpty && quiet>1.6 && age>1.6) {rotate()}
+        if let finishing {
+            if now-finishing>1.25 {
+                dropPending("No final transcription. Please repeat.")
+                rotate()
+            }
+            return
+        }
+        let quiet=now-audio.lastVoice
+        if !transcript.isEmpty && (age>51 || (quiet>0.62 && now-turn.changed>0.25)) {
+            finishing=now
+            audio.finishSegment()
+        }else if transcript.isEmpty && (age>51 || (age>43 && quiet>0.6)) {rotate()}
     }
     private func rotate(){
         guard enabled,let recognizer else{return}
@@ -192,7 +215,7 @@ struct VoiceTurn {
         let token=segment
         let old=recognition
         let input=DictationStream(hints:hints)
-        turn.boundary();transcript="";segmentStarted=timeNow()
+        finishing=nil;turn.boundary();transcript="";segmentStarted=timeNow()
         audio.replace(input)
         old?.cancel()
         recognition=recognizer.recognitionTask(with:input.request){[weak self] result,error in
@@ -203,7 +226,14 @@ struct VoiceTurn {
                 guard let self,self.enabled,self.segment==token else{return}
                 if !phrase.clean.isEmpty {
                     self.failures=0
-                    self.hear(phrase)
+                    self.hear(final ? VoiceRecognition.finalized(phrase):phrase)
+                    if final && self.segment==token {
+                        self.finalizedRevision=self.turn.revision
+                        if VoiceRecognition.incompleteAddress(self.turn.pending) {
+                            self.dropPending("Incomplete address. Please repeat the full address.")
+                            self.caption="Repeat the full address…"
+                        }
+                    }
                 }
                 guard self.enabled,self.segment==token else{return}
                 if final || failure != nil {
@@ -218,6 +248,7 @@ struct VoiceTurn {
         }
     }
     private func dropPending(_ message:String){
+        preparation.reset()
         decision?.cancel()
         turn.discard(transcript)
         caption="Listening…"
@@ -243,9 +274,10 @@ struct VoiceTurn {
             return
         case .changed:break
         }
+        finalizedRevision=nil
         decision?.cancel()
         let input=turn.pending
-        guard !input.isEmpty else{caption="Listening…";return}
+        guard !input.isEmpty else{preparation.reset();caption="Listening…";return}
         guard input.count<=1000 else{dropPending("Voice command too long.");return}
         caption=input+turn.continuation
         // Stop an in-flight visual decision as soon as new words arrive, before
@@ -253,10 +285,24 @@ struct VoiceTurn {
         if s.running && !s.launchOnly {s.cancel(reason:"New speech. Rechecking the task.")}
         let rev=turn.revision,id=generation
         let launch=EntryIntent.parse(input)?.kind == .open && AppTarget.match(input,in:apps)?.openOnly==true
+        if launch {preparation.reset()}
+        else if recognizer != nil {
+            #if GLIDE_LIVE_TEST
+            if allowPreparation {preparation.update(input,session:s,gate:provider,key:secret)}
+            #else
+            preparation.update(input,session:s,gate:provider,key:secret)
+            #endif
+        }
+        if VoiceRecognition.incompleteAddress(input) {return}
         decision=Task { [weak self] in
             do {
-                try await Task.sleep(for:.milliseconds(launch ? 150:255))
+                try await Task.sleep(for:.milliseconds(launch ? 150:130))
                 guard let self,self.current(id,rev) else{return}
+                // Avoid repeatedly cancelling network requests on every partial.
+                while !launch && self.recognizer != nil && self.finalizedRevision != rev {
+                    try await Task.sleep(for:.milliseconds(60))
+                    guard self.current(id,rev) else{return}
+                }
                 let began=timeNow()
                 let ready=try await self.judge(input,previous:self.turn.previous)
                 guard self.current(id,rev) else{return}
@@ -293,14 +339,20 @@ struct VoiceTurn {
         if input.folded==turn.previous.folded,now-turn.submitted<2 {
             dropPending("Duplicate voice result ignored.");return
         }
+        let prepared=preparation.result
+        preparation.reset()
         let more = !turn.continuation.isEmpty
         turn.commit(transcript,now:now)
-        defer{if more && enabled {hear(transcript)}}
+        defer{if more && enabled {
+            let finalized=finalizedRevision != nil
+            hear(transcript)
+            if finalized {finalizedRevision=turn.revision}
+        }}
         caption="Listening…"
         #if GLIDE_LIVE_TEST
         if let receipt {receipt(input);return}
         #endif
-        s.dispatchCommand(input,launchOnly:launch)
+        s.dispatchCommand(input,launchOnly:launch,prepared:prepared)
     }
     private func fail(_ message:String){
         let s=session
@@ -310,6 +362,8 @@ struct VoiceTurn {
     func stop(){
         guard enabled else{return}
         enabled=false;generation+=1;segment+=1
+        preparation.reset()
+        finishing=nil;finalizedRevision=nil
         decision?.cancel();decision=nil;renewal?.cancel();renewal=nil
         if let escape {NSEvent.removeMonitor(escape);self.escape=nil}
         engine?.inputNode.removeTap(onBus:0);engine?.stop();engine=nil
@@ -320,6 +374,7 @@ struct VoiceTurn {
         session=nil;secret="";hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
     }
     #if GLIDE_LIVE_TEST
+    var allowPreparation=false
     var receipt:((String)->Void)?
     var testGate:((String) async throws->Bool)?
     func replay(_ s:Session,key:String,withAudio:Bool=false)throws {

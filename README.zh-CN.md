@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.23.0" src="https://img.shields.io/badge/source-0.23.0-367FCF?style=flat-square">
+  <img alt="Source 0.23.1" src="https://img.shields.io/badge/source-0.23.1-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -92,7 +92,7 @@
 
 ### 任务受阻时会发生什么
 
-Glide v0.23.0 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.23.1 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
@@ -101,8 +101,12 @@ Glide v0.23.0 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与
 ### Live Voice · 连续语音操作
 
 1. 进入 **Settings → Voice**，选择 **Live Voice**。在 **Start decision** 选择 **Jev**，输入本次会话使用的 TypeSafe 密钥。也可以手动选择 **DeepSeek**，使用方舟密钥判断。视觉规划仍需配置方舟密钥。
-2. 点一次波形开始监听。试着说“打开浏览器”，接着说“搜索明天上海的天气”。不用按回车。目标唯一的应用可以提前启动，其他操作会等待文字稳定和短暂停顿。
+2. 点一次波形开始监听。试着说“打开浏览器”，接着说“搜索明天上海的天气”。不用按回车。目标唯一的应用和可识别的新建入口可以提前打开，填写细节会等待最终转写结果。
 3. 说“暂停”可以中断当前任务，继续听下一句。改口会取消待执行的视觉动作并重新观察窗口。按 **Esc** 或点停止按钮结束监听和执行。在 Glide 输入框打字也会结束监听。
+
+**试着写一封邮件。** 把收件箱放在最前面，保持“写邮件”或“撰写”按钮可见。说“我要写一封邮件给我的同事”，接着念邮箱。Glide 会在当前窗口查找唯一的文字入口，点击前再核对一次。提前操作只打开空白编辑界面，完整指令才用于填写草稿。发送请单独下达指令。只有图标、多个同名入口或切换窗口时，可能无法提前打开。
+
+**改善识别。** 在 **Settings → Voice vocabulary** 填入常用人名、应用名或术语，用逗号分隔，最多使用前 24 个词。词表保存在本机，下次开启麦克风时生效。发送前请核对真实邮箱地址。
 
 音频留在本机。所选判断服务会收到转写片段和上一条语音指令，调用可能消耗额度。Jev 请求不包含窗口截图。服务异常时会停止监听，在 **Activity** 记录原因，不自动切换服务。背景对话或识别错误可能触发操作，建议先用测试窗口。已经执行的动作不会自动撤销。
 
@@ -169,6 +173,7 @@ open "$HOME/Applications/Glide.app"
 | --- | --- |
 | `./check-home.sh` | 检查悬浮栏伸缩、中文组字、连续输入、听写草稿及回车行为。 |
 | `./check-voice.sh` | 离线检查过期决策、提前启动和连续指令。加 `--jev` 并从标准输入传入密钥，可用合成普通话实测 Jev，测试会拦截桌面动作。 |
+| `./check-voice.sh --form` | 从标准输入读取 Jev 密钥，用合成普通话在独立测试收件箱中验证提前点击。需要辅助功能和屏幕录制权限，不连接邮件服务。 |
 | `./check-home.sh --speech` | 用系统合成的普通话和英语音频测试端侧识别，无需使用麦克风。 |
 | `./package.sh` | 在打包环境安装 `dmgbuild==2.0.0` 后，生成 `build/Glide.dmg` 和校验文件。 |
 | `./verify.sh` | 构建后检查解析、取消、匹配、文字识别和 12 个目标的点击表现。 |

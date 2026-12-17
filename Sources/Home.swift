@@ -95,21 +95,21 @@ extension Session {
         dispatchCommand(homeDraft)
         if running {homeDraft=""}
     }
-    func dispatchCommand(_ goal:String,launchOnly:Bool=false){
+    func dispatchCommand(_ goal:String,launchOnly:Bool=false,prepared:PreparedEditor?=nil){
         if running {cancel(reason:"Updated instruction.")}
         let manual=selected
         text=goal
         selected=manual
-        runHomeCommand(requireLaunch:launchOnly)
+        runHomeCommand(requireLaunch:launchOnly,prepared:prepared)
     }
-    func runHomeCommand(requireLaunch:Bool=false){
+    func runHomeCommand(requireLaunch:Bool=false,prepared:PreparedEditor?=nil){
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
         if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
         guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
-        startDive()
+        startDive(prepared:prepared)
     }
 
     func showHome(_ enabled:Bool) {
@@ -352,6 +352,7 @@ private struct HomeHistory:View {
     }
 }
 private struct HomeSettings:View {
+    @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
     @ObservedObject var s:Session
     @AppStorage("dictationLocale") private var language="zh-CN"
     @Binding var isPresented:Bool
@@ -404,6 +405,9 @@ private struct HomeSettings:View {
                 Text("中文（普通话）").tag("zh-CN")
                 Text("English (US)").tag("en-US")
             }
+            TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
+                .textFieldStyle(.roundedBorder)
+                .help("Up to 24 comma-separated terms, stored locally. Applied next time you start the mic.")
             Picker("Target",selection:$s.selected){
                 Text("Automatic").tag(pid_t(0))
                 ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}

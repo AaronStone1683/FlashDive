@@ -124,7 +124,7 @@ final class DictationStream {
             throw Problem("No microphone input. Choose a device in System Settings → Sound → Input.")
         }
         let hints=NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular}.compactMap(\.localizedName)
-        let input=try connect(language:language,token:token,hints:hints)
+        let input=try connect(language:language,token:token,hints:VoiceRecognition.hints(language:language,apps:hints))
         node.installTap(onBus:0,bufferSize:1024,format:nil){buffer,_ in input.append(buffer)}
         engine=device
         device.prepare()

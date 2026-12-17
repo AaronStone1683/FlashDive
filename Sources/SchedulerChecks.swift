@@ -46,6 +46,25 @@ import AppKit
               let gatePayload=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
               gatePayload["assets"]==nil,gatePayload["state"] as? [String:String]==["previous":"previous","speech":"continuation"],
               !String(decoding:bytes,as:UTF8.self).contains("test-only") else{throw bad}
+        let labelBox=CGRect(x:0.06,y:0.25,width:0.1,height:0.05)
+        let write=Word(text:"写邮件",box:labelBox)
+        let inbox=Word(text:"收件箱",box:labelBox.offsetBy(dx:0,dy:0.1))
+        let note=Word(text:"New Note",box:labelBox)
+        guard VoiceEditor.candidate([write,inbox])?.0 == .mail,VoiceEditor.candidate([note])?.0 == .note,
+              VoiceEditor.candidate([write])==nil,VoiceEditor.candidate([write,inbox,write])==nil,
+              VoiceEditor.candidate([write,inbox,Word(text:"收件人",box:labelBox)])==nil,
+              VoiceEditor.candidate([Word(text:"发送",box:labelBox)])==nil,
+              VoicePreparation.compatible("写一封邮件","写一封邮件给同事"),
+              !VoicePreparation.compatible("写一封邮件","写一封邮件不对改成日程"),
+              !VoicePreparation.compatible("写一封邮件","不要写一封邮件"),
+              VoiceRecognition.hints(language:"zh-CN",apps:[],custom:"Atlas，atlas，测试").prefix(2)==["Atlas","测试"],
+              VoiceRecognition.finalized("邮箱是 tina 艾特 example 点 com")=="邮箱是 tina@example.com",
+              VoiceRecognition.finalized("地址是123@126 .com")=="地址是123@126.com",
+              VoiceRecognition.finalized("明天三点开会")=="明天三点开会",
+              VoiceRecognition.incompleteAddress("邮箱是 tom@126"),
+              VoiceRecognition.incompleteAddress("邮箱是小明艾特栗子点C"),
+              !VoiceRecognition.incompleteAddress("tina@example.com") else{throw bad}
+        print("VOICE EDITOR PASS · unique visible entry, corrections, vocabulary and complete addresses")
         print("VOICE GATE PASS · bounded text, binary decisions, partial revisions and rollover")
         let locate=VisualStage.locate
         let typed=VisualStage.readback

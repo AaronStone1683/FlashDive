@@ -120,7 +120,7 @@ import CFNetwork
                 if data.isEmpty {break}
             }
         }
-        try send("initialize",["clientInfo":["name":"glide","version":"0.23.0"],"capabilities":["experimentalApi":true]])
+        try send("initialize",["clientInfo":["name":"glide","version":"0.23.1"],"capabilities":["experimentalApi":true]])
     }
     private func send(_ method:String,_ params:Object,notification:Bool=false,reply:Any?=nil) throws {
         guard let writer,let p=server,p.isRunning else{throw Problem("Codex 未连接。")}
