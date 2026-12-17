@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.21.0</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
 </p>
 
 <h3 align="center">一句话交代任务，下一句接着做。</h3>
@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Version 0.21.0" src="https://img.shields.io/badge/version-0.21.0-367FCF?style=flat-square">
+  <img alt="Source 0.22.0" src="https://img.shields.io/badge/source-0.22.0-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -50,7 +50,7 @@
 
 ## 安装 Glide
 
-1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
+1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.21.0](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
 2. 打开磁盘映像，将 **Glide** 拖到 **Applications（应用程序）**。推出磁盘映像，从「应用程序」启动 Glide。安装包已包含应用和资源，无需源码、Xcode 或命令行工具。
 3. 从旧版升级时，先退出旧应用。Glide 与 OpenDive 的应用身份不同，需要为 Glide 单独授权并填写密钥。
 
@@ -80,6 +80,12 @@
 - **执行或改口** · 按 <kbd>Return</kbd> 或点箭头开始。执行中提交新指令，会取消当前任务并开始处理新请求。
 - **查看记录** · 点设置里的时钟图标打开 **Activity**。如果任务在切换窗口后停止，先把目标窗口切回前台，核对 **Target** 再试。
 - **手动接管** · 点 **Stop** 或按 <kbd>Esc</kbd>。初次使用建议保留 **Pointer → System**，执行时让目标窗口保持在前台，暂时不要移动鼠标。
+
+### 任务受阻时会发生什么
+
+从源码构建的 v0.22.0 保留单步执行。目标暂时不可见或同一点击区域没有变化时，Glide 会重新查看窗口，把受阻原因和操作记录交给 DeepSeek。一次连续受阻最多恢复三轮，第三轮可以使用深度推理，每个任务最多两次。打开 **Activity** 可以看到恢复过程。
+
+如果 Glide 缺少信息、需要授权或已达到恢复上限，请在 **Activity** 中查看原因。点 **Edit original request** 可将原指令填回空白输入框。核实已执行的操作，再修改并提交。发送或保存的结果不明确时，请先手动核对，避免重复操作。按 **Esc** 或手动接管会结束任务和恢复过程。
 
 ### 用语音填入指令
 

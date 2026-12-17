@@ -25,6 +25,7 @@ extension Session {
     func resetConversation() {
         guard !running else{return}
         conversation=HomeConversation()
+        pendingRequest=nil
         selected=0
         text=""
         status(Session.prompt)

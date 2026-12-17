@@ -253,6 +253,10 @@ struct Home:View {
 @MainActor private enum HomeEnglish {
     static func status(_ text:String)->String {
         if text==Session.prompt {return "Ready"}
+        if RecoveryHandoff.isNotice(text) {return text}
+        if [Recovery.Stage.observe,.replan,.reflect].contains(where:{text.hasPrefix($0.title)}) {
+            return text.replacingOccurrences(of:"已等 ",with:"").replacingOccurrences(of:" 秒",with:"s")
+        }
         if text.contains("缩短指令") {return "Keep your command within 1,000 characters."}
         guard text.range(of:"[\\p{Han}]",options:.regularExpression) != nil else{return text}
         let n=text.split(whereSeparator:{!$0.isNumber}).map(String.init)
@@ -260,7 +264,6 @@ struct Home:View {
             if text.contains("等待") {return "Planning · Frame \(frame)"+(text.contains("已等") ? " · \(n.last!)s":"")}
             return "Frame \(frame) · "+(text.contains("收到") ? "Reply received":"Interrupted")
         }
-        if text.hasPrefix("模型交还控制。") {return "Model stopped · "+String(text.dropFirst("模型交还控制。".count))}
         if text.hasPrefix("重新规划未解决问题") {return "Replanning stopped · "+String(text.dropFirst("重新规划未解决问题。".count))}
         if text.contains("阻止连续重复") {return "Stopped a repeated action that made no progress."}
         if text.contains("无法确认新文件") {return "Could not verify the new document, filename or destination."}
@@ -293,15 +296,28 @@ struct Home:View {
 }
 
 private struct HomeHistory:View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var s:Session
     var body:some View {
         VStack(alignment:.leading,spacing:12){
             HStack {
                 Text("Activity").font(.headline)
                 Spacer()
-                if !s.rows.isEmpty && !s.busy {Button("Clear"){s.rows=[];s.status(Session.prompt)}.buttonStyle(.plain)}
+                if !s.rows.isEmpty && !s.busy {Button("Clear"){s.rows=[];s.pendingRequest=nil;s.status(Session.prompt)}.buttonStyle(.plain)}
             }
             Text(HomeEnglish.status(s.note)).foregroundStyle(s.alert ? Color.orange:Color.secondary)
+                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            if let goal=s.pendingRequest,!s.running,s.homeDraft.isEmpty {
+                Button("Edit original request"){
+                    s.homeDraft=goal
+                    s.pendingRequest=nil
+                    s.status(Session.prompt)
+                    dismiss()
+                    DispatchQueue.main.async {
+                        if let w=s.window as? DiveWindow {w.makeFirstResponder(w.editor)}
+                    }
+                }
+            }
             if !s.rows.isEmpty {
                 ScrollView {
                     LazyVStack(spacing:0){

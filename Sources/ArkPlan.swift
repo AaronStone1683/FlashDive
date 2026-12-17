@@ -20,6 +20,10 @@ extension Ark {
         guard let (_,response)=try? await transport.data(for:req),let http=response as? HTTPURLResponse else{return false}
         return http.url?.host==req.url?.host && !(300...399).contains(http.statusCode)
     }
+    enum ThinkingFailure:LocalizedError {
+        case rejected,exhausted
+        var errorDescription:String? {"Thinking unavailable. Retry without reasoning."}
+    }
     struct PlanTiming {
         let headers:Double
         let firstText:Double
@@ -28,7 +32,8 @@ extension Ark {
     }
     struct PlanStream {
         let expected:String
-        init(expected:String=Ark.model){self.expected=expected}
+        let thinking:Bool
+        init(expected:String=Ark.model,thinking:Bool=false){self.expected=expected;self.thinking=thinking}
         private(set) var text=""
         private var stopped=false
         private var size=0
@@ -51,6 +56,7 @@ extension Ark {
                 guard text.utf8.count<=12_000 else{throw bad}
             }
             if let reason=choice["finish_reason"],!(reason is NSNull) {
+                if thinking,reason as? String=="length",text.clean.isEmpty {throw ThinkingFailure.exhausted}
                 guard reason as? String=="stop" else{throw bad}
                 stopped=true
             }
@@ -61,23 +67,24 @@ extension Ark {
         }
     }
 
-    static func streamPlan(_ request:URLRequest,expected:String=Ark.model,progress:@MainActor (String)->Void,onText:((String)throws->Void)?=nil)async throws->(String,PlanTiming) {
+    static func streamPlan(_ request:URLRequest,expected:String=Ark.model,thinking:Bool=false,progress:@MainActor (String)->Void,onText:((String)throws->Void)?=nil)async throws->(String,PlanTiming) {
         if expected==CodexBridge.model {
             guard request.url?.absoluteString==CodexBridge.chat,request.httpMethod=="POST" else{throw Problem("本机模型地址不匹配。")}
-            do{return try await readPlan(request,expected,CodexBridge.transport,progress,onText)}
+            do{return try await readPlan(request,expected,CodexBridge.transport,false,progress,onText)}
             catch{throw CodexBridge.connection(error)}
         }
-        return try await readPlan(request,expected,expected==DiveModel.astra.id ? astraTransport:transport,progress,onText)
+        return try await readPlan(request,expected,expected==DiveModel.astra.id ? astraTransport:transport,thinking,progress,onText)
     }
 
-    private static func readPlan(_ request:URLRequest,_ expected:String,_ client:URLSession,_ progress:@MainActor (String)->Void,_ onText:((String)throws->Void)?)async throws->(String,PlanTiming) {
+    private static func readPlan(_ request:URLRequest,_ expected:String,_ client:URLSession,_ thinking:Bool,_ progress:@MainActor (String)->Void,_ onText:((String)throws->Void)?)async throws->(String,PlanTiming) {
         let start=timeNow()
         let (bytes,response)=try await client.bytes(for:request)
         let headers=timeNow()-start
         let http=(response as? HTTPURLResponse)?.statusCode ?? 0
         if expected==CodexBridge.model,http != 200 {throw CodexBridge.failure(http)}
+        if thinking && (http==400 || http==422) {throw ThinkingFailure.rejected}
         guard http==200 else{throw Problem("模型规划失败（HTTP \(http)），请检查权限、额度或请求参数。")}
-        var stream=PlanStream(expected:expected)
+        var stream=PlanStream(expected:expected,thinking:thinking)
         var first:Double?
         var checked=0
         for try await line in bytes.lines {

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.21.0</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
 </p>
 
 <h3 align="center">Give your Mac a task. Follow up in the same bar.</h3>
@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Version 0.21.0" src="https://img.shields.io/badge/version-0.21.0-367FCF?style=flat-square">
+  <img alt="Source 0.22.0" src="https://img.shields.io/badge/source-0.22.0-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -50,7 +50,7 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
 
 ## Install Glide
 
-1. [Download Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
+1. [Download Glide.dmg v0.21.0](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
 2. Open the disk image and drag **Glide** into **Applications**. Eject the image and launch Glide from Applications. The disk image includes the app and its resources. No source checkout, Xcode or command line tools are required.
 3. If upgrading, quit the earlier app first. Glide has a separate app identity from OpenDive, so grant access to Glide and enter your own key.
 
@@ -80,6 +80,12 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 - **Run or redirect** · Press <kbd>Return</kbd> or click the arrow to run. Submitting a new instruction during a task cancels the current run and starts the new request.
 - **Review** · Click the clock in Settings for **Activity**. If a task stops after a window change, bring the target window forward and check **Target** before retrying.
 - **Take over** · Click **Stop** or press <kbd>Esc</kbd>. Leave the target window in front and the pointer idle while Glide works. Keep **Pointer → System** for the first run.
+
+### When a task gets stuck
+
+Source builds of v0.22.0 keep one action per observation. When the target is missing or a repeated click would hit an unchanged area, Glide checks the window again and gives DeepSeek the failure reason and action history. It allows up to three recovery rounds per blockage. The third can use deeper reasoning, at most twice per task. Look in **Activity** to see the attempts.
+
+If Glide needs input, requires approval or reaches the retry limit, read the reason in **Activity**. **Edit original request** restores the instruction to an empty bar for review. Check what already happened before resubmitting, especially after a possible send or save. Pressing **Esc** or taking over stops recovery along with the task.
 
 ### Dictate a command
 
