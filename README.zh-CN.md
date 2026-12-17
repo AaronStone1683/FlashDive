@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.24.2</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.24.3</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
 </p>
 
 <h3 align="center">一句话交代任务，下一句接着做。</h3>
@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-291F26?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-673044?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.2" src="https://img.shields.io/badge/source-0.24.2-AE2741?style=flat-square">
+  <img alt="Source 0.24.3" src="https://img.shields.io/badge/source-0.24.3-AE2741?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
@@ -52,11 +52,11 @@
 
 > **已经安装本机固定签名版？** 如果设置底部显示 **Local signature**，请用[本机更新脚本](#development)升级。用 DMG 覆盖会改变应用身份，可能需要重新授权。
 
-1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.24.2](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
+1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.24.3](https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
 2. 打开磁盘映像，将 **Glide** 拖到 **Applications（应用程序）**。推出磁盘映像，从「应用程序」启动 Glide。安装包已包含应用和资源，无需源码、Xcode 或命令行工具。
 3. 从旧版升级时，先退出旧应用。Glide 与 OpenDive 的应用身份不同，需要为 Glide 单独授权并填写密钥。
 
-此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
+此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
 
 <a id="setup"></a>
 
@@ -94,7 +94,7 @@
 
 ### 任务受阻时会发生什么
 
-Glide v0.24.2 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.24.3 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 
@@ -103,7 +103,7 @@ Glide v0.24.2 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与
 ### Live Voice · 连续语音操作
 
 1. 进入 **Settings → Voice**，选择 **Live Voice**。在 **Start decision** 选择 **Jev**，输入 TypeSafe 密钥。也可以手动选择 **DeepSeek**，使用方舟密钥判断。视觉规划仍需配置方舟密钥。
-2. 空白输入框右侧的蓝色声波按钮可以开始监听。试着说“打开浏览器”，接着说“搜索明天上海的天气”。声波会随音量变化。输入文字时，同一个位置会变成发送箭头。
+2. 空白输入框右侧的橙红色声波按钮可以开始监听。试着说“打开浏览器”，接着说“搜索明天上海的天气”。声波会随音量变化。输入文字时，同一个位置会变成发送箭头。
 3. 说“暂停”可以中断当前任务，继续听下一句。改口会取消待执行的视觉动作并重新观察窗口。按 **Esc** 或再次点声波按钮结束监听和执行。在 Glide 输入框打字也会结束监听。
 
 **边说边执行。** Glide 根据转写标点、连接词、词间停顿和识别结束切分语句。Jev 判断片段能否开始执行。若需等待，Glide 会保留片段并接着听。若能执行，DeepSeek 根据当前窗口逐步操作。执行期间收到的后续指令按顺序处理，无需按回车。
@@ -116,10 +116,10 @@ Glide v0.24.2 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与
 
 ### 用语音填入指令
 
-在 **Settings → Voice** 中选择 **Dictate**，点蓝色声波按钮或文字旁的麦克风开始听写。首次使用请允许麦克风和语音识别。默认普通话，在 **Settings → Language** 中可以改为美式英语。支持的设备使用本机识别。若语言不可用，请在「系统设置 → 键盘 → 听写」中检查语言和输入设备。
+在 **Settings → Voice** 中选择 **Dictate**，点橙红色声波按钮或文字旁的麦克风开始听写。首次使用请允许麦克风和语音识别。默认普通话，在 **Settings → Language** 中可以改为美式英语。支持的设备使用本机识别。若语言不可用，请在「系统设置 → 键盘 → 听写」中检查语言和输入设备。
 
-1. 先把光标放在要插入的位置，也可以选中要替换的文字。看到蓝色声波开始跳动后开始说话。
-2. 再点一次声波按钮 或按一次 <kbd>Return</kbd> 结束听写。暂停或识别结束都不会自动执行。点 **×** 或按 <kbd>Esc</kbd> 可在听写时恢复原稿。
+1. 先把光标放在要插入的位置，也可以选中要替换的文字。看到橙红色声波开始跳动后开始说话。
+2. 再点一次声波按钮或按一次 <kbd>Return</kbd> 结束听写。暂停或识别结束都不会自动执行。点 **×** 或按 <kbd>Esc</kbd> 可在听写时恢复原稿。
 3. 检查人名、日期和文件名，等箭头重新出现后，点箭头或按 <kbd>Return</kbd> 执行。语音只负责输入，提交后的文字按普通指令处理。
 
 <a id="development"></a>

@@ -183,8 +183,9 @@ private struct PrimaryButton:ButtonStyle {
     func makeBody(configuration:Configuration)->some View {
         configuration.label
             .frame(width:34,height:34)
-            .background(LinearGradient(colors:[Color(rgb:0x52d8ff),Color(rgb:0x2580fe),Color(rgb:0x3445f8)],
-                startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+            .background(LinearGradient(
+                colors:[Color(rgb:0xffab30),Color(rgb:0xff5817),Color(rgb:0xfc391f),Color(rgb:0xd81143)],
+                startPoint:UnitPoint(x:0.21,y:0),endPoint:UnitPoint(x:0.74,y:1)),in:Circle())
             .overlay(Circle().strokeBorder(.white.opacity(0.18),lineWidth:0.6))
             .contentShape(Circle()).foregroundStyle(.white)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92:1)
@@ -259,7 +260,7 @@ struct Home:View {
                 }
                 if !voicePrimary && !s.liveMode {
                     Button{speech.start(s,language:language)}label:{
-                        Image(systemName:"mic.fill").foregroundStyle(ocean)
+                        Image(systemName:"mic.fill").foregroundStyle(Color(rgb:s.dark ? 0xff8850:0xd93c13))
                     }.buttonStyle(CircleButton()).help("Dictate").accessibilityLabel("Dictate")
                 }
                 Spacer().frame(width:6)

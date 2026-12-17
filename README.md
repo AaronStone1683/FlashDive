@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.24.2</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.24.3</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.7 MB
 </p>
 
 <h3 align="center">Give your Mac a task. Follow up in the same bar.</h3>
@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-291F26?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-673044?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.24.2" src="https://img.shields.io/badge/source-0.24.2-AE2741?style=flat-square">
+  <img alt="Source 0.24.3" src="https://img.shields.io/badge/source-0.24.3-AE2741?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
@@ -52,11 +52,11 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
 
 > **Already using a locally signed build?** If Settings shows **Local signature**, use the [local update script](#development). Replacing that copy with the DMG changes its signing identity and may require fresh permissions.
 
-1. [Download Glide.dmg v0.24.2](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
+1. [Download Glide.dmg v0.24.3](https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
 2. Open the disk image and drag **Glide** into **Applications**. Eject the image and launch Glide from Applications. The disk image includes the app and its resources. No source checkout, Xcode or command line tools are required.
 3. If upgrading, quit the earlier app first. Glide has a separate app identity from OpenDive, so grant access to Glide and enter your own key.
 
-This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.24.2/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
+This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.24.3/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
 
 <a id="setup"></a>
 
@@ -94,7 +94,7 @@ If a name cannot be resolved, Glide reads visible desktop text locally. The desk
 
 ### When a task gets stuck
 
-Glide v0.24.2 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.24.3 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
@@ -103,7 +103,7 @@ Click the clock to open **Activity**. Errors stay in the log without opening a p
 ### Live Voice · continuous commands
 
 1. In **Settings → Voice**, choose **Live Voice**. Set **Start decision** to **Jev** and enter your TypeSafe key. You can explicitly choose **DeepSeek** to use your Ark key for this decision instead. Visual planning still needs Ark.
-2. Click the blue waveform on the empty bar. Say “Open the browser”, then “Search for the weather in Shanghai”. The bars respond to your voice. Type a command to switch to the send arrow.
+2. Click the orange waveform on the empty bar. Say “Open the browser”, then “Search for the weather in Shanghai”. The bars respond to your voice. Type a command to switch to the send arrow.
 3. Say “pause” to halt the current operation and keep listening for another instruction. A correction cancels pending visual steps and uses a fresh window observation. Press **Esc** or click the waveform again to end listening and execution. Typing into Glide also ends listening.
 
 **Speak in steps.** Glide finds boundaries from punctuation, conjunctions, pauses between recognized words and final transcripts. Jev decides whether a segment is actionable. Glide keeps incomplete speech for the next decision. DeepSeek plans one action per window observation, with follow-ups queued in spoken order.
@@ -116,9 +116,9 @@ Audio stays on the Mac. The selected decision service receives partial transcrip
 
 ### Dictate a command
 
-In **Settings → Voice**, choose **Dictate** for manual submission. Click the blue waveform or the microphone next to your draft and grant Microphone and Speech Recognition access when prompted. **Settings → Language** offers Mandarin by default and US English. Recognition runs on device. If your language is unavailable, check **System Settings → Keyboard → Dictation** and your input device.
+In **Settings → Voice**, choose **Dictate** for manual submission. Click the orange waveform or the microphone next to your draft and grant Microphone and Speech Recognition access when prompted. **Settings → Language** offers Mandarin by default and US English. Recognition runs on device. If your language is unavailable, check **System Settings → Keyboard → Dictation** and your input device.
 
-1. Position the caret or select text to replace. Start speaking when the blue waveform starts moving.
+1. Position the caret or select text to replace. Start speaking when the orange waveform starts moving.
 2. Click the waveform again or press <kbd>Return</kbd> once to finish dictation. Pauses and recognition results never run a task. Click **×** or press <kbd>Esc</kbd> while dictating to restore the original draft.
 3. Review names, dates and file paths. When the arrow returns, click it or press <kbd>Return</kbd> to run the edited command. Submitted text follows the same path as typed instructions.
 
