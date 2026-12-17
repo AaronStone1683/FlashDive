@@ -259,6 +259,7 @@ extension Delegate {
             session.catalog=[AppTarget(url:URL(fileURLWithPath:"/Applications/Mail.app"),id:"com.apple.mail",name:"Mail")]
             session.key=""
             session.text="打开gmail"
+            session.running=true
             guard session.automatic==nil,try await session.prepareTarget(session.text,token:session.gen,planner:.ark)==app else{
                 throw Problem("Embedded app name broke follow-up.")
             }

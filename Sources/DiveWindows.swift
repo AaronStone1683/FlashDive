@@ -133,6 +133,13 @@ struct DiveObservation {
         inspectedSerial=shot.serial
         return DiveObservation(surface:target,shot:shot,image:data)
     }
+    // Read-only receipt after a one-shot action. Never rebind the stream to
+    // a transient hover card or expose an actionable frame to the planner.
+    func receiptImage(after state:DiveObservation)->CGImage? {
+        guard state.surface==current,let feed,feed.owner==current.pid,feed.windowID==current.id,
+              feed.error==nil,let next=feed.current,next.serial>state.shot.serial else{return nil}
+        return next.image
+    }
     func validate(_ state:DiveObservation,near point:CGPoint?=nil)throws {
         guard try !sync(),state.surface==current else{throw VisualMiss.changed}
         guard let feed,feed.error==nil,let latest=feed.current else{throw Problem("窗口画面流已中断。")}

@@ -102,7 +102,7 @@ extension Session {
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
-        guard launchOnly || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
+        guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive()
     }

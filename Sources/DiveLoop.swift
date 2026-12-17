@@ -366,7 +366,7 @@ extension Session {
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
         guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"Glide");return}
-        if !launchOnly,diveKey.clean.isEmpty {
+        if !launchOnly,closeRequest==nil,diveKey.clean.isEmpty {
             recordIssue(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",source:"Settings");return
         }
         guard launchOnly || (CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess()) else{
@@ -390,6 +390,10 @@ extension Session {
                     if verb == .spotlight {DiveInput.send(49,.maskCommand)}
                     else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
                     status("已派发系统快捷键 · "+verb.rawValue);return
+                }
+                if let intent=closeRequest {
+                    try await closeEntry(intent,token:token)
+                    return
                 }
                 guard let target=try await prepareTarget(goal,token:token,planner:diveModel) else{return}
                 let runner=try DiveLoop(self,app:target,token:token)

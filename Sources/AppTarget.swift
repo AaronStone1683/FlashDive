@@ -6,6 +6,7 @@ struct AppTarget {
     let id:String
     let name:String
     let aliases:Set<String>
+    let shortNames:Set<String>
     static let known=[
         "com.tencent.weworkmac":["企微","企业微信","WeCom","WeWork"],
         "com.tencent.xinwechat":["微信","WeChat"],
@@ -26,6 +27,12 @@ struct AppTarget {
         self.url=url;self.id=id;self.name=name
         let names=[name,url.deletingPathExtension().lastPathComponent]+extra+(Self.known[id.lowercased()] ?? [])
         aliases=Set(names.map(Self.key).filter{!$0.isEmpty})
+        // Only a complete leading word, never an arbitrary character prefix.
+        shortNames=Set(names.compactMap { label in
+            let words=label.lowercased().split{!$0.isLetter && !$0.isNumber}
+            guard words.count>1,let first=words.first,first.count>=3,first.first?.isLetter==true else{return nil}
+            return String(first)
+        }).subtracting(aliases)
     }
     static func installed()->[Self] {
         let workspace=NSWorkspace.shared
@@ -54,20 +61,29 @@ struct AppTarget {
         let app:AppTarget
         let openOnly:Bool
     }
+    static func named(_ name:String,in list:[Self])->[Self] {
+        let value=key(name)
+        let exact=list.filter{$0.aliases.contains(value)}
+        return exact.isEmpty ? list.filter{$0.shortNames.contains(value)}:exact
+    }
     /// Match the longest complete name, never a mention inside a search or typed string.
     static func match(_ text:String,in list:[Self]) -> Match? {
         let command=text.clean.lowercased().replacingOccurrences(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?|please\s+)?\s*(?:先\s*)?(?:切换到|打开一下|打开应用|打开|进入|启动|使用|在|用|去|open\s+|launch\s+|in\s+|use\s+)?"#,with:"",options:.regularExpression).clean
         let explicit=text.clean.range(of:#"^(?:请帮我|帮我|麻烦你|请|我想要?)?\s*(?:先\s*)?(?:在|用|使用|打开|进入|切换到|去)"#,options:.regularExpression) != nil
         let compact=key(command)
         var best=0,results=[Match]()
+        let allowShort=explicit || text.clean.range(of:#"^(?:(?:please\s+)?(?:open|launch|use|in)\s+|启动)"#,options:[.regularExpression,.caseInsensitive]) != nil
+        let reserved=Set(list.flatMap(\.aliases))
         for item in list {
-            for alias in item.aliases where alias.count>=best && compact.hasPrefix(alias) {
+            let names=allowShort ? item.aliases.union(item.shortNames.subtracting(reserved)):item.aliases
+            for alias in names where alias.count>=best && compact.hasPrefix(alias) {
                 var end=command.startIndex,count=0
                 while count<alias.count && end<command.endIndex {
                     if !command[end].isWhitespace {count+=1}
                     end=command.index(after:end)
                 }
                 let tail=String(command[end...])
+                if item.shortNames.contains(alias),let first=tail.clean.first,first.isASCII,first.isLetter || first.isNumber {continue}
                 guard tail.isEmpty || (explicit && tail.first?.isLetter==true && tail.first?.isASCII==false) || tail.range(of:#"^(?:在|的|里|中|内|上|，|,|。|！|!|、|：|:|\s|并|然后|帮我|搜索|查找|打开|点击|查看|切换|输入|点开|设置|发给|发送|联系|消息|发消息|给|找到|搜一下|搜一搜|访问|播放|新建)"#,options:.regularExpression) != nil else{continue}
                 if alias.count>best {best=alias.count;results=[]}
                 results.append(Match(app:item,openOnly:tail.trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"。！!，,"))).isEmpty))
@@ -89,7 +105,7 @@ struct AppTarget {
             let prefix=goal[..<range.lowerBound]
             guard prefix.range(of:#"[「“\"『]|输入|搜索|查找|发送|复制|不要|别打开"#,options:.regularExpression)==nil else{return nil}
             if !joined(prefix.last),!joined(goal[range.upperBound...].first) {
-                let matches=list.filter{$0.aliases.contains(key(name))}
+                let matches=named(name,in:list)
                 return matches.count==1 ? matches[0]:nil
             }
             start=range.upperBound
@@ -99,15 +115,18 @@ struct AppTarget {
 }
 
 extension Session {
-    func updateMatch() {
-        guard axMode,!text.clean.isEmpty else{automatic=nil;return}
+    var applicationChoices:[AppTarget] {
         var options=catalog
         for app in apps where !app.isTerminated {
             guard let url=app.bundleURL,let id=app.bundleIdentifier,let title=app.localizedName,
                   !id.hasPrefix("dev.glide.macos"),!catalog.contains(where:{$0.id==id}) else{continue}
             options.append(AppTarget(url:url,id:id,name:title))
         }
-        automatic=AppTarget.match(text,in:options)
+        return options
+    }
+    func updateMatch() {
+        guard axMode,!text.clean.isEmpty else{automatic=nil;return}
+        automatic=AppTarget.match(text,in:applicationChoices)
     }
     var launchOnly:Bool {axMode && selected==0 && automatic?.openOnly==true && secondPID==0}
     var targetLabel:String {
@@ -122,10 +141,38 @@ extension Session {
             guard gen==token,axMode,text.clean==goal else{throw CancellationError()}
         }
         try checkIntent()
-        let only=launchOnly
+        var only=launchOnly
         var active=target
         var choice=selected==0 ? automatic?.app:nil
         if selected != 0 && active==nil {throw Problem("手动选择的应用已退出，请清除选择后重试。")}
+        if active==nil,choice==nil,planner != nil,selected==0,
+           let intent=EntryIntent.parse(goal),intent.kind == .open {
+            let matches=AppTarget.named(intent.name,in:applicationChoices)
+            // Preserve application context unless the user explicitly asks for the desktop.
+            // Visible .app bundles on the desktop are checked in either case.
+            let desktop=goal.range(of:#"(?:打开|进入|启动)\s*桌面(?:上|的)"#,options:.regularExpression) != nil
+            let scope=desktop ? nil:followUpApp.map{Set([$0.processIdentifier])}
+            if let match=try await visibleEntry(intent,among:scope,token:token) {
+                try checkIntent()
+                switch match {
+                case .application(let item):
+                    choice=item
+                    only=true
+                case .window(let hit):
+                    if matches.isEmpty || matches.contains(where:{$0.id==hit.app.bundleIdentifier}) {
+                        try await bindEntry(hit,token:token)
+                        try checkIntent()
+                        if !matches.isEmpty {
+                            entryStatus("Opened "+(hit.app.localizedName ?? intent.name),"Desktop")
+                            return nil
+                        }
+                        try await openEntry(hit,intent:intent,token:token)
+                        return nil
+                    }
+                }
+            }
+            guard matches.count<=1 || choice != nil else{throw Problem("More than one app matches. Use the full name.")}
+        }
         if active==nil && choice==nil,planner != nil,let previous=followUpApp {
             // An application mentioned outside the usual command prefix may need model resolution.
             let compact=AppTarget.key(goal)
@@ -140,7 +187,12 @@ extension Session {
             status("正在从指令识别应用…")
             let policy="仅提取用户明确要求操作的首个桌面应用名，逐字复制指令中的名称或简称。不要返回网址、路径、搜索词、待输入内容或解释。没有明确目标、存在歧义或否定时只返回 stop。"
             let resolved:String
-            if let planner {resolved=try await planner.extract(goal,key:diveKey)}
+            if let planner {
+                if EntryIntent.parse(goal)?.kind == .open {
+                    throw Problem("No unique app or visible desktop entry found. Use a full name or bring the entry into view.")
+                }
+                resolved=try await planner.extract(goal,key:diveKey)
+            }
             else{resolved=try await Ark.shortPlan(goal,policy:policy,key:key,limit:40)}
             try checkIntent()
             choice=AppTarget.extracted(resolved,goal:goal,list:catalog)

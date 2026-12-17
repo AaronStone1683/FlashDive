@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.4" src="https://img.shields.io/badge/source-0.22.4-367FCF?style=flat-square">
+  <img alt="Source 0.22.5" src="https://img.shields.io/badge/source-0.22.5-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -82,9 +82,17 @@
 - **查看记录** · 点设置里的时钟图标打开 **Activity**。如果任务在切换窗口后停止，先把目标窗口切回前台，核对 **Target** 再试。
 - **手动接管** · 点 **Stop** 或按 <kbd>Esc</kbd>。初次使用建议保留 **Pointer → System**，执行时让目标窗口保持在前台，暂时不要移动鼠标。
 
+### 打开入口或关闭单个标签页
+
+- `打开 Clash` 会优先匹配完整应用名。如果只有 Clash Verge 的首词符合，就打开它。
+- `关掉浏览器标签页` 只发一次关闭当前标签页的指令。`关闭示例标签页` 会查找可见的标题和对应的关闭按钮。关闭最后一个标签页可能同时关闭窗口。
+- `关闭 Clash` 会查找该应用最前面窗口的 macOS 标准关闭按钮。`退出 Clash` 会请求应用正常退出。
+
+名称匹配失败时，Glide 会在本机识别桌面上的可见文字。整张桌面截图不会上传或保存。定位控件时，匹配到的窗口画面可能发给 DeepSeek。连续指令会优先沿用上个应用，也可以明确说“打开桌面上的……”来扩大查找范围。只有图标、标题重复或控件被遮挡时可能无法定位。关闭结果不明确时，请先查看 **Activity**，避免误关下一个标签页。
+
 ### 任务受阻时会发生什么
 
-Glide v0.22.4 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
+Glide v0.22.5 沿用 v0.21.0 的视觉执行流程。每轮将完整提示词与当前窗口截图交给 DeepSeek，每次只执行一个动作，保持关闭深度推理。模型返回 `confirm` 时立即停止。遇到文字定位失败或重复点击同一未变化的区域时，最多连续重新规划两次。
 
 拖动后，如果同一应用在 2.5 秒内打开新窗口，Glide 可以跟随新窗口并重新截图。旧窗口的坐标随即失效。当前台切换到其他应用或无关的已有窗口时，任务仍会停止。
 

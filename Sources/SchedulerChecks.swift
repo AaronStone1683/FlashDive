@@ -73,6 +73,29 @@ import AppKit
               VisionChoice.next(compact:false,hasGoal:true,launchOnly:false,ark:true,hasKey:true,canLoad:false,allowed:true) == .run,
               VisionChoice.readArk("OTHER=hello\nARK_API_KEY='test-only'")=="test-only",
               VisionChoice.readArk("ARK_API_KEY=$TOKEN")==nil else{throw bad}
+        let collision=apps+[fixture("Clash Mini","mini")]
+        guard named("打开clash")=="Clash Verge",named("打开 Clash 的设置")=="Clash Verge",
+              named("打开ClashX")==nil,named("打开Clash Plus")==nil,
+              AppTarget.match("打开clash",in:apps)?.openOnly==true,
+              AppTarget.match("打开clash",in:collision)==nil,
+              AppTarget.match("打开Clash Verge",in:collision)?.app.name=="Clash Verge",
+              AppTarget.named("Clash",in:collision).count==2,
+              AppTarget.named("Clash",in:collision+[fixture("Clash","exact")]).first?.id=="exact",
+              EntryIntent.parse("打开桌面上的Example")==EntryIntent(kind:.open,name:"Example"),
+              EntryIntent.parse("关闭浏览器里的示例标签页")==EntryIntent(kind:.tab,name:"示例"),
+              EntryIntent.parse("关掉浏览器标签页")==EntryIntent(kind:.tab,name:"浏览器"),
+              EntryIntent.parse("请把当前标签页关掉")==EntryIntent(kind:.tab,name:""),
+              EntryIntent.parse("关闭 Chrome 的当前标签页")==EntryIntent(kind:.tab,name:"Chrome"),
+              EntryIntent.parse("Close the current tab")==EntryIntent(kind:.tab,name:""),
+              EntryIntent.parse("关闭Clash")==EntryIntent(kind:.close,name:"Clash"),
+              EntryIntent.parse("退出 Clash Verge")?.kind == .quit,
+              EntryIntent.parse("关闭当前窗口")?.kind == .window,
+              EntryIntent.parse("不要关闭浏览器")==nil,EntryIntent.parse("搜索关掉浏览器标签页")==nil,
+              DesktopEntry.score("Clash Verge.app",query:"clash")==1,
+              DesktopEntry.score("Gmail",query:"mail")==0,
+              DesktopEntry.global(CGRect(x:0.25,y:0.5,width:0.5,height:0.25),display:desktop)==CGRect(x:-700,y:320,width:400,height:150),
+              (try? DiveAction("hotkey,cmd+w",goal:"打开网页"))==nil else{throw Problem("Entry routing checks failed.")}
+        print("ENTRY PASS · unique short names, ambiguous apps, desktop transforms and close scope")
         let mail=fixture("Mail","com.apple.mail")
         let choices=apps+[mail]
         for goal in ["打开gmail","打开 Gmail","打开 Hotmail","Open webmail","打开 Mailbox","打开 mail.example.com","打开 work-mail","打开 https://example.org/mail","搜索 Mail"] {

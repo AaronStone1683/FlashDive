@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.4" src="https://img.shields.io/badge/source-0.22.4-367FCF?style=flat-square">
+  <img alt="Source 0.22.5" src="https://img.shields.io/badge/source-0.22.5-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -82,9 +82,17 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 - **Review** · Click the clock in Settings for **Activity**. If a task stops after a window change, bring the target window forward and check **Target** before retrying.
 - **Take over** · Click **Stop** or press <kbd>Esc</kbd>. Leave the target window in front and the pointer idle while Glide works. Keep **Pointer → System** for the first run.
 
+### Open an entry or close one tab
+
+- `Open Clash` matches Clash Verge when the first word uniquely identifies the app. Exact names take precedence.
+- `Close the current tab` sends one close command to the browser. `Close Example tab` looks for a visible title and its close button. Closing the last tab can close the window.
+- `Close Clash` targets the front window using standard macOS window controls. `Quit Clash` asks the app to quit normally.
+
+If a name cannot be resolved, Glide reads visible desktop text locally. The desktop image is never uploaded or saved. DeepSeek may receive the matched window to locate a control. Follow-ups stay in the previous app unless you specify another app or request a desktop lookup. Hidden labels, icon-only entries and duplicate titles can prevent a match. Check **Activity** before retrying a close.
+
 ### When a task gets stuck
 
-Glide v0.22.4 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.22.5 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
