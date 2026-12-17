@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.21.0</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg"><b>↓ &nbsp;下载 Glide.dmg v0.24.1</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
 </p>
 
 <h3 align="center">一句话交代任务，下一句接着做。</h3>
@@ -32,29 +32,31 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Chrome 里移动 2048 方块"></a>
-      <br><b>在 Chrome 搜索并试玩 2048</b>
-      <br><a href="./docs/media/browser.mp4?raw=true">▶ 查看视频 · 0:44</a>
+      <a href="./docs/media/meeting.mp4"><img width="100%" src="./docs/media/meeting.gif" alt="企微中选定明天下午 4 点，保存后出现预约成功提示"></a>
+      <br><b>在企业微信预约明天下午 4 点的会议</b>
+      <br><a href="./docs/media/meeting.mp4?raw=true">▶ 观看演示 · 0:32</a>
     </td>
     <td width="50%" align="center">
-      <a href="./docs/media/gmail.mp4"><img width="100%" src="./docs/media/gmail.gif" alt="Gmail 撰写邮件和发送回执"></a>
-      <br><b>用 Gmail 写信并确认发送结果</b>
-      <br><a href="./docs/media/gmail.mp4?raw=true">▶ 查看视频 · 0:16</a>
+      <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Glide 在 Chrome 中打开 2048，移动并合并方块"></a>
+      <br><b>在 Chrome 里打开 2048，试玩几步</b>
+      <br><a href="./docs/media/browser.mp4?raw=true">▶ 观看演示 · 0:34</a>
     </td>
   </tr>
 </table>
 
-<sub>动图为加速预览。视频取自桌面实录，邮件片段经过剪辑，已隐藏账号、收件人和收件箱。</sub>
+<sub>两段视频均为桌面实录，动图为加速预览。企微演示剪去了聊天列表，并遮挡了个人日历信息。</sub>
 
 <a id="install"></a>
 
 ## 安装 Glide
 
-1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.21.0](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
+> **已经安装本机固定签名版？** 如果设置底部显示 **Local signature**，请用[本机更新脚本](#development)升级。用 DMG 覆盖会改变应用身份，可能需要重新授权。
+
+1. 在搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac 上[下载 Glide.dmg v0.24.1](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg)。仓库为私有时，请先登录有权限的 GitHub 账号。
 2. 打开磁盘映像，将 **Glide** 拖到 **Applications（应用程序）**。推出磁盘映像，从「应用程序」启动 Glide。安装包已包含应用和资源，无需源码、Xcode 或命令行工具。
 3. 从旧版升级时，先退出旧应用。Glide 与 OpenDive 的应用身份不同，需要为 Glide 单独授权并填写密钥。
 
-此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
+此版本使用临时签名，未通过 Apple 公证。若 macOS 阻止打开，请先确认来源并核对 [SHA-256](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg.sha256)，再按 [Apple 的安全指引](https://support.apple.com/zh-cn/102445) 操作。请保留系统安全保护。
 
 <a id="setup"></a>
 

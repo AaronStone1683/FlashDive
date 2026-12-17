@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.21.0</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg"><b>↓ &nbsp;Download Glide.dmg v0.24.1</b></a> &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 9 MB
 </p>
 
 <h3 align="center">Give your Mac a task. Follow up in the same bar.</h3>
@@ -32,29 +32,31 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Moving tiles in 2048 in Chrome"></a>
-      <br><b>Find and play 2048 in Chrome</b>
-      <br><a href="./docs/media/browser.mp4?raw=true">▶ Watch demo · 0:44</a>
+      <a href="./docs/media/meeting.mp4"><img width="100%" src="./docs/media/meeting.gif" alt="Glide sets a meeting for 4 PM tomorrow and checks the WeCom confirmation"></a>
+      <br><b>Schedule a meeting in WeCom for 4 PM tomorrow</b>
+      <br><a href="./docs/media/meeting.mp4?raw=true">▶ Watch demo · 0:32</a>
     </td>
     <td width="50%" align="center">
-      <a href="./docs/media/gmail.mp4"><img width="100%" src="./docs/media/gmail.gif" alt="Composing a message and checking the Gmail confirmation"></a>
-      <br><b>Compose and send in Gmail</b>
-      <br><a href="./docs/media/gmail.mp4?raw=true">▶ Watch demo · 0:16</a>
+      <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Glide opens 2048 in Chrome and merges numbered tiles"></a>
+      <br><b>Open 2048 in Chrome and play a few moves</b>
+      <br><a href="./docs/media/browser.mp4?raw=true">▶ Watch demo · 0:34</a>
     </td>
   </tr>
 </table>
 
-<sub>Previews are sped up. Both demos use screen recordings. The Gmail edit hides account details, recipients and the inbox.</sub>
+<sub>Both demos are screen recordings. The previews are sped up. The WeCom edit omits the chat list and hides personal calendar details.</sub>
 
 <a id="install"></a>
 
 ## Install Glide
 
-1. [Download Glide.dmg v0.21.0](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
+> **Already using a locally signed build?** If Settings shows **Local signature**, use the [local update script](#development). Replacing that copy with the DMG changes its signing identity and may require fresh permissions.
+
+1. [Download Glide.dmg v0.24.1](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. For a private repository, sign in with a GitHub account that has access.
 2. Open the disk image and drag **Glide** into **Applications**. Eject the image and launch Glide from Applications. The disk image includes the app and its resources. No source checkout, Xcode or command line tools are required.
 3. If upgrading, quit the earlier app first. Glide has a separate app identity from OpenDive, so grant access to Glide and enter your own key.
 
-This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.21.0/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
+This build is ad hoc signed and has no Apple notarization. If macOS blocks it, verify the source and [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.24.1/Glide.dmg.sha256) before following [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445). Keep system protections enabled.
 
 <a id="setup"></a>
 
