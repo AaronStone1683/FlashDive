@@ -1,0 +1,88 @@
+import AppKit
+import AVFoundation
+
+// Compiled only in the isolated test app. Replace desktop dispatch with a
+// receipt and feed generated speech through the same recognizer and gate.
+struct Runner {
+    @MainActor static func main(){
+        Task {
+            do {try await run();exit(0)}
+            catch {print("FAIL",error.localizedDescription);exit(1)}
+        }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.run()
+    }
+    @MainActor static func run()async throws {
+        let s=Session(),v=s.liveSpeech
+        s.simpleHome=true;s.axMode=true;s.appVision=true
+        s.refresh()
+        var commands=[String]()
+        v.receipt={commands.append($0);print("RECEIPT",$0);fflush(stdout)}
+        let args=CommandLine.arguments
+        if args.count==1 {
+            try v.replay(s,key:"fixture")
+            v.testGate={ phrase in
+                if phrase=="old" {try? await Task.sleep(for:.milliseconds(900))}
+                return phrase != "wait"
+            }
+            v.inject("old")
+            try await Task.sleep(for:.milliseconds(320))
+            v.inject("new")
+            try await Task.sleep(for:.milliseconds(1050))
+            v.inject("new")
+            v.inject("new and more")
+            try await Task.sleep(for:.milliseconds(750))
+            guard commands==["new","and more"] else{throw Problem("Stale decision or duplicate.")}
+            s.running=true
+            v.inject("new and more暂停")
+            guard !s.running,v.enabled else{throw Problem("Voice pause failed.")}
+            v.inject("new and more暂停wait")
+            try await Task.sleep(for:.milliseconds(850))
+            v.inject("new and more暂停wait again")
+            try await Task.sleep(for:.milliseconds(275))
+            v.stop()
+            try await Task.sleep(for:.milliseconds(500))
+            guard commands.count==2,!s.running,!v.enabled else{throw Problem("Stop failed.")}
+            try v.replay(s,key:"fixture")
+            v.inject("打开浏览器")
+            try await Task.sleep(for:.milliseconds(50))
+            v.inject("打开浏览器然后搜索")
+            try await Task.sleep(for:.milliseconds(220))
+            guard commands.last=="打开浏览器" else{throw Problem("Launch prefix did not run.")}
+            v.inject("打开浏览器然后搜索今天的天气")
+            try await Task.sleep(for:.milliseconds(750))
+            v.stop()
+            guard commands.suffix(2)==["打开浏览器","然后搜索今天的天气"] else{throw Problem("Lost continuation.")}
+            print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
+            return
+        }
+        try v.replay(s,key:(readLine() ?? "").clean,withAudio:true)
+        defer{v.stop()}
+        for name in args.dropFirst() {
+            let file=try AVAudioFile(forReading:URL(fileURLWithPath:name))
+            var last=""
+            while file.framePosition<file.length {
+                let buffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024)!
+                try file.read(into:buffer)
+                v.inject(buffer)
+                try await Task.sleep(for:.seconds(Double(buffer.frameLength)/file.processingFormat.sampleRate))
+                if v.caption != last {last=v.caption;print("Partial",last);fflush(stdout)}
+            }
+            // Keep the audio clock running across pauses, as the mic tap does.
+            let silence=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024)!
+            silence.frameLength=1024
+            for channel in 0..<Int(file.processingFormat.channelCount){
+                silence.floatChannelData?[channel].update(repeating:0,count:1024)
+            }
+            for _ in 0..<Int(2.4*file.processingFormat.sampleRate/1024) {
+                v.inject(silence)
+                try await Task.sleep(for:.seconds(1024/file.processingFormat.sampleRate))
+            }
+            print("VOICE",v.enabled,v.caption,s.note)
+            if !v.enabled {break}
+        }
+        for e in s.rows.reversed(){print(e.title,e.detail)}
+        guard commands.count==args.count-1,commands[0].contains("浏览器"),commands[1].contains("天气"),!s.running,v.enabled else{throw Problem("Bad live voice sequence")}
+        print("SPEECH PASS · local recognition, real Jev, continuous commands, still listening")
+    }
+}

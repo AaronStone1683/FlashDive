@@ -48,6 +48,10 @@ struct Entry:Identifiable {
         }
     }
     let dictation=GlideDictation()
+    let liveSpeech=LiveSpeech()
+    @Published var liveMode=false
+    @Published var voiceGate=VoiceGate.jev
+    @Published var jevKey=""
     @Published var homeDraft=""
     @Published var pendingRequest:String?
     @Published var conversation=HomeConversation()
@@ -196,6 +200,7 @@ struct Entry:Identifiable {
         default:source="鼠标点击"
         }
         cancel(reason:"检测到用户接管（"+source+"），已停止。")
+        liveSpeech.stop()
     }
     func run(plan:Bool=false) {
         guard !busy,!text.clean.isEmpty else{return}

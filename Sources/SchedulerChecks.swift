@@ -26,6 +26,27 @@ import AppKit
     }
     static func verify()async throws {
         let bad=Problem("调度回归失败。")
+        var turn=VoiceTurn()
+        _=turn.hear("打开浏览器",now:1)
+        turn.commit("打开浏览器",now:1)
+        let old=turn.revision
+        _=turn.hear("打开浏览器，然后搜索",now:2)
+        guard turn.pending=="然后搜索",turn.revision>old else{throw bad}
+        turn.boundary()
+        _=turn.hear("明天的天气",now:3)
+        guard turn.pending=="然后搜索 明天的天气",turn.previous=="打开浏览器",
+              VoiceTurn.control("等一下"),!VoiceTurn.control("输入暂停"),
+              VoiceTurn.suffix("open Mail",after:"open Maps")==nil,
+              try VoiceGate.decode(Data(#"{"answers":{"gate":{"choice":"ready"}}}"#.utf8),status:200),
+              try !VoiceGate.decode(Data(#"{"answers":{"gate":{"choice":"wait"}}}"#.utf8),status:200),
+              (try? VoiceGate.decode(Data(#"{"answers":{"gate":{"choice":"click"}}}"#.utf8),status:200))==nil,
+              (try? VoiceGate.decode(Data(),status:451))==nil else{throw bad}
+        let gate=try VoiceGate.request("continuation",previous:"previous",key:"test-only")
+        guard gate.url?.host=="api.typesafe.ai",let bytes=gate.httpBody,
+              let gatePayload=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+              gatePayload["assets"]==nil,gatePayload["state"] as? [String:String]==["previous":"previous","speech":"continuation"],
+              !String(decoding:bytes,as:UTF8.self).contains("test-only") else{throw bad}
+        print("VOICE GATE PASS · bounded text, binary decisions, partial revisions and rollover")
         let locate=VisualStage.locate
         let typed=VisualStage.readback
         let desktop=CGRect(x:-900,y:20,width:800,height:600)

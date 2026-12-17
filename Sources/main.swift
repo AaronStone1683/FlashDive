@@ -14,6 +14,10 @@ import AppKit
         if mode=="--check-vision-app" || mode=="--check-chrome" || mode=="--check-chrome-vision" || mode=="--check-ax" || mode=="--check-clicks" || mode=="--check-nav-ark" || mode=="--verify-planned-workflow" || mode=="--bench-plan" || mode=="--verify-ark" || mode=="--ark-key-stdin" || mode=="--check-desktop-plan" {
             session.key=(readLine() ?? "").clean
             if session.key.isEmpty {print("Missing Ark key");exit(1)}
+            if mode=="--ark-key-stdin",CommandLine.arguments.dropFirst(2).first=="--jev-key-stdin" {
+                session.jevKey=(readLine() ?? "").clean
+                session.liveMode = !session.jevKey.isEmpty
+            }
         }
         if mode=="--bench-plan" {
             Task {
@@ -89,6 +93,7 @@ import AppKit
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ [weak self] event in
+            if event.keyCode==53,let s=self?.session,s.liveSpeech.enabled {s.liveSpeech.stop();return nil}
             if event.keyCode==53,let s=self?.session,s.dictation.busy {s.dictation.cancel();return nil}
             if [36,76].contains(event.keyCode),let s=self?.session,s.dictation.busy,event.window==s.window {
                 if !event.isARepeat {s.dictation.finish()}
@@ -262,7 +267,7 @@ import AppKit
         session.refresh()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ n:Notification){session.dictation.cancel();session.cancel();Terra.shared.stop()}
+    func applicationWillTerminate(_ n:Notification){session.liveSpeech.stop();session.dictation.cancel();session.cancel();Terra.shared.stop()}
     func snapshot(_ dest:URL)throws ->CGImage{
         guard let v=w.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw Problem("view missing")}
         v.cacheDisplay(in:v.bounds,to:rep)

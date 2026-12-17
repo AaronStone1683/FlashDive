@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.5" src="https://img.shields.io/badge/source-0.22.5-367FCF?style=flat-square">
+  <img alt="Source 0.23.0" src="https://img.shields.io/badge/source-0.23.0-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -92,15 +92,23 @@ If a name cannot be resolved, Glide reads visible desktop text locally. The desk
 
 ### When a task gets stuck
 
-Glide v0.22.5 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
+Glide v0.23.0 uses the v0.21.0 visual loop. DeepSeek receives the same full instructions with each window screenshot and chooses one action at a time. Thinking stays off. If the model returns `confirm`, Glide stops immediately. For a missing label or an unchanged click target, Glide can request a new plan up to twice before stopping.
 
 After a drag, Glide can follow a new window opened by the same app within 2.5 seconds. It captures a fresh frame and discards the original coordinates. Switching to a different app or an unrelated existing window still stops the task.
 
 Click the clock to open **Activity**. Errors stay in the log without opening a popover. When the model hands control back, **Edit original request** restores the instruction to an empty bar for review. Check what already happened before resubmitting, especially after a possible send or save. Pressing **Esc** or taking over stops the task.
 
+### Live Voice · continuous commands
+
+1. In **Settings → Voice**, choose **Live Voice**. Set **Start decision** to **Jev** and enter your TypeSafe key for this session. You can explicitly choose **DeepSeek** to use your Ark key for this decision instead. Visual planning still needs Ark.
+2. Click the waveform once to listen. Try saying “Open the browser”, then “Search for the weather in Shanghai”. Keep speaking without pressing Return. A unique app launch can start early. Other actions wait for a stable transcript and a short pause.
+3. Say “pause” to halt the current operation and keep listening for another instruction. A correction cancels pending visual steps and uses a fresh window observation. Press **Esc** or click **Stop** to end listening and execution. Typing into Glide also ends listening.
+
+Audio stays on the Mac. The selected decision service receives partial transcripts and the previous voice command. Each decision may use API credit. The Jev request contains no window image. An unavailable service stops listening and logs the problem in **Activity** without switching providers. Background speech and recognition errors can trigger actions. Use a test window first. Stopping cannot undo completed operations.
+
 ### Dictate a command
 
-Click the **microphone** and grant Microphone and Speech Recognition access when prompted. **Settings → Dictation** offers Mandarin by default and US English. Recognition runs on device. If your language is unavailable, check **System Settings → Keyboard → Dictation** and your input device.
+In **Settings → Voice**, choose **Dictate** for manual submission. Click the **microphone** and grant Microphone and Speech Recognition access when prompted. **Settings → Language** offers Mandarin by default and US English. Recognition runs on device. If your language is unavailable, check **System Settings → Keyboard → Dictation** and your input device.
 
 1. Position the caret or select text to replace. Start speaking when the red waveform appears.
 2. Click **✓** or press <kbd>Return</kbd> once to finish dictation. Pauses and recognition results never run a task. Click **×** or press <kbd>Esc</kbd> while dictating to restore the original draft.
@@ -160,6 +168,7 @@ For a quick build, run `./build.sh` again. macOS may ask for permissions again a
 | Command | Purpose |
 | --- | --- |
 | `./check-home.sh` | Check bar resizing, marked text, rapid typing, draft recovery and Return behavior. |
+| `./check-voice.sh` | Test interrupted decisions, early launch and follow-ups offline. Add `--jev` and provide the key on stdin to replay synthetic Mandarin through Jev. Desktop actions are intercepted. |
 | `./check-home.sh --speech` | Include on-device recognition of synthesized Mandarin and English samples without recording a microphone. |
 | `./package.sh` | With `dmgbuild==2.0.0` on your packaging path, build `build/Glide.dmg` and its checksum. |
 | `./verify.sh` | After building, run local checks for parsing, cancellation, matching, OCR and a 12-target click exercise. |

@@ -91,16 +91,21 @@ extension Session {
         guard simpleHome,(window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
         if dictation.busy {dictation.finish();return}
         guard !homeDraft.clean.isEmpty else{return}
-        if running {cancel(reason:"Updated instruction.")}
-        let manual=selected
-        text=homeDraft
-        selected=manual
-        runHomeCommand()
+        liveSpeech.stop()
+        dispatchCommand(homeDraft)
         if running {homeDraft=""}
     }
-    func runHomeCommand(){
+    func dispatchCommand(_ goal:String,launchOnly:Bool=false){
+        if running {cancel(reason:"Updated instruction.")}
+        let manual=selected
+        text=goal
+        selected=manual
+        runHomeCommand(requireLaunch:launchOnly)
+    }
+    func runHomeCommand(requireLaunch:Bool=false){
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
+        if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
         if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
         guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
@@ -156,9 +161,11 @@ struct Home:View {
     @State private var settings=false
     @State private var history=false
     @ObservedObject private var speech:GlideDictation
+    @ObservedObject private var live:LiveSpeech
     @AppStorage("dictationLocale") private var language="zh-CN"
     init(s:Session){
         self.s=s
+        live=s.liveSpeech
         speech=s.dictation
     }
     private var active:Bool {s.running}
@@ -167,6 +174,7 @@ struct Home:View {
     private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
     private var activity:Bool {!active && !speech.busy && s.note != Session.prompt}
     private var placeholder:String {
+        if live.enabled {return live.caption}
         if speech.busy {return speech.prompt}
         if active {return "Add a follow-up…"}
         if s.selected==0,let name=s.followUpApp?.localizedName {return "Continue in "+name+"…"}
@@ -183,10 +191,14 @@ struct Home:View {
                         .frame(maxHeight:.infinity)
                 }
                 .help("Press Return to run")
-                .onChange(of:s.homeDraft){_,_ in if !active && !speech.busy && !s.alert {s.status(Session.prompt)}}
+                .onChange(of:s.homeDraft){_,draft in
+                    if live.enabled && !draft.isEmpty {live.stop()}
+                    if !active && !speech.busy && !s.alert {s.status(Session.prompt)}
+                }
                 if active {
                     HStack(spacing:6){
                         ProgressView().controlSize(.mini)
+                        if live.enabled {Image(systemName:"waveform").foregroundStyle(ocean)}
                         Text(subtitle).lineLimit(1).truncationMode(.head).help(subtitle)
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
@@ -201,50 +213,57 @@ struct Home:View {
                     Button{speech.cancel()}label:{Image(systemName:"xmark").foregroundStyle(muted)}
                         .buttonStyle(CircleButton()).help("Discard dictation (Esc)").accessibilityLabel("Discard dictation")
                 }else{
-                    Button{settings=true}label:{Adjustments().foregroundStyle(muted)}
+                    Button{live.stop();settings=true}label:{Adjustments().foregroundStyle(muted)}
                         .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
                         .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
                 }
                 Button{
-                    if speech.busy {speech.finish()}else{speech.start(s,language:language)}
+                    if live.enabled {live.stop()}
+                    else if speech.busy {speech.finish()}
+                    else if s.liveMode {live.start(s,language:language)}
+                    else {speech.start(s,language:language)}
                 }label:{
-                    Image(systemName:speech.busy ? "waveform":"mic")
-                        .symbolEffect(.variableColor.iterative,isActive:speech.phase == .listening)
-                        .foregroundStyle(speech.busy ? Color.red:muted)
+                    Image(systemName:live.enabled || speech.busy ? "waveform":s.liveMode ? "waveform.circle":"mic")
+                        .symbolEffect(.variableColor.iterative,isActive:live.enabled || speech.phase == .listening)
+                        .foregroundStyle(live.enabled ? ocean:speech.busy ? Color.red:muted)
                 }.buttonStyle(CircleButton()).padding(.trailing,6)
-                    .help(speech.busy ? "Finish dictation":"Dictate a command")
-                    .accessibilityLabel(speech.busy ? "Finish dictation":"Dictate")
+                    .help(live.enabled ? "Stop Live Voice (Esc)":s.liveMode ? "Start Live Voice":speech.busy ? "Finish dictation":"Dictate a command")
+                    .accessibilityLabel(live.enabled ? "Stop Live Voice":s.liveMode ? "Start Live Voice":speech.busy ? "Finish dictation":"Dictate")
             }
             Button{
-                if active {s.cancel(reason:"Stopped.")}
+                if live.enabled {live.stop()}
+                else if active {s.cancel(reason:"Stopped.")}
                 else if speech.busy {speech.finish()}
                 else if s.homeDraft.clean.isEmpty,let w=s.window as? DiveWindow {w.makeFirstResponder(w.editor)}
                 else {s.submitDraft()}
             }label:{
                 ZStack {
                     Circle().fill(LinearGradient(colors:[Color(rgb:0x52d8ff),Color(rgb:0x2580fe),Color(rgb:0x3445f8)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                    if active {RoundedRectangle(cornerRadius:3).fill(.white).frame(width:12,height:12)}
+                    if active || live.enabled {RoundedRectangle(cornerRadius:3).fill(.white).frame(width:12,height:12)}
                     else if speech.phase == .finishing || speech.phase == .preparing {ProgressView().controlSize(.small).colorScheme(.dark)}
                     else {Image(systemName:speech.busy ? "checkmark":"arrow.up").font(.system(size:17,weight:.semibold)).foregroundStyle(.white)}
                 }.frame(width:34,height:34).contentShape(Circle())
             }.buttonStyle(.plain)
                 .opacity(!active && !speech.busy && s.homeDraft.clean.isEmpty ? 0.85:1)
-                .accessibilityLabel(active ? "Stop":speech.busy ? "Finish dictation":"Run")
-                .help(active ? "Stop (Esc)":speech.busy ? "Finish dictation and review":"Run (Return)")
+                .accessibilityLabel(active || live.enabled ? "Stop":speech.busy ? "Finish dictation":"Run")
+                .help(active || live.enabled ? "Stop (Esc)":speech.busy ? "Finish dictation and review":"Run (Return)")
         }.padding(.trailing,7)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .background(Grip()).background(s.dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:24))
         .clipShape(RoundedRectangle(cornerRadius:24))
         .popover(isPresented:$history,arrowEdge:.bottom){HomeHistory(s:s)}
         .onChange(of:s.homeDraft,initial:true){_,_ in fit()}
+        .onChange(of:live.caption){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
         .onChange(of:active){_,_ in fit()}
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop()}
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop()}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
             if speech.phase == .listening {speech.finish()}
         }
     }
     private func fit(_ draft:String?=nil){
-        (s.window as? DiveWindow)?.fitCommand(draft ?? s.homeDraft,activity:activity,running:active)
+        (s.window as? DiveWindow)?.fitCommand(live.enabled ? live.caption:(draft ?? s.homeDraft),activity:activity,running:active)
     }
 }
 
@@ -367,7 +386,21 @@ private struct HomeSettings:View {
             Text("Visual tasks share commands, recent context and window images with DeepSeek via Ark.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
-            Picker("Dictation",selection:$language){
+            Picker("Voice",selection:$s.liveMode){
+                Text("Dictate").tag(false)
+                Text("Live Voice").tag(true)
+            }.pickerStyle(.segmented)
+            if s.liveMode {
+                Picker("Start decision",selection:$s.voiceGate){
+                    ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
+                }
+                if s.voiceGate == .jev {
+                    SecureField("Jev API key (this session)",text:$s.jevKey).textFieldStyle(.roundedBorder)
+                }
+                Text("Mic starts continuous listening and automatic actions. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+". Audio stays on device. Esc stops both.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            Picker("Language",selection:$language){
                 Text("中文（普通话）").tag("zh-CN")
                 Text("English (US)").tag("en-US")
             }
