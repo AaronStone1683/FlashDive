@@ -46,19 +46,16 @@ enum RecoverySignal {
 
 struct Recovery {
     enum Stage:String {
-        case observe="observe",replan="replan",reflect="reflect"
+        case observe="observe",replan="replan"
         var title:String {
             switch self {
             case .observe:return "Looking again…"
             case .replan:return "Trying another approach…"
-            case .reflect:return "Thinking deeper…"
             }
         }
     }
     private(set) var attempts=0
-    private(set) var reflections=0
     private(set) var stage:Stage?
-    private var canThink=true
     private var failures=[[String:String]]()
     private var waits=0
     // Keep a bounded set of affected areas, not a history of window captures.
@@ -70,7 +67,6 @@ struct Recovery {
     private var clicks=[Click]()
     private var baseline:(DiveSurface,CGImage)?
     private var uncertainInput:DiveAction?
-    private var reflectionRequested=false
 
     var payload:Ark.Object? {
         guard attempts>0 else{return nil}
@@ -78,7 +74,7 @@ struct Recovery {
                 "lastInputUnverified":uncertainInput != nil]
     }
 
-    mutating func schedule(_ signal:RecoverySignal,window:CGWindowID,last:String?,proposed:String?=nil,ark:Bool)throws {
+    mutating func schedule(_ signal:RecoverySignal,window:CGWindowID,last:String?,proposed:String?=nil)throws {
         let reason:String,changeStrategy:Bool
         switch signal {
         case .ask(let text):throw RecoveryHandoff(kind:.ask,message:text)
@@ -88,24 +84,11 @@ struct Recovery {
         }
         guard attempts<3 else{throw RecoveryHandoff(kind:.exhausted,message:reason)}
         attempts+=1
-        reflectionRequested=false
         var record=["reason":String(reason.prefix(160)),"window":String(window)]
         record["lastDispatched"]=last
         record["rejectedProposal"]=proposed
         failures.append(record)
-        if attempts==3 && ark && canThink && reflections<2 {stage = .reflect}
-        else {stage = attempts==1 && !changeStrategy ? .observe:.replan}
-    }
-    mutating func beginRequest()->Bool {
-        guard stage == .reflect else{return false}
-        guard canThink,!reflectionRequested,reflections<2 else{stage = .replan;return false}
-        reflectionRequested=true
-        reflections+=1
-        return true
-    }
-    mutating func fallback(){
-        canThink=false
-        stage = .replan
+        stage = attempts==1 && !changeStrategy ? .observe:.replan
     }
     mutating func repeatedWait()->Bool {
         waits+=1

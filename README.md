@@ -15,7 +15,7 @@
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-172C50?style=flat-square&amp;logo=apple">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple-silicon-2862DA?style=flat-square">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-E45432?style=flat-square&amp;logo=swift&amp;logoColor=white">
-  <img alt="Source 0.22.0" src="https://img.shields.io/badge/source-0.22.0-367FCF?style=flat-square">
+  <img alt="Source 0.22.1" src="https://img.shields.io/badge/source-0.22.1-367FCF?style=flat-square">
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-168575?style=flat-square"></a>
 </p>
 
@@ -83,7 +83,7 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, v
 
 ### When a task gets stuck
 
-Source builds of v0.22.0 keep one action per observation. When the target is missing or a repeated click would hit an unchanged area, Glide checks the window again and gives DeepSeek the failure reason and action history. It allows up to three recovery rounds per blockage. The third can use deeper reasoning, at most twice per task. Look in **Activity** to see the attempts.
+Source builds of v0.22.1 keep one action per observation. When the target is missing or a repeated click would hit an unchanged area, Glide checks the window again and gives DeepSeek the failure reason and action history. It allows up to three recovery rounds per blockage. Every round uses DeepSeek with thinking disabled. Click the clock to open **Activity**. Glide logs recovery attempts, verification results and errors there without opening a popover or requesting focus.
 
 If Glide needs input, requires approval or reaches the retry limit, read the reason in **Activity**. **Edit original request** restores the instruction to an empty bar for review. Check what already happened before resubmitting, especially after a possible send or save. Pressing **Esc** or taking over stops recovery along with the task.
 

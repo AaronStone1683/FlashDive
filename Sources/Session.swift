@@ -24,9 +24,6 @@ struct Entry:Identifiable {
     @Published var pointer:DivePointer = .system
     let overlay=DiveOverlay()
     var documentRoot:URL?
-    @Published var clickReasoning=false {
-        didSet{clickQueue=nil;if coordinateMode {status(Session.prompt)}}
-    }
     @Published var secondPID:pid_t=0
     var chromeEvidence:((Data,String)->Void)?
     @Published var windowVision=false
@@ -157,6 +154,10 @@ struct Entry:Identifiable {
         if let u=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_"+name){NSWorkspace.shared.open(u)}
     }
     func status(_ message:String,_ error:Bool=false){note=message;alert=error}
+    func recordIssue(_ message:String,source:String) {
+        status(message,true)
+        log(Entry(title:message,detail:source,bad:true))
+    }
     func cancel(reason:String="已停止，未执行的动作已取消"){
         let cancelledVisual=running && appVision
         if cancelledVisual {

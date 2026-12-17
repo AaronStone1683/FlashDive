@@ -155,7 +155,7 @@ struct DocumentProgress {
     }
     private func redirect(_ signal:RecoverySignal,_ state:DiveObservation,proposal:String?=nil)throws->Result {
         try check()
-        try recovery.schedule(signal,window:state.surface.id,last:history.last,proposed:proposal,ark:model == .ark)
+        try recovery.schedule(signal,window:state.surface.id,last:history.last,proposed:proposal)
         reason="未派发新动作，核对历史与当前截图。"
         if let stage=recovery.stage {report(stage.title+" · "+String(recovery.attempts)+"/3")}
         return .observe
@@ -166,7 +166,6 @@ struct DocumentProgress {
         for _ in 0..<28 {
             try check()
             let previous=steps
-            var reflecting=false
             do {
                 let state=try await windows.observe()
                 try check()
@@ -174,24 +173,17 @@ struct DocumentProgress {
                 revision+=1
                 recovery.observed(state)
                 let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
-                reflecting=recovery.beginRequest()
-                let thinking=reflecting || (recovery.attempts==0 && session.clickReasoning)
-                let request=try model.request(policy:DiveAction.rules,input:payload(state,labels:labels),
-                                              jpeg:state.image,key:secret,thinking:thinking)
+                let rules=DiveAction.policy(document:file != nil,dates:!dates.isEmpty,
+                                            landmarks:!labels.isEmpty,recovering:recovery.attempts>0)
+                let request=try model.request(policy:rules,input:payload(state,labels:labels),jpeg:state.image,key:secret)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token,phase:recovery.stage?.title)
-                if try await consume(request,state,thinking:reflecting) == .finished{return}
+                if try await consume(request,state) == .finished{return}
                 retries=0
                 try await Task.sleep(for:.milliseconds(220))
                 try check()
                 if try verifiedFile(){return}
             } catch let handoff as RecoveryHandoff {
                 throw handoff
-            } catch is Ark.ThinkingFailure where reflecting && previous==steps {
-                try check()
-                session.endVisualWait(token:token,"Thinking unavailable")
-                recovery.fallback()
-                report("Trying another approach…")
-                continue
             } catch let miss as VisualMiss {
                 session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
                 try await recover(miss)
@@ -220,9 +212,9 @@ struct DocumentProgress {
         report(reason+" · 重新截图 \(misses)/3")
         try await Task.sleep(for:.milliseconds(140*misses))
     }
-    func consume(_ request:URLRequest,_ state:DiveObservation,thinking:Bool=false)async throws->Result {
+    func consume(_ request:URLRequest,_ state:DiveObservation)async throws->Result {
         let permitted=goal+(file.map{"\n"+$0.url.lastPathComponent} ?? "")
-        let stream=DiveStream(request,model:model,goal:permitted,values:Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}),thinking:thinking)
+        let stream=DiveStream(request,model:model,goal:permitted,values:Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}))
         defer{stream.cancel()}
         return try await consume(events:stream.events,state)
     }
@@ -246,11 +238,13 @@ struct DocumentProgress {
                 var action=suggested
                 var clickLabel:String?
                 if suggested.verb == .click,suggested.args.count==1 {
+                    // OCR is a local step, outside the model response timer.
+                    session.endVisualWait(token:token)
+                    session.status("Locating control…")
                     let label=String(suggested.args[0].dropFirst())
                     let words=try await words(in:state)
                     try check();try windows.validate(state)
                     guard let click=try DiveAction.locate(label,in:words) else{
-                        session.endVisualWait(token:token)
                         return try redirect(.replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。"),state,proposal:suggested.row)
                     }
                     action=click;clickLabel=label
@@ -364,12 +358,12 @@ extension Session {
     func startDive(){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
-        guard goal.count<=1000 else{status("请缩短指令。",true);return}
+        guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"Glide");return}
         if !launchOnly,diveKey.clean.isEmpty {
-            status(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",true);return
+            recordIssue(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",source:"Settings");return
         }
         guard launchOnly || (CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess()) else{
-            status("请检查辅助功能和屏幕录制权限。",true);return
+            recordIssue("请检查辅助功能和屏幕录制权限。",source:"Settings");return
         }
         pendingRequest=nil
         running=true;alert=false;gen+=1
@@ -399,12 +393,11 @@ extension Session {
             }catch let handoff as RecoveryHandoff {
                 guard gen==token else{return}
                 if simpleHome {pendingRequest=goal}
-                status(handoff.localizedDescription,true)
-                log(Entry(title:note,detail:diveModel.rawValue,bad:true))
+                recordIssue(handoff.localizedDescription,source:diveModel.rawValue)
             }catch{
                 if gen==token {
                     let message=(error as? URLError)?.code == .timedOut ? diveModel.rawValue+" 响应超时，任务已停止。":error.localizedDescription
-                    status(message,true);log(Entry(title:note,detail:diveModel.rawValue,bad:true))
+                    recordIssue(message,source:diveModel.rawValue)
                 }
             }
         }

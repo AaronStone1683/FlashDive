@@ -12,7 +12,6 @@ extension Delegate {
             session.coordinateMode=true
             try await Task.sleep(for:.milliseconds(100))
             let expected:[String]
-            session.clickReasoning = !variant.hasPrefix("fast")
             switch variant {
             case "fast":
                 session.text="依次点击 17、9、31、4"

@@ -137,10 +137,6 @@ struct Composer:View {
                         .fixedSize().disabled(s.busy || !s.hasDiveKey || s.text.clean.isEmpty || (!s.chromeRoute && s.secondPID != 0))
                         .help("连续采集一个窗口，按需向所选服务发送关键帧。请先检查窗口内隐私信息。任务结束后自动关闭。")
                 }
-                if !s.appVision && !s.compact && !s.chromeRoute {
-                    Toggle("推理",isOn:$s.clickReasoning).toggleStyle(.switch).controlSize(.small)
-                        .fixedSize().disabled(s.busy).help("筛选、比较和排序时建议开启。会增加规划时间与用量，切换后需重新规划。")
-                }
                 if !s.chromeRoute {Button{s.axMode=false;s.coordinateMode=false}label:{Image(systemName:"xmark.circle")}.buttonStyle(CircleButton()).disabled(s.busy).help("返回快捷指令")}
             } else if let plan=s.desktop {
                 Label(s.compact ? "本机任务":s.plannedSeconds==nil ? "本机执行":"请审核计划",systemImage:"macwindow.on.rectangle")
@@ -348,7 +344,7 @@ struct Console:View {
                         } else {
                             VStack(spacing:12){
                                 Image(systemName:"scope").font(.title).foregroundStyle(ocean)
-                                Text(s.clickReasoning ? "推理已开启，适合需要筛选或排序的任务":"直接描述点击顺序，筛选或排序时建议开启推理").font(.headline)
+                                Text("直接描述点击顺序").font(.headline)
                                 Text("仅限当前窗口的原生按钮 · 每批最多 8 次 · 不发送截图").font(.callout).foregroundStyle(.secondary)
                             }.frame(maxWidth:.infinity,maxHeight:.infinity)
                         }

@@ -176,8 +176,8 @@ final class DictationStream {
         let id=generation
         let caret=cancelled || draft.words.isEmpty ? nil:draft.caret
         if let s=session {
-            if let error {s.status(error,true)}
-            else if !cancelled && draft.words.isEmpty {s.status("No speech detected. Check your microphone or dictation language.",true)}
+            if let error {s.recordIssue(error,source:"Dictation")}
+            else if !cancelled && draft.words.isEmpty {s.recordIssue("No speech detected. Check your microphone or dictation language.",source:"Dictation")}
             DispatchQueue.main.async { [weak self,weak s] in
                 guard self?.generation==id,let w=s?.window as? DiveWindow,let editor=w.editor else{return}
                 w.makeFirstResponder(editor)

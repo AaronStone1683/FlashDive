@@ -107,10 +107,24 @@ extension Delegate {
             try await checkSpeech(dir)
             s.homeDraft="Show me my next meeting"
             try await Task.sleep(for:.milliseconds(240))
+            let visibleBefore=Set(NSApp.windows.filter{$0.isVisible}.map(ObjectIdentifier.init))
             s.key=""
             try send(36,"\r")
             try await Task.sleep(for:.milliseconds(180))
             guard !s.busy,s.alert,s.note.contains("方舟") else{throw Problem("Return did not reach model preflight.")}
+            guard let issue=s.rows.first,issue.bad,issue.title==s.note else{throw Problem("Missing preflight log.")}
+            s.status(Session.prompt)
+            try await Task.sleep(for:.milliseconds(80))
+            s.running=true
+            let review=RecoveryHandoff(kind:.confirm,message:"Check the saved file.").localizedDescription
+            s.recordIssue(review,source:"Test")
+            s.running=false
+            try await Task.sleep(for:.milliseconds(330))
+            guard s.alert,s.rows.first?.title==review,s.rows.first?.bad==true,s.rows.contains(where:{$0.id==issue.id}),
+                  NSApp.windows.allSatisfy({!$0.isVisible || visibleBefore.contains(ObjectIdentifier($0))}) else{
+                throw Problem("Unexpected popup or missing Activity log.")
+            }
+            print("QUIET ACTIVITY PASS · preflight and final review logged without opening a window")
             print("RETURN PASS · command field, explicit submission, empty input")
             s.status(Session.prompt)
             s.homeDraft=""

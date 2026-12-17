@@ -143,7 +143,7 @@ enum Ark {
             req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
             var body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":650,
                              "tools":[["type":"function","function":function] as Object]]
-            if agent.policy.resultGoal != nil {body["thinking"]=["type":"disabled"]}
+            body["thinking"]=["type":"disabled"]
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             agent.willAskModel()
             let prepared=req

@@ -52,9 +52,8 @@ extension Delegate {
                     let frame=try await runner.windows.observe()
                     try await replay([row],runner:runner,frame:frame)
                 }
-                guard runner.steps==0,runner.recovery.stage == .reflect else{throw Problem("Recovery escalation failed.")}
+                guard runner.steps==0,runner.recovery.stage == .replan,runner.recovery.attempts==3 else{throw Problem("Recovery escalation failed.")}
                 try await runner.run()
-                guard runner.recovery.reflections==1 else{throw Problem("Missing Thinking request.")}
                 session.status("模型结束 · recovery")
                 session.running=false
             }else if local {

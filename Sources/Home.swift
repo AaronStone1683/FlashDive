@@ -102,8 +102,8 @@ extension Session {
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if !launchOnly && diveModel == .ark && key.clean.isEmpty && localArkFile != nil {loadLocalArk()}
-        guard launchOnly || !diveKey.clean.isEmpty else{status(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",true);return}
-        guard launchOnly || (assist && capture) else{status("请在设置里开启辅助功能和屏幕录制。",true);return}
+        guard launchOnly || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置里填写 "+diveModel.service+" 密钥。",source:"Settings");return}
+        guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive()
     }
 
@@ -193,8 +193,7 @@ struct Home:View {
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 9:0)
             if activity {
                 Button{history=true}label:{
-                    Image(systemName:s.alert ? "exclamationmark.circle.fill":"clock.arrow.circlepath")
-                        .foregroundStyle(s.alert ? Color.orange:ink.opacity(0.55))
+                    Image(systemName:"clock.arrow.circlepath").foregroundStyle(ink.opacity(0.55))
                 }.buttonStyle(CircleButton()).accessibilityLabel("Activity")
             }
             if !active {
@@ -240,7 +239,6 @@ struct Home:View {
         .onChange(of:s.homeDraft,initial:true){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
         .onChange(of:active){_,_ in fit()}
-        .onChange(of:s.alert){_,alert in if alert && !active {history=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
             if speech.phase == .listening {speech.finish()}
         }
@@ -254,7 +252,7 @@ struct Home:View {
     static func status(_ text:String)->String {
         if text==Session.prompt {return "Ready"}
         if RecoveryHandoff.isNotice(text) {return text}
-        if [Recovery.Stage.observe,.replan,.reflect].contains(where:{text.hasPrefix($0.title)}) {
+        if [Recovery.Stage.observe,.replan].contains(where:{text.hasPrefix($0.title)}) {
             return text.replacingOccurrences(of:"已等 ",with:"").replacingOccurrences(of:" 秒",with:"s")
         }
         if text.contains("缩短指令") {return "Keep your command within 1,000 characters."}
@@ -324,14 +322,15 @@ private struct HomeHistory:View {
                         ForEach(s.rows){r in
                             HStack(spacing:8){
                                 Image(systemName:r.bad ? "exclamationmark.circle":"checkmark.circle").foregroundColor(r.bad ? .orange:.green)
-                                Text(HomeEnglish.status(r.title)).lineLimit(2)
+                                Text(r.bad ? r.title:HomeEnglish.status(r.title))
+                                    .lineLimit(r.bad ? nil:2).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                                 Spacer()
                                 Text(r.detail.replacingOccurrences(of:"本轮 ",with:"").replacingOccurrences(of:"本地 GPT",with:"Local GPT").replacingOccurrences(of:"本机启动",with:"Local").replacingOccurrences(of:"停止",with:"Stop")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }.frame(minHeight:34)
+                            }.frame(minHeight:34).padding(.vertical,r.bad ? 4:0)
                             Divider()
                         }
                     }
-                }.frame(height:min(280,CGFloat(s.rows.count)*36))
+                }.frame(height:min(280,CGFloat(s.rows.count)*36+(s.rows.contains(where:{$0.bad}) ? 52:0)))
             }
         }.frame(width:352).padding(18)
     }

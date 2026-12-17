@@ -201,9 +201,9 @@ extension Session {
         guard launchOnly || AXIsProcessTrusted() else{status("请允许辅助功能。",true);return}
         guard text.clean.utf8.count<=2000 else{status("请缩短指令。",true);return}
         let goal=text.clean
-        let secret=key,thinking=clickReasoning
+        let secret=key
         let provider:AXSource=testSource ?? { input,jpeg,emit in
-            try await Ark.streamAX(input,jpeg:jpeg,key:secret,reasoning:thinking,delta:emit)
+            try await Ark.streamAX(input,jpeg:jpeg,key:secret,delta:emit)
         }
         gen+=1
         let token=gen
