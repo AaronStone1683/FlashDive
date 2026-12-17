@@ -34,7 +34,7 @@
     <td width="50%" align="center">
       <a href="./docs/media/meeting.mp4"><img width="100%" src="./docs/media/meeting.gif" alt="企微中选定明天下午 4 点，保存后出现预约成功提示"></a>
       <br><b>在企业微信预约明天下午 4 点的会议</b>
-      <br><a href="./docs/media/meeting.mp4?raw=true">▶ 观看演示 · 0:32</a>
+      <br><a href="./docs/media/meeting.mp4?raw=true">▶ 观看演示 · 0:44</a>
     </td>
     <td width="50%" align="center">
       <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Glide 在 Chrome 中打开 2048，移动并合并方块"></a>
@@ -44,7 +44,7 @@
   </tr>
 </table>
 
-<sub>两段视频均为桌面实录，动图为加速预览。企微演示剪去了聊天列表，并遮挡了个人日历信息。</sub>
+<sub>点击动图可观看原速、完整的桌面录屏。动图以 4 倍速预览全屏画面。</sub>
 
 <a id="install"></a>
 

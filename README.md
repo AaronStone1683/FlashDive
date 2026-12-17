@@ -34,7 +34,7 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
     <td width="50%" align="center">
       <a href="./docs/media/meeting.mp4"><img width="100%" src="./docs/media/meeting.gif" alt="Glide sets a meeting for 4 PM tomorrow and checks the WeCom confirmation"></a>
       <br><b>Schedule a meeting in WeCom for 4 PM tomorrow</b>
-      <br><a href="./docs/media/meeting.mp4?raw=true">▶ Watch demo · 0:32</a>
+      <br><a href="./docs/media/meeting.mp4?raw=true">▶ Watch demo · 0:44</a>
     </td>
     <td width="50%" align="center">
       <a href="./docs/media/browser.mp4"><img width="100%" src="./docs/media/browser.gif" alt="Glide opens 2048 in Chrome and merges numbered tiles"></a>
@@ -44,7 +44,7 @@ Type **“In Chrome, search for SwiftUI.”** Once the results appear, try **“
   </tr>
 </table>
 
-<sub>Both demos are screen recordings. The previews are sped up. The WeCom edit omits the chat list and hides personal calendar details.</sub>
+<sub>Click either preview to watch the original screen recording at normal speed. The GIFs show the full screen at 4× speed.</sub>
 
 <a id="install"></a>
 
