@@ -21,6 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ Download Glide.dmg</b></a>
+  &nbsp; · &nbsp; <a href="#first-open">First launch blocked?</a>
   &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">Request an invite</a>
   &nbsp; · &nbsp; <a href="#source">Build from source</a><br>
   <sub>
@@ -91,9 +92,31 @@ flowchart LR
 
 1. [Download the latest Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg) (self-contained; no Xcode or runtime setup needed).
 2. Open the disk image, drag **Glide** into **Applications**, eject the disk image, and launch Glide from Applications.
-3. This build is ad hoc signed and not notarized by Apple. If macOS blocks the first launch, verify the [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) and follow [Apple’s instructions](https://support.apple.com/en-us/102445) to click **Open Anyway** in **System Settings → Privacy & Security**.
 
 If Settings already shows **Local signature**, use the [source update instructions](#source) instead so your local signing identity and permissions stay intact.
+
+<a id="first-open"></a>
+
+### Seeing “Glide” Not Opened on first launch?
+
+This release uses an ad hoc signature and has not been notarized by Apple. If macOS says Apple could not verify that Glide is free of malware, click **Done**.
+
+1. Confirm the DMG came from this project’s [GitHub Releases](https://github.com/AaronStone1683/Glide/releases). Only continue if you trust the source and the checksum matches [`Glide.dmg.sha256`](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) from the same release.
+2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about Glide.
+3. Click **Open Anyway** and confirm when prompted. If macOS asks for a password, enter your Mac login password in the system dialog.
+
+Missing the button? It usually appears for about an hour after a launch attempt. Open Glide from Applications again, then return to Privacy & Security. If macOS says the app is damaged or will harm your Mac, stop the installation. [Apple’s guide](https://support.apple.com/en-us/102445)
+
+<details>
+<summary>How do I verify the download?</summary>
+
+If you saved the DMG in Downloads, run this command in Terminal. Compare the 64 hexadecimal characters in the output with the value in `Glide.dmg.sha256` from the [same release](https://github.com/AaronStone1683/Glide/releases).
+
+```sh
+shasum -a 256 ~/Downloads/Glide.dmg
+```
+
+</details>
 
 <a id="quick-start"></a>
 
@@ -195,7 +218,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 <details>
 <summary><b>Why does macOS say Glide cannot be verified?</b></summary>
 
-The release DMG is ad hoc signed and not notarized with an Apple Developer ID yet. Verify the [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) first; if you trust the download, open **System Settings → Privacy & Security** and click **Open Anyway** (see [Apple’s guide](https://support.apple.com/en-us/102445)).
+Apple has not notarized this release. See the [first launch guide](#first-open) to check your download and locate **Open Anyway**.
 
 </details>
 

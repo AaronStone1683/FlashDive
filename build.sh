@@ -16,9 +16,12 @@ if [[ -n "${GLIDE_INVITE_PACK:-}" ]]; then
     install -m 644 "$GLIDE_INVITE_PACK" "$dir/Resources/Invites.glidepack"
 fi
 cp Assets/*.png "$dir/Resources/"
-if test -f AppIcon.icns; then cp AppIcon.icns "$dir/Resources/"; fi
+cp AppIcon.icns "$dir/Resources/"
 ./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/Glide"
 ./compiler.sh -O -target arm64-apple-macosx15.0 Tests/Target.swift -o "$dir/MacOS/DiveTarget"
 codesign --force --sign - "$dir/MacOS/DiveTarget"
 codesign --force --sign - "$app"
+# Incremental builds replace nested files without changing the outer bundle's
+# mtime. Finder can then reuse the previous icon after a drag-install.
+touch -m "$app"
 codesign --verify --strict "$app"

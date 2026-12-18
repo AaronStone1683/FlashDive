@@ -21,6 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ 下载 Glide.dmg</b></a>
+  &nbsp; · &nbsp; <a href="#first-open">首次打开被拦截？</a>
   &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">申请邀请码</a>
   &nbsp; · &nbsp; <a href="#source">源码安装</a><br>
   <sub>
@@ -91,9 +92,31 @@ flowchart LR
 
 1. [下载最新版 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg)（独立安装包，无需 Xcode 或额外运行环境）。
 2. 打开 DMG，将 **Glide** 拖到 **Applications（应用程序）**，推出磁盘映像，然后从「应用程序」启动 Glide。
-3. 当前版本使用临时签名，尚未经过 Apple 公证。如果 macOS 阻止首次打开，请先核对 [SHA-256 校验值](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)，确认来源可信后按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」中点击 **仍要打开**。
 
 如果 Settings 中已显示 **Local signature（本机签名）**，请沿用下方[源码更新流程](#source)，以保留原有签名身份与系统权限。
+
+<a id="first-open"></a>
+
+### 首次启动被拦截（“Glide” Not Opened）
+
+当前版本使用临时签名，尚未经过 Apple 公证。如果 macOS 提示 Apple 无法验证 Glide 是否包含恶意软件，请先点 **完成（Done）**。
+
+1. 确认 DMG 来自本项目的 [GitHub Releases](https://github.com/AaronStone1683/Glide/releases)，并核对同一版本的 [`Glide.dmg.sha256`](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)。仅在来源可信且校验值一致时继续。
+2. 打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到 **安全性**，找到提到 Glide 的提示。
+3. 点击 **仍要打开（Open Anyway）**，按 macOS 提示确认打开。如需密码，请在系统对话框中输入 Mac 登录密码。
+
+没看到按钮？它通常只在尝试打开后约一小时内出现。请从「应用程序」再次打开 Glide，然后回到上述位置。若系统提示应用已损坏或将损坏电脑，请停止安装。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
+
+<details>
+<summary>如何核对下载文件？</summary>
+
+如果 DMG 保存在默认的「下载」文件夹，请在「终端」中运行以下命令，将输出的 64 位十六进制字符串与[对应版本](https://github.com/AaronStone1683/Glide/releases)的 `Glide.dmg.sha256` 文件中的值进行对比。
+
+```sh
+shasum -a 256 ~/Downloads/Glide.dmg
+```
+
+</details>
 
 <a id="quick-start"></a>
 
@@ -195,7 +218,7 @@ open build/Glide.app
 <details>
 <summary><b>为什么 macOS 提示“无法验证开发者”并阻止打开？</b></summary>
 
-当前发布版 DMG 使用临时签名，尚未经过 Apple Developer ID 公证。请先核对 [SHA-256 校验值](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)，确认来源可信后在「系统设置 → 隐私与安全性」中点击 **仍要打开**（详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)）。
+当前发布版尚未经过 Apple 公证。请参阅[首次打开指引](#first-open)，核对下载文件并找到「仍要打开」按钮。
 
 </details>
 
