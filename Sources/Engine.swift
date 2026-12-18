@@ -94,13 +94,132 @@ struct Shot {
     let stamp:Double
 }
 final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
-    private var stream:SCStream?
+    private struct PendingFrame {
+        let buffer:CVPixelBuffer
+        let serial:Int
+        let stamp:Double
+    }
+    private struct Waiter {
+        let after:Int
+        let continuation:CheckedContinuation<Shot,Error>
+    }
+    private struct State {
+        var stream:SCStream?
+        var rect=CGRect.zero
+        var windowID:CGWindowID=0
+        var owner:pid_t=0
+        var last:Shot?
+        var pending:PendingFrame?
+        var failure:String?
+        var count=0
+        var stopped=false
+        var waiters:[UUID:Waiter]=[:]
+        var cancelledWaiters:Set<UUID>=[]
+    }
+    private let lock=NSLock()
+    private var state=State()
     private let queue=DispatchQueue(label:"dive.frames",qos:.userInitiated)
     private let ci=CIContext(options:[.cacheIntermediates:false])
-    private var last:Shot?
-    // One consumer per feed. Keep only the newest signal, never a queue of full images.
-    private let signals=AsyncStream<Int>.makeStream(bufferingPolicy:.bufferingNewest(1))
     @MainActor var lastPress=0
+    private func withLock<T>(_ body:(inout State)->T)->T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&state)
+    }
+    var rect:CGRect { withLock { $0.rect } }
+    var windowID:CGWindowID { withLock { $0.windowID } }
+    var owner:pid_t { withLock { $0.owner } }
+    var error:String? { withLock { $0.failure } }
+    var isStopped:Bool { withLock { $0.stopped } }
+    var hasStream:Bool { withLock { $0.stream != nil } }
+    var waiterCount:Int { withLock { $0.waiters.count } }
+    private func render(_ pending:PendingFrame)->Shot? {
+        let frame=CIImage(cvPixelBuffer:pending.buffer)
+        guard let cg=ci.createCGImage(frame,from:frame.extent) else{return nil}
+        return Shot(image:cg,serial:pending.serial,stamp:pending.stamp)
+    }
+    var current:Shot? {
+        let snapshot:(last:Shot?,pending:PendingFrame?)=withLock { state in
+            guard !state.stopped else{return (nil,nil)}
+            if let pending=state.pending,pending.serial>(state.last?.serial ?? 0) {
+                return (state.last,pending)
+            }
+            return (state.last,nil)
+        }
+        guard let pending=snapshot.pending else{return snapshot.last}
+        guard let shot=render(pending) else {
+            return withLock { state in
+                if state.pending?.serial==pending.serial {state.pending=nil}
+                return state.stopped ? nil:state.last
+            }
+        }
+        return withLock { state in
+            guard !state.stopped else{return nil}
+            if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
+            if state.pending?.serial==shot.serial {state.pending=nil}
+            return state.last
+        }
+    }
+    private func waitForFrame(after serial:Int) async throws -> Shot {
+        try Task.checkCancellation()
+        let id=UUID()
+        defer { withLock { _=$0.cancelledWaiters.remove(id) } }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont:CheckedContinuation<Shot,Error>) in
+                enum Decision {
+                    case resume(Result<Shot,Error>)
+                    case materialize(PendingFrame)
+                    case waiting
+                }
+                let decision:Decision=withLock { state in
+                    if state.cancelledWaiters.remove(id) != nil {return .resume(.failure(CancellationError()))}
+                    if let failure=state.failure {return .resume(.failure(Problem(failure)))}
+                    if state.stopped {return .resume(.failure(Problem("窗口采集已结束。")))}
+                    if let pending=state.pending,pending.serial>serial,pending.serial>(state.last?.serial ?? 0) {
+                        return .materialize(pending)
+                    }
+                    if let shot=state.last,shot.serial>serial {return .resume(.success(shot))}
+                    state.waiters[id]=Waiter(after:serial,continuation:cont)
+                    return .waiting
+                }
+                switch decision {
+                case .resume(let result):
+                    cont.resume(with:result)
+                case .waiting:
+                    break
+                case .materialize(let pending):
+                    let rendered=render(pending)
+                    let followUp:Result<Shot,Error>?=withLock { state in
+                        if let shot=rendered {
+                            if !state.stopped {
+                                if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
+                                if state.pending?.serial==shot.serial {state.pending=nil}
+                            }
+                            if state.cancelledWaiters.remove(id) != nil {return .failure(CancellationError())}
+                            if let failure=state.failure {return .failure(Problem(failure))}
+                            if state.stopped {return .failure(Problem("窗口采集已结束。"))}
+                            return .success(shot)
+                        }
+                        if state.pending?.serial==pending.serial {state.pending=nil}
+                        if state.cancelledWaiters.remove(id) != nil {return .failure(CancellationError())}
+                        if let failure=state.failure {return .failure(Problem(failure))}
+                        if state.stopped {return .failure(Problem("窗口采集已结束。"))}
+                        if let shot=state.last,shot.serial>serial {return .success(shot)}
+                        state.waiters[id]=Waiter(after:serial,continuation:cont)
+                        return nil
+                    }
+                    if let followUp {cont.resume(with:followUp)}
+                }
+            }
+        } onCancel: {
+            let waiter:Waiter?=withLock { state in
+                if let existing=state.waiters.removeValue(forKey:id) {return existing}
+                state.cancelledWaiters.insert(id)
+                return nil
+            }
+            waiter?.continuation.resume(throwing:CancellationError())
+        }
+    }
     func frame(after serial:Int,timeout:Double)async throws->Shot {
         try Task.checkCancellation()
         if let error {throw Problem(error)}
@@ -108,12 +227,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         return try await withThrowingTaskGroup(of:Shot.self){ group in
             defer{group.cancelAll()}
             group.addTask { [self] in
-                for await _ in signals.stream {
-                    try Task.checkCancellation()
-                    if let shot=current,shot.serial>serial{return shot}
-                }
-                try Task.checkCancellation()
-                throw Problem(error ?? "窗口采集已结束。")
+                try await waitForFrame(after:serial)
             }
             group.addTask {
                 try await Task.sleep(for:.seconds(max(0.01,timeout)))
@@ -123,61 +237,118 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
             return shot
         }
     }
-    private var failure:String?
-    private var count=0
-    var current:Shot? {queue.sync {last}}
-    var error:String? {queue.sync {failure}}
-    var rect=CGRect.zero
-    var windowID:CGWindowID=0
-    var owner:pid_t=0
     func start(_ pid:pid_t,pinned:CGWindowID?=nil,layer:Int=0) async throws {
+        try Task.checkCancellation()
         let list=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+        try Task.checkCancellation()
         let candidates=list.windows.filter{(pinned==nil || $0.windowID==pinned) && $0.owningApplication?.processID==pid && Int($0.windowLayer)==layer && (layer==0 || pinned != nil) && $0.frame.width>45 && $0.frame.height>26}
         let order=windowList()
         guard let w=order.compactMap({row in candidates.first{$0.windowID==row[kCGWindowNumber as String] as? UInt32}}).first else {throw Problem("找不到目标窗口。请先打开应用窗口并取消最小化。")}
-        rect=w.frame;windowID=w.windowID;owner=pid
+        let frame=w.frame
         let cfg=SCStreamConfiguration()
-        let scale=min(2,1800/max(rect.width,rect.height))
-        cfg.width=Int(rect.width*scale);cfg.height=Int(rect.height*scale)
-        cfg.minimumFrameInterval=CMTime(value:1,timescale:30)
+        let scale=min(2,1800/max(frame.width,frame.height))
+        cfg.width=Int(frame.width*scale);cfg.height=Int(frame.height*scale)
+        cfg.minimumFrameInterval=CMTime(value:1,timescale:10)
         if pinned != nil {cfg.includeChildWindows=false}
-        cfg.showsCursor=false;cfg.queueDepth=3;cfg.ignoreShadowsSingleWindow=true
+        cfg.showsCursor=false;cfg.queueDepth=4;cfg.ignoreShadowsSingleWindow=true
         cfg.pixelFormat=kCVPixelFormatType_32BGRA
         let stream=SCStream(filter:SCContentFilter(desktopIndependentWindow:w),configuration:cfg,delegate:self)
-        self.stream=stream
-        try stream.addStreamOutput(self,type:.screen,sampleHandlerQueue:queue)
-        try Task.checkCancellation()
-        try await stream.startCapture()
-        if Task.isCancelled {stop();throw CancellationError()}
+        let accepted:Bool=withLock { state in
+            guard !state.stopped else{return false}
+            state.rect=frame;state.windowID=w.windowID;state.owner=pid;state.stream=stream
+            return true
+        }
+        guard accepted else{throw CancellationError()}
+        do {
+            try stream.addStreamOutput(self,type:.screen,sampleHandlerQueue:queue)
+            try Task.checkCancellation()
+            try await stream.startCapture()
+        } catch {
+            stop()
+            throw error
+        }
+        if Task.isCancelled || isStopped {
+            let hadStream=withLock { $0.stream === stream }
+            stop()
+            if !hadStream {stopStream(stream)}
+            throw CancellationError()
+        }
     }
-    func stop(){signals.continuation.finish();let s=stream;stream=nil;s?.stopCapture(completionHandler:{_ in})}
-    func stream(_ stream:SCStream,didStopWithError error:Error) { queue.async {self.failure=error.localizedDescription;self.signals.continuation.finish()} }
+    private func stopStream(_ stream:SCStream) { stream.stopCapture(completionHandler:{_ in}) }
+    func stop(){
+        let (stream,waiters,message):(SCStream?,[Waiter],String)=withLock { state in
+            state.stopped=true
+            let s=state.stream
+            state.stream=nil;state.last=nil;state.pending=nil
+            let pendingWaiters=Array(state.waiters.values)
+            state.waiters.removeAll()
+            return (s,pendingWaiters,state.failure ?? "窗口采集已结束。")
+        }
+        for waiter in waiters {waiter.continuation.resume(throwing:Problem(message))}
+        if let stream {stopStream(stream)}
+    }
+    func fail(_ message:String) {
+        let (waiters,reason):([Waiter],String)=withLock { state in
+            if state.failure==nil {state.failure=message}
+            let reason=state.failure ?? message
+            state.stopped=true
+            state.stream=nil;state.last=nil;state.pending=nil
+            let pendingWaiters=Array(state.waiters.values)
+            state.waiters.removeAll()
+            return (pendingWaiters,reason)
+        }
+        for waiter in waiters {waiter.continuation.resume(throwing:Problem(reason))}
+    }
+    func receive(pixelBuffer:CVPixelBuffer,stamp:Double=timeNow()) {
+        let toRender:PendingFrame?=withLock { state in
+            guard !state.stopped else{return nil}
+            state.count+=1
+            let pending=PendingFrame(buffer:pixelBuffer,serial:state.count,stamp:stamp)
+            state.pending=pending
+            let hasWaiter=state.waiters.values.contains{pending.serial>$0.after}
+            return hasWaiter ? pending:nil
+        }
+        guard let pending=toRender else{return}
+        guard let shot=render(pending) else {
+            withLock { state in
+                if state.pending?.serial==pending.serial {state.pending=nil}
+            }
+            return
+        }
+        let readyWaiters:[Waiter]=withLock { state in
+            guard !state.stopped else{return []}
+            if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
+            if state.pending?.serial==shot.serial {state.pending=nil}
+            let readyIDs=state.waiters.compactMap{shot.serial>$0.value.after ? $0.key:nil}
+            return readyIDs.compactMap{state.waiters.removeValue(forKey:$0)}
+        }
+        for waiter in readyWaiters {waiter.continuation.resume(returning:shot)}
+    }
+    func stream(_ stream:SCStream,didStopWithError error:Error) { fail(error.localizedDescription) }
     func stream(_ stream:SCStream,didOutputSampleBuffer buffer:CMSampleBuffer,of type:SCStreamOutputType){
         guard type == .screen, let attachments=CMSampleBufferGetSampleAttachmentsArray(buffer,createIfNecessary:false) as? [[SCStreamFrameInfo:Any]], let status=attachments.first?[.status] as? Int, status==SCFrameStatus.complete.rawValue, let pb=buffer.imageBuffer else{return}
-        let frame=CIImage(cvPixelBuffer:pb)
-        guard let cg=ci.createCGImage(frame,from:frame.extent) else{return}
-        count+=1;last=Shot(image:cg,serial:count,stamp:timeNow())
-        signals.continuation.yield(count)
+        receive(pixelBuffer:pb)
     }
 }
 func windowList()->[[String:Any]] {
     CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
 }
 func verifyPoint(_ p:CGPoint,feed:Feed) throws {
+    let owner=feed.owner,windowID=feed.windowID,rect=feed.rect
     var obj:AXUIElement?
     var pid:pid_t=0
     let hit=AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(p.x),Float(p.y),&obj)
     if let obj,hit == .success {AXUIElementGetPid(obj,&pid)}
-    if pid>0 && pid != feed.owner {throw Problem("点击位置属于其他应用，已停止。")}
+    if pid>0 && pid != owner {throw Problem("点击位置属于其他应用，已停止。")}
     for row in windowList() {
         guard let layer=row[kCGWindowLayer as String] as? Int, layer>=0,
               let b=row[kCGWindowBounds as String] as? [String:CGFloat],
               let x=b["X"],let y=b["Y"],let w=b["Width"],let h=b["Height"] else{continue}
         let r=CGRect(x:x,y:y,width:w,height:h)
         if !r.contains(p){continue}
-        if layer>0 && pid==feed.owner && row[kCGWindowOwnerPID as String] as? pid_t != feed.owner {continue}
+        if layer>0 && pid==owner && row[kCGWindowOwnerPID as String] as? pid_t != owner {continue}
         if row[kCGWindowOwnerPID as String] as? pid_t==getpid() && layer==Int(NSWindow.Level.statusBar.rawValue){continue}
-        guard row[kCGWindowNumber as String] as? UInt32==feed.windowID, abs(x-feed.rect.minX)<2,abs(y-feed.rect.minY)<2,abs(w-feed.rect.width)<2,abs(h-feed.rect.height)<2 else {
+        guard row[kCGWindowNumber as String] as? UInt32==windowID, abs(x-rect.minX)<2,abs(y-rect.minY)<2,abs(w-rect.width)<2,abs(h-rect.height)<2 else {
             throw Problem("窗口已移动或目标被遮住。请移开遮挡后重试。")
         }
         return

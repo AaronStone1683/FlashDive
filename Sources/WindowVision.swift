@@ -28,6 +28,9 @@ import AppKit
         guard let first=Self.ids(app.processIdentifier,matching:try ClickMap.rect(window)).first,!excluding.contains(first) else{throw Problem("无法绑定指定窗口，不采集画面。")}
         self.app=app;self.window=window;self.id=first
     }
+    deinit {
+        feed.stop()
+    }
     func start()async throws {
         do {
             try await feed.start(app.processIdentifier,pinned:id)
