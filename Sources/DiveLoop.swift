@@ -292,7 +292,14 @@ struct DocumentProgress {
                 if count>=3 || (count>0 && (![.scroll,.press].contains(action.verb) || action.row=="press,enter")){
                     throw Problem("阻止连续重复动作 · "+action.verb.rawValue)
                 }
-                let terminal=try await perform(action,state,label:clickLabel)
+                let terminal:Bool
+                do {
+                    terminal=try await perform(action,state,label:clickLabel)
+                }catch let rejected as DivePointRejected {
+                    windows.disarm()
+                    if voice?.provisional==true {return .finished}
+                    return try replan(rejected.message)
+                }
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
                 if file != nil {document.dispatched(action,window:state.surface.id)}
                 if action.verb == .click {lastClick=(action,state.surface,state.shot.image)}
@@ -312,6 +319,9 @@ struct DocumentProgress {
             }
         }
         throw Problem("模型流提前结束。")
+    }
+    static func armsTyping(_ action:DiveAction)->Bool {
+        action.verb == .type || action.verb == .paste || ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"].contains(action.row)
     }
     func perform(_ action:DiveAction,_ state:DiveObservation,label:String?=nil)async throws->Bool {
         try check();try windows.validate(state)
@@ -336,11 +346,12 @@ struct DocumentProgress {
                 guard file != nil,document.editor==state.surface.id,!document.saving else{throw Problem("无法确认新文件的目录、名称或当前编辑器，未执行保存。")}
             }
             if let file,try !BlankDocument.unused(file.url){throw Problem("目标文件已存在，未执行覆盖。")}
+            let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)
+            if action.point {try driver.preflight(action,in:state.rect)}
             // A drop can present an editor or sheet, just like a click.
             if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
-                windows.arm(typing:action.verb == .type || action.verb == .paste)
+                windows.arm(typing:Self.armsTyping(action))
             }
-            let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)
             try await driver.dispatch(action,state:state,windows:windows,label:label)
         }
         return false

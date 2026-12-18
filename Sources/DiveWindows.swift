@@ -11,6 +11,9 @@ enum VisualMiss:String,LocalizedError {
 
 struct DiveSurface:Equatable {
     let pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int
+    init(pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int) {
+        self.pid=pid;self.id=id;self.rect=rect;self.layer=layer
+    }
     init?(_ row:[String:Any]) {
         guard let pid=row[kCGWindowOwnerPID as String] as? pid_t,
               let id=row[kCGWindowNumber as String] as? CGWindowID,
@@ -48,8 +51,8 @@ struct DiveObservation {
     var isChild:Bool {stack.count>1}
     private var known:Set<CGWindowID>
     private var deadline=0.0
-    private var typed=false
-    private var suggestion:CGWindowID?
+    private(set) var typed=false
+    private(set) var suggestion:CGWindowID?
     private var feed:Feed?
     private(set) var current:DiveSurface
     private(set) var revision=0
@@ -71,8 +74,14 @@ struct DiveObservation {
         known=Set(DiveSurface.visible(app,panels:true).map(\.id))
         typed=typing;deadline=timeNow()+2.5
     }
-    func disarm(){deadline=0}
+    func disarm(){deadline=0;typed=false}
     func stop(){feed?.stop();feed=nil;inspectedSerial=0}
+    static func isSuggestion(top:DiveSurface,current:DiveSurface,visible:[DiveSurface],known:Set<CGWindowID>,suggestion:CGWindowID?,typed:Bool,armed:Bool)->Bool {
+        top.layer==0 && top.id != current.id && visible.contains(current) &&
+        top.rect.height<current.rect.height*0.85 && top.rect.width<=current.rect.width &&
+        current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) &&
+        (suggestion==top.id || (typed && armed && !known.contains(top.id)))
+    }
     @discardableResult func sync()throws->Bool {
         try Self.foreground(app)
         // Track floating menus only if a dispatched action just opened them
@@ -86,10 +95,7 @@ struct DiveObservation {
         if top==current {suggestion=nil;return false}
         // Autocomplete lists can be separate layer-zero windows. Keep the frame
         // containing the typed text. Hit testing still rejects covered points.
-        if top.layer==0,top.id != current.id,all.contains(current),
-           top.rect.height<current.rect.height*0.85,top.rect.width<=current.rect.width,
-           current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)),
-           suggestion==top.id || (typed && timeNow()<=deadline && !known.contains(top.id)) {
+        if Self.isSuggestion(top:top,current:current,visible:all,known:known,suggestion:suggestion,typed:typed,armed:timeNow()<=deadline) {
             suggestion=top.id
             return false
         }
@@ -107,7 +113,7 @@ struct DiveObservation {
                 stack.append(top.id)
             }
         }
-        current=top;known=ids;revision+=1;deadline=0;stop()
+        current=top;known=ids;revision+=1;deadline=0;typed=false;stop()
         return true
     }
     func observe()async throws->DiveObservation {

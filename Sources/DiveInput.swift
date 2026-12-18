@@ -63,6 +63,15 @@ enum DivePointer:String,CaseIterable {
         defer{IOServiceClose(port)}
         return IOHIDSetMouseLocation(port,Int32(p.x),Int32(p.y))==KERN_SUCCESS
     }
+    func coordinate(_ args:[String],at i:Int,in rect:CGRect)throws->CGPoint {
+        guard args.indices.contains(i+1),let x=Int(args[i]),let y=Int(args[i+1]) else{throw Problem("坐标无效。")}
+        return try WindowAction.point(x,y,in:rect,borderless:surface.layer>0)
+    }
+    func preflight(_ action:DiveAction,in rect:CGRect)throws {
+        guard action.point else{return}
+        _=try coordinate(action.args,at:0,in:rect)
+        if action.verb == .drag {_=try coordinate(action.args,at:2,in:rect)}
+    }
     func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil)async throws {
         let a=action.args
         try windows.validate(state)
@@ -83,12 +92,12 @@ enum DivePointer:String,CaseIterable {
         }
         guard action.point else{throw Problem("坐标动作需要开启窗口画面。")}
         func point(_ i:Int)throws->CGPoint {
-            guard a.indices.contains(i+1),let x=Int(a[i]),let y=Int(a[i+1]) else{throw Problem("坐标无效。")}
-            let p=try WindowAction.point(x,y,in:state.rect)
+            let p=try coordinate(a,at:i,in:state.rect)
             session.avoidBar(p)
             try windows.validate(state,near:p)
             return p
         }
+        if action.verb == .drag {_=try coordinate(a,at:2,in:state.rect)}
         let p=try point(0)
         switch action.verb {
         case .canvas:session.overlay.draw(p,text:a[2]);return
