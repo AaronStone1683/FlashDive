@@ -98,6 +98,8 @@ let app=NSApplication.shared
 app.setActivationPolicy(.regular)
 let w=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
 w.title="Glide Target";w.center()
+// The replay pins the first frame. Do not sample a launch animation mid-resize.
+if ["--ax-drag","--ax-window","--panels"].contains(CommandLine.arguments.dropFirst().first ?? "") {w.animationBehavior = .none}
 final class EditorFixture:NSView {
     let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
     let result=NSTextField(labelWithString:"暂无预览")
@@ -140,6 +142,53 @@ if CommandLine.arguments.contains("--vision-input") || CommandLine.arguments.con
     w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
     DispatchQueue.main.asyncAfter(deadline:.now()+0.25){scene.start();print("READY");fflush(stdout)}
     DispatchQueue.main.asyncAfter(deadline:.now()+245){exit(2)}
+    app.run()
+    exit(0)
+}
+// A non-browser Find shortcut opens a real child, then a floating tool panel.
+// A narrow overlay blocks just the middle of the first attempted drag.
+final class PanelFixture:NSView {
+    private var child:NSWindow?
+    private var dragged=false
+    func openPanel(floating:Bool) {
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:460,height:220),styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
+        panel.level=floating ? .floating:.normal
+        panel.title=floating ? "Tools":"Find"
+        panel.animationBehavior = .none
+        panel.contentView=PanelFixture(frame:panel.contentView!.bounds)
+        panel.center()
+        child=panel
+        panel.makeKeyAndOrderFront(nil)
+        if floating {
+            let frame=NSRect(x:panel.frame.midX-10,y:panel.frame.maxY-100,width:20,height:50)
+            let blocker=NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            blocker.level = .popUpMenu
+            panel.addChildWindow(blocker,ordered:.above)
+            blocker.orderFront(nil)
+        }
+    }
+    override func mouseDown(with event:NSEvent) {
+        dragged=false
+        if window?.level == .floating {print("DOWN");fflush(stdout)}
+    }
+    override func mouseDragged(with event:NSEvent) {dragged=true}
+    override func mouseUp(with event:NSEvent) {
+        if window?.level == .normal {openPanel(floating:true);return}
+        print(dragged && event.locationInWindow.x>bounds.width*0.7 ? "DROP":"UNEXPECTED CLICK")
+        fflush(stdout)
+    }
+}
+if CommandLine.arguments.contains("--panels") {
+    let scene=PanelFixture(frame:w.contentView!.bounds)
+    w.contentView=scene
+    _=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
+        guard event.keyCode==3,event.modifierFlags.contains(.command) else{return event}
+        scene.openPanel(floating:false)
+        return nil
+    }
+    w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.2){print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+45){exit(2)}
     app.run()
     exit(0)
 }
@@ -199,7 +248,7 @@ final class AXCourse:NSView {
     }
     private func openDetail(){
         let next=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-        pop=next;next.title="章节";next.center()
+        pop=next;next.title="章节";next.center();next.animationBehavior = .none
         let scene=AXCourse(frame:NSRect(x:0,y:0,width:700,height:410))
         scene.show(["摘要","附录","正文"])
         next.contentView=scene

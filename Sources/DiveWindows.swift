@@ -11,8 +11,12 @@ enum VisualMiss:String,LocalizedError {
 
 struct DiveSurface:Equatable {
     let pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int
-    init(pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int) {
+    // Keep only the empty-name signal locally. A missing name is inconclusive.
+    let untitled:Bool
+    var borderlessMenu:Bool {untitled && layer==Int(NSWindow.Level.popUpMenu.rawValue)}
+    init(pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int,untitled:Bool=false) {
         self.pid=pid;self.id=id;self.rect=rect;self.layer=layer
+        self.untitled=untitled
     }
     init?(_ row:[String:Any]) {
         guard let pid=row[kCGWindowOwnerPID as String] as? pid_t,
@@ -22,8 +26,8 @@ struct DiveSurface:Equatable {
               let b=row[kCGWindowBounds as String] as? [String:CGFloat],
               let x=b["X"],let y=b["Y"],let w=b["Width"],let h=b["Height"],
               w>0,h>0 else{return nil}
-        self.pid=pid;self.id=id;self.layer=layer
-        rect=CGRect(x:x,y:y,width:w,height:h)
+        self.init(pid:pid,id:id,rect:CGRect(x:x,y:y,width:w,height:h),layer:layer,
+                  untitled:(row[kCGWindowName as String] as? String)=="")
     }
     static func visible(_ app:NSRunningApplication,panels:Bool=false)->[Self] {
         windowList().compactMap(Self.init).filter{
@@ -45,14 +49,42 @@ struct DiveObservation {
     var rect:CGRect {surface.rect}
 }
 
+struct DiveSuggestions {
+    enum Source {case text,browserFocus}
+    private var pending:Source?
+    private var active:(id:CGWindowID,source:Source)?
+
+    mutating func arm(_ action:DiveAction,browser:Bool) {
+        if action.verb == .type || action.verb == .paste {pending = .text}
+        else if browser && ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"].contains(action.row) {pending = .browserFocus}
+        else {pending=nil}
+    }
+    mutating func disarm(){pending=nil}
+    mutating func suppress(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focused:@autoclosure ()->Bool)->Bool {
+        let source=active?.id==top.id ? active?.source : (newlyOpened ? pending:nil)
+        active=nil
+        guard let source,top.pid==current.pid,top.id != current.id,top.layer==0,top.untitled,
+              top.rect.height<current.rect.height*0.85,top.rect.width<=current.rect.width,
+              current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return false}
+        // Browser shortcuts can also open dialogs. Only follow an autocomplete
+        // list anchored near the toolbar, even after the initial arm expires.
+        if source == .browserFocus {
+            guard current.layer==0,current.rect.contains(top.rect),
+                  top.rect.minY-current.rect.minY<=min(120,current.rect.height/4) else{return false}
+        }
+        guard !focused() else{return false}
+        active=(top.id,source)
+        return true
+    }
+}
+
 @MainActor final class DiveWindows {
     let app:NSRunningApplication
     private var stack:[CGWindowID]
     var isChild:Bool {stack.count>1}
     private var known:Set<CGWindowID>
     private var deadline=0.0
-    private(set) var typed=false
-    private(set) var suggestion:CGWindowID?
+    private var suggestions=DiveSuggestions()
     private var feed:Feed?
     private(set) var current:DiveSurface
     private(set) var revision=0
@@ -70,36 +102,38 @@ struct DiveObservation {
         guard let first=all.first else{throw Problem("没有可采集的目标窗口。")}
         self.app=app;current=first;known=Set(all.map(\.id));stack=[first.id]
     }
-    func arm(typing:Bool=false){
+    func arm(_ action:DiveAction,browser:Bool){
         known=Set(DiveSurface.visible(app,panels:true).map(\.id))
-        typed=typing;deadline=timeNow()+2.5
+        suggestions.arm(action,browser:browser && !isChild)
+        deadline=timeNow()+2.5
     }
-    func disarm(){deadline=0;typed=false}
+    func disarm(){deadline=0;suggestions.disarm()}
     func stop(){feed?.stop();feed=nil;inspectedSerial=0}
-    static func isSuggestion(top:DiveSurface,current:DiveSurface,visible:[DiveSurface],known:Set<CGWindowID>,suggestion:CGWindowID?,typed:Bool,armed:Bool)->Bool {
-        top.layer==0 && top.id != current.id && visible.contains(current) &&
-        top.rect.height<current.rect.height*0.85 && top.rect.width<=current.rect.width &&
-        current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) &&
-        (suggestion==top.id || (typed && armed && !known.contains(top.id)))
+    // A focused child must be observed before it can receive keyboard input.
+    // Consult only the focused window's bounds, never its text or controls.
+    private static func focused(_ surface:DiveSurface,in app:NSRunningApplication)->Bool {
+        guard AXIsProcessTrusted(),let window=DesktopAX(app).window,let rect=try? ClickMap.rect(window) else{return false}
+        return abs(rect.minX-surface.rect.minX)<2 && abs(rect.minY-surface.rect.minY)<2 &&
+               abs(rect.width-surface.rect.width)<2 && abs(rect.height-surface.rect.height)<2
     }
     @discardableResult func sync()throws->Bool {
         try Self.foreground(app)
+        let armed=timeNow()<=deadline
         // Track floating menus only if a dispatched action just opened them
         // above the current surface. Existing utility panels are never targets.
         let all=DiveSurface.visible(app,panels:true).filter { candidate in
             candidate.layer==0 || stack.contains(candidate.id) ||
-            (timeNow()<=deadline && !known.contains(candidate.id) &&
+            (armed && !known.contains(candidate.id) &&
              current.rect.insetBy(dx:-24,dy:-24).intersects(candidate.rect))
         }
         guard let top=all.first else{throw Problem("目标窗口已关闭或最小化。")}
-        if top==current {suggestion=nil;return false}
         // Autocomplete lists can be separate layer-zero windows. Keep the frame
         // containing the typed text. Hit testing still rejects covered points.
-        if Self.isSuggestion(top:top,current:current,visible:all,known:known,suggestion:suggestion,typed:typed,armed:timeNow()<=deadline) {
-            suggestion=top.id
+        let newlyOpened=armed && !known.contains(top.id)
+        if all.contains(current),suggestions.suppress(top,over:current,newlyOpened:newlyOpened,focused:Self.focused(top,in:app)) {
             return false
         }
-        suggestion=nil
+        if top==current {return false}
         let ids=Set(all.map(\.id))
         if top.id != current.id {
             if let index=stack.lastIndex(of:top.id),
@@ -107,13 +141,13 @@ struct DiveObservation {
                 // Closing a sheet may dismiss several nested popovers at once.
                 stack.removeSubrange((index+1)...)
             }else{
-                guard timeNow()<=deadline,!known.contains(top.id),stack.count<5 else{
+                guard newlyOpened,stack.count<5 else{
                     throw Problem("切换到无关窗口，已停止。")
                 }
                 stack.append(top.id)
             }
         }
-        current=top;known=ids;revision+=1;deadline=0;typed=false;stop()
+        current=top;known=ids;revision+=1;deadline=0;suggestions=DiveSuggestions();stop()
         return true
     }
     func observe()async throws->DiveObservation {

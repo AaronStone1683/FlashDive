@@ -107,24 +107,7 @@ import AppKit
               try WindowAction.parse("press,tab",goal:text,count:0) == .press("tab"),
               try WindowAction.point(300,500,in:desktop)==CGPoint(x:-660,y:320),
               (try? WindowAction.point(300,12,in:desktop))==nil else{throw bad}
-        let chromeRect=CGRect(x:0,y:25,width:1512,height:949)
-        let popupRect=CGRect(x:120,y:96,width:640,height:260)
-        guard (try? WindowAction.point(20,18,in:chromeRect))==nil,
-              try WindowAction.point(250,18,in:chromeRect).y>chromeRect.minY+8,
-              try WindowAction.point(20,40,in:popupRect,borderless:true).y>popupRect.minY+4,
-              (try? WindowAction.point(20,10,in:popupRect,borderless:true))==nil,
-              try DiveLoop.armsTyping(DiveAction("hotkey,cmd+l",goal:"")),
-              try DiveLoop.armsTyping(DiveAction("hotkey,cmd+t",goal:"")),
-              try DiveLoop.armsTyping(DiveAction("hotkey,cmd+f",goal:"")),
-              try DiveLoop.armsTyping(DiveAction("type,abc",goal:"abc")),
-              try DiveLoop.armsTyping(DiveAction("paste,abc",goal:"abc")),
-              try !DiveLoop.armsTyping(DiveAction("hotkey,cmd+s",goal:"")),
-              try !DiveLoop.armsTyping(DiveAction("click,250,18",goal:"")) else{throw bad}
-        let mainWin=DiveSurface(pid:100,id:1,rect:chromeRect,layer:0)
-        let omnibox=DiveSurface(pid:100,id:2,rect:popupRect,layer:0)
-        guard DiveWindows.isSuggestion(top:omnibox,current:mainWin,visible:[omnibox,mainWin],known:[1],suggestion:nil,typed:true,armed:true),
-              !DiveWindows.isSuggestion(top:omnibox,current:mainWin,visible:[omnibox,mainWin],known:[1],suggestion:nil,typed:false,armed:true),
-              DiveWindows.isSuggestion(top:omnibox,current:mainWin,visible:[omnibox,mainWin],known:[1,2],suggestion:2,typed:false,armed:false) else{throw bad}
+        try diveWindowPolicy()
         for command in ["ax,0","ax,3","type,hidden","type,","press,cmd+v","press,delete","click,1010,400","click,33,99\npress,enter","scroll,20,30,0","scroll,20,30,-9","done,ok","launch,Other"] {
             guard (try? WindowAction.parse(command,goal:text,count:2))==nil else{throw bad}
         }

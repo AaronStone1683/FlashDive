@@ -31,7 +31,7 @@ extension Session {
         guard DiveSurface.visible(hit.app).first==hit.surface else{throw VisualMiss.changed}
         boundTarget=hit.app
     }
-    private func browser(_ app:NSRunningApplication)->Bool {
+    func browser(_ app:NSRunningApplication)->Bool {
         app.bundleIdentifier.map(isBrowserID) ?? false
     }
     private func isBrowserID(_ id:String)->Bool {

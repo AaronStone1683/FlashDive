@@ -65,7 +65,7 @@ enum DivePointer:String,CaseIterable {
     }
     func coordinate(_ args:[String],at i:Int,in rect:CGRect)throws->CGPoint {
         guard args.indices.contains(i+1),let x=Int(args[i]),let y=Int(args[i+1]) else{throw Problem("坐标无效。")}
-        return try WindowAction.point(x,y,in:rect,borderless:surface.layer>0)
+        return try WindowAction.point(x,y,in:rect,borderless:surface.borderlessMenu)
     }
     func preflight(_ action:DiveAction,in rect:CGRect)throws {
         guard action.point else{return}
@@ -130,16 +130,19 @@ enum DivePointer:String,CaseIterable {
         case .scroll:Driver.scroll(-90*(Int(a[2]) ?? 0),at:p,to:pid)
         case .drag:
             let end=try point(2)
+            let path=(1...16).map { step in
+                let t=CGFloat(step)/16
+                return CGPoint(x:p.x+(end.x-p.x)*t,y:p.y+(end.y-p.y)*t)
+            }
+            // Reject an obstructed path before a down/up pair can act as a click.
+            for next in path {try surface.verify(next)}
+            try windows.validate(state,near:p)
             var last=p
             mouse(.leftMouseDown,p)
             defer{mouse(.leftMouseUp,last)}
-            for step in 1...16 {
+            for next in path {
                 try await Task.sleep(for:.milliseconds(12))
-                try Task.checkCancellation()
-                try DiveWindows.foreground(app)
-                guard DiveSurface.visible(app).first==surface else{throw Problem("拖动期间窗口发生变化，已松开鼠标。")}
-                let t=CGFloat(step)/16
-                let next=CGPoint(x:p.x+(end.x-p.x)*t,y:p.y+(end.y-p.y)*t)
+                guard try !windows.sync(),windows.current==surface else{throw Problem("拖动期间窗口发生变化，已松开鼠标。")}
                 do{try surface.verify(next)}catch{throw Problem("拖动路径被遮挡，已松开鼠标。")}
                 mouse(.leftMouseDragged,next);last=next
             }

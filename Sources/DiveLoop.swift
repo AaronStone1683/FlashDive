@@ -320,9 +320,6 @@ struct DocumentProgress {
         }
         throw Problem("模型流提前结束。")
     }
-    static func armsTyping(_ action:DiveAction)->Bool {
-        action.verb == .type || action.verb == .paste || ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"].contains(action.row)
-    }
     func perform(_ action:DiveAction,_ state:DiveObservation,label:String?=nil)async throws->Bool {
         try check();try windows.validate(state)
         let args=action.args
@@ -350,7 +347,7 @@ struct DocumentProgress {
             if action.point {try driver.preflight(action,in:state.rect)}
             // A drop can present an editor or sheet, just like a click.
             if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
-                windows.arm(typing:Self.armsTyping(action))
+                windows.arm(action,browser:session.browser(app))
             }
             try await driver.dispatch(action,state:state,windows:windows,label:label)
         }
