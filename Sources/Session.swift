@@ -330,6 +330,16 @@ struct Entry:Identifiable {
     }
     var activeFeed:Feed?
     func closeFeed(){activeFeed?.stop();activeFeed=nil}
+    static func clickIfUnchanged(_ shot:Shot,region:CGRect,feed:Feed,click:()->Void)throws->Bool {
+        let recent=try feed.checkedFrame()
+        if recent.serial != shot.serial && regionChanged(shot.image,recent.image,region) {return false}
+        // Only record the frame we actually checked. If a new buffer arrived
+        // during the comparison, let the OCR loop inspect it before dispatch.
+        guard try feed.isCurrent(recent) else{return false}
+        feed.lastPress=recent.serial
+        click()
+        return true
+    }
     private func frontWindowMatches(_ feed:Feed,pid:pid_t)->Bool {
         guard !feed.isStopped,feed.owner==pid,feed.error==nil,feed.windowID != 0 else{return false}
         guard let row=windowList().first(where:{ row in
@@ -397,10 +407,8 @@ struct Entry:Identifiable {
                 let p=CGPoint(x:r.minX+word.box.midX*r.width,y:r.minY+word.box.midY*r.height)
                 if case .tap=step {
                     guard word.text.folded==label.folded else{throw Problem("点击须精确匹配整行，识别到「"+word.text+"」。")}
-                    if let recent=f.current,recent.serial != last, regionChanged(shot.image,recent.image,word.box){continue}
                     try verifyPoint(p,feed:f);try ax.check(pinned)
-                    f.lastPress=f.current?.serial ?? last
-                    Driver.click(p)
+                    guard try Self.clickIfUnchanged(shot,region:word.box,feed:f,click:{Driver.click(p)}) else{continue}
                 }
                 showMark(p)
                 return

@@ -208,6 +208,7 @@ open build/Glide.app
 ```sh
 ./verify.sh        # 对 build/Glide.app 运行内置校验套件
 ./check-home.sh    # 离线首页 UI 检查（附加 --speech 可运行本地语音样本检查）
+./check-feed.sh    # 用合成画面检查取帧和点击保护（加 --tsan 可检测数据竞争）
 ./check-voice.sh   # 离线语音回放检查（默认无需联网与 API Key）
 ```
 

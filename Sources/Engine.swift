@@ -94,6 +94,7 @@ struct Shot {
     let stamp:Double
 }
 final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
+    static let minimumFrameInterval=CMTime(value:1,timescale:10)
     private struct PendingFrame {
         let buffer:CVPixelBuffer
         let serial:Int
@@ -101,7 +102,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
     }
     private struct Waiter {
         let after:Int
-        let continuation:CheckedContinuation<Shot,Error>
+        let continuation:CheckedContinuation<Void,Error>
     }
     private struct State {
         var stream:SCStream?
@@ -114,128 +115,112 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         var count=0
         var stopped=false
         var waiters:[UUID:Waiter]=[:]
-        var cancelledWaiters:Set<UUID>=[]
+        var snapshot:(()async throws->CGImage)?
     }
     private let lock=NSLock()
+    private let renderLock=NSLock()
     private var state=State()
     private let queue=DispatchQueue(label:"dive.frames",qos:.userInitiated)
-    private let ci=CIContext(options:[.cacheIntermediates:false])
+    private let renderImage:(CVPixelBuffer)->CGImage?
+    init(renderImage:((CVPixelBuffer)->CGImage?)?=nil) {
+        let ci=CIContext(options:[.cacheIntermediates:false])
+        self.renderImage=renderImage ?? { buffer in
+            let frame=CIImage(cvPixelBuffer:buffer)
+            return ci.createCGImage(frame,from:frame.extent)
+        }
+    }
     @MainActor var lastPress=0
-    private func withLock<T>(_ body:(inout State)->T)->T {
+    private func withLock<T>(_ body:(inout State)throws->T)rethrows->T {
         lock.lock()
         defer { lock.unlock() }
-        return body(&state)
+        return try body(&state)
     }
     var rect:CGRect { withLock { $0.rect } }
     var windowID:CGWindowID { withLock { $0.windowID } }
     var owner:pid_t { withLock { $0.owner } }
     var error:String? { withLock { $0.failure } }
     var isStopped:Bool { withLock { $0.stopped } }
+    var latestSerial:Int { withLock { $0.count } }
     var hasStream:Bool { withLock { $0.stream != nil } }
     var waiterCount:Int { withLock { $0.waiters.count } }
-    private func render(_ pending:PendingFrame)->Shot? {
-        let frame=CIImage(cvPixelBuffer:pending.buffer)
-        guard let cg=ci.createCGImage(frame,from:frame.extent) else{return nil}
-        return Shot(image:cg,serial:pending.serial,stamp:pending.stamp)
-    }
     var current:Shot? {
-        let snapshot:(last:Shot?,pending:PendingFrame?)=withLock { state in
-            guard !state.stopped else{return (nil,nil)}
-            if let pending=state.pending,pending.serial>(state.last?.serial ?? 0) {
-                return (state.last,pending)
-            }
-            return (state.last,nil)
-        }
-        guard let pending=snapshot.pending else{return snapshot.last}
-        guard let shot=render(pending) else {
-            return withLock { state in
-                if state.pending?.serial==pending.serial {state.pending=nil}
-                return state.stopped ? nil:state.last
-            }
-        }
+        // Multiple readers share one conversion. Incoming buffers, cancellation
+        // and stop() only need the state lock, never this one.
+        renderLock.lock()
+        defer{renderLock.unlock()}
+        let (last,pending)=withLock { ($0.last,$0.pending) }
+        guard let pending else{return last}
+        let image=renderImage(pending.buffer)
         return withLock { state in
             guard !state.stopped else{return nil}
-            if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
-            if state.pending?.serial==shot.serial {state.pending=nil}
+            if state.pending?.serial==pending.serial {state.pending=nil}
+            // A failed conversion cannot certify that the old pixels are unchanged.
+            state.last=image.map{Shot(image:$0,serial:pending.serial,stamp:pending.stamp)}
             return state.last
         }
     }
-    private func waitForFrame(after serial:Int) async throws -> Shot {
+    func checkedFrame()throws->Shot {
         try Task.checkCancellation()
+        guard let shot=current,!isStopped else{throw Problem(error ?? "窗口画面流已中断。")}
+        return shot
+    }
+    func isCurrent(_ shot:Shot)throws->Bool {
+        try Task.checkCancellation()
+        return try withLock { state in
+            guard !state.stopped else{throw Problem(state.failure ?? "窗口画面流已中断。")}
+            return state.count==shot.serial
+        }
+    }
+    // Recheck availability and subscribe in one critical section. A newer buffer
+    // can arrive while a previous one is being converted, even if conversion fails.
+    private func waitForUpdate(after serial:Int)async throws {
         let id=UUID()
-        defer { withLock { _=$0.cancelledWaiters.remove(id) } }
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (cont:CheckedContinuation<Shot,Error>) in
-                enum Decision {
-                    case resume(Result<Shot,Error>)
-                    case materialize(PendingFrame)
-                    case waiting
-                }
-                let decision:Decision=withLock { state in
-                    if state.cancelledWaiters.remove(id) != nil {return .resume(.failure(CancellationError()))}
-                    if let failure=state.failure {return .resume(.failure(Problem(failure)))}
-                    if state.stopped {return .resume(.failure(Problem("窗口采集已结束。")))}
-                    if let pending=state.pending,pending.serial>serial,pending.serial>(state.last?.serial ?? 0) {
-                        return .materialize(pending)
-                    }
-                    if let shot=state.last,shot.serial>serial {return .resume(.success(shot))}
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont:CheckedContinuation<Void,Error>) in
+                let immediate:Result<Void,Error>?=withLock { state in
+                    if Task.isCancelled {return .failure(CancellationError())}
+                    if state.stopped {return .failure(Problem(state.failure ?? "窗口采集已结束。"))}
+                    if let pending=state.pending,pending.serial>serial {return .success(())}
+                    if let last=state.last,last.serial>serial {return .success(())}
                     state.waiters[id]=Waiter(after:serial,continuation:cont)
-                    return .waiting
+                    return nil
                 }
-                switch decision {
-                case .resume(let result):
-                    cont.resume(with:result)
-                case .waiting:
-                    break
-                case .materialize(let pending):
-                    let rendered=render(pending)
-                    let followUp:Result<Shot,Error>?=withLock { state in
-                        if let shot=rendered {
-                            if !state.stopped {
-                                if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
-                                if state.pending?.serial==shot.serial {state.pending=nil}
-                            }
-                            if state.cancelledWaiters.remove(id) != nil {return .failure(CancellationError())}
-                            if let failure=state.failure {return .failure(Problem(failure))}
-                            if state.stopped {return .failure(Problem("窗口采集已结束。"))}
-                            return .success(shot)
-                        }
-                        if state.pending?.serial==pending.serial {state.pending=nil}
-                        if state.cancelledWaiters.remove(id) != nil {return .failure(CancellationError())}
-                        if let failure=state.failure {return .failure(Problem(failure))}
-                        if state.stopped {return .failure(Problem("窗口采集已结束。"))}
-                        if let shot=state.last,shot.serial>serial {return .success(shot)}
-                        state.waiters[id]=Waiter(after:serial,continuation:cont)
-                        return nil
-                    }
-                    if let followUp {cont.resume(with:followUp)}
-                }
+                if let immediate {cont.resume(with:immediate)}
             }
         } onCancel: {
-            let waiter:Waiter?=withLock { state in
-                if let existing=state.waiters.removeValue(forKey:id) {return existing}
-                state.cancelledWaiters.insert(id)
-                return nil
-            }
+            let waiter=withLock { $0.waiters.removeValue(forKey:id) }
             waiter?.continuation.resume(throwing:CancellationError())
         }
     }
-    func frame(after serial:Int,timeout:Double)async throws->Shot {
+    // Only a deadline returns nil. Cancellation and capture errors must propagate.
+    func frameIfAvailable(after serial:Int,timeout:Double)async throws->Shot? {
         try Task.checkCancellation()
-        if let error {throw Problem(error)}
-        if let shot=current,shot.serial>serial {return shot}
-        return try await withThrowingTaskGroup(of:Shot.self){ group in
+        if let cached=withLock({ $0.pending==nil ? $0.last:nil }),cached.serial>serial {return cached}
+        return try await withThrowingTaskGroup(of:Shot?.self){ group in
             defer{group.cancelAll()}
             group.addTask { [self] in
-                try await waitForFrame(after:serial)
+                while true {
+                    try await waitForUpdate(after:serial)
+                    try Task.checkCancellation()
+                    if let shot=current,shot.serial>serial {return shot}
+                }
             }
             group.addTask {
                 try await Task.sleep(for:.seconds(max(0.01,timeout)))
-                throw Problem("等待目标窗口更新超时。")
+                return nil
             }
-            guard let shot=try await group.next() else{throw CancellationError()}
-            return shot
+            guard let result=try await group.next() else{throw CancellationError()}
+            return result
         }
+    }
+    func frame(after serial:Int,timeout:Double)async throws->Shot {
+        guard let shot=try await frameIfAvailable(after:serial,timeout:timeout) else{throw Problem("等待目标窗口更新超时。")}
+        return shot
+    }
+    func snapshot()async throws->CGImage {
+        try Task.checkCancellation()
+        guard let capture=withLock({ $0.snapshot }) else{throw Problem("窗口画面流已中断。")}
+        return try await capture()
     }
     func start(_ pid:pid_t,pinned:CGWindowID?=nil,layer:Int=0) async throws {
         try Task.checkCancellation()
@@ -248,14 +233,18 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         let cfg=SCStreamConfiguration()
         let scale=min(2,1800/max(frame.width,frame.height))
         cfg.width=Int(frame.width*scale);cfg.height=Int(frame.height*scale)
-        cfg.minimumFrameInterval=CMTime(value:1,timescale:10)
+        cfg.minimumFrameInterval=Self.minimumFrameInterval
         if pinned != nil {cfg.includeChildWindows=false}
         cfg.showsCursor=false;cfg.queueDepth=4;cfg.ignoreShadowsSingleWindow=true
         cfg.pixelFormat=kCVPixelFormatType_32BGRA
-        let stream=SCStream(filter:SCContentFilter(desktopIndependentWindow:w),configuration:cfg,delegate:self)
+        let filter=SCContentFilter(desktopIndependentWindow:w)
+        let stream=SCStream(filter:filter,configuration:cfg,delegate:self)
         let accepted:Bool=withLock { state in
             guard !state.stopped else{return false}
             state.rect=frame;state.windowID=w.windowID;state.owner=pid;state.stream=stream
+            if pinned != nil {
+                state.snapshot={try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:cfg)}
+            }
             return true
         }
         guard accepted else{throw CancellationError()}
@@ -279,7 +268,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         let (stream,waiters,message):(SCStream?,[Waiter],String)=withLock { state in
             state.stopped=true
             let s=state.stream
-            state.stream=nil;state.last=nil;state.pending=nil
+            state.stream=nil;state.snapshot=nil;state.last=nil;state.pending=nil
             let pendingWaiters=Array(state.waiters.values)
             state.waiters.removeAll()
             return (s,pendingWaiters,state.failure ?? "窗口采集已结束。")
@@ -292,7 +281,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
             if state.failure==nil {state.failure=message}
             let reason=state.failure ?? message
             state.stopped=true
-            state.stream=nil;state.last=nil;state.pending=nil
+            state.stream=nil;state.snapshot=nil;state.last=nil;state.pending=nil
             let pendingWaiters=Array(state.waiters.values)
             state.waiters.removeAll()
             return (pendingWaiters,reason)
@@ -300,29 +289,15 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         for waiter in waiters {waiter.continuation.resume(throwing:Problem(reason))}
     }
     func receive(pixelBuffer:CVPixelBuffer,stamp:Double=timeNow()) {
-        let toRender:PendingFrame?=withLock { state in
-            guard !state.stopped else{return nil}
-            state.count+=1
-            let pending=PendingFrame(buffer:pixelBuffer,serial:state.count,stamp:stamp)
-            state.pending=pending
-            let hasWaiter=state.waiters.values.contains{pending.serial>$0.after}
-            return hasWaiter ? pending:nil
-        }
-        guard let pending=toRender else{return}
-        guard let shot=render(pending) else {
-            withLock { state in
-                if state.pending?.serial==pending.serial {state.pending=nil}
-            }
-            return
-        }
-        let readyWaiters:[Waiter]=withLock { state in
+        let ready:[Waiter]=withLock { state in
             guard !state.stopped else{return []}
-            if state.last==nil || shot.serial>state.last!.serial {state.last=shot}
-            if state.pending?.serial==shot.serial {state.pending=nil}
-            let readyIDs=state.waiters.compactMap{shot.serial>$0.value.after ? $0.key:nil}
-            return readyIDs.compactMap{state.waiters.removeValue(forKey:$0)}
+            state.count+=1
+            state.pending=PendingFrame(buffer:pixelBuffer,serial:state.count,stamp:stamp)
+            guard !state.waiters.isEmpty else{return []}
+            let ids=state.waiters.compactMap{state.count>$0.value.after ? $0.key:nil}
+            return ids.compactMap{state.waiters.removeValue(forKey:$0)}
         }
-        for waiter in readyWaiters {waiter.continuation.resume(returning:shot)}
+        for waiter in ready {waiter.continuation.resume()}
     }
     func stream(_ stream:SCStream,didStopWithError error:Error) { fail(error.localizedDescription) }
     func stream(_ stream:SCStream,didOutputSampleBuffer buffer:CMSampleBuffer,of type:SCStreamOutputType){
