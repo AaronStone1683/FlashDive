@@ -8,21 +8,41 @@
 <p align="center"><a href="./README.md">English</a> · <b>简体中文</b></p>
 
 <p align="center">
-  <b>Glide 是一款受 Skydive 启发的开源 macOS 桌面助手。</b><br>
-  用文字或语音告诉 Glide 要做什么。它会查看目标窗口，点击、输入、滚动，并在操作后重新观察画面。
+  <b>一款受 Skydive 启发的开源原生 macOS 桌面助手。</b><br>
+  用文字或语音告诉 Glide 要做什么。它会观察目标窗口，点击、输入、滚动，并在每次操作后重新核对画面。
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg"><b>↓ 下载 Glide.dmg · v0.25.0</b></a>
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest"><img alt="最新版本" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
+  <img alt="macOS 15+ Apple silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20silicon-291F26?style=flat-square&amp;logo=apple">
+  <img alt="Swift 原生" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
+  <a href="./LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ 下载 Glide.dmg</b></a>
   &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">申请邀请码</a>
   &nbsp; · &nbsp; <a href="#source">源码安装</a><br>
-  <sub>Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.8 MB &nbsp; · &nbsp; <a href="./LICENSE">MIT</a></sub>
+  <sub>
+    <a href="#demo">演示</a> &nbsp;·&nbsp;
+    <a href="#features">核心特性</a> &nbsp;·&nbsp;
+    <a href="#how-it-works">工作原理</a> &nbsp;·&nbsp;
+    <a href="#install">下载安装</a> &nbsp;·&nbsp;
+    <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
+    <a href="#privacy-safety">隐私与安全</a> &nbsp;·&nbsp;
+    <a href="#source">源码构建</a> &nbsp;·&nbsp;
+    <a href="#faq">常见问题</a>
+  </sub>
 </p>
+
+---
+
+<a id="demo"></a>
 
 ## 演示
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">
     <picture>
       <source type="image/avif" srcset="./docs/media/glide-demo.avif">
       <img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · 玩2048小游戏 · 逛知乎帖子">
@@ -32,66 +52,114 @@
 
 <p align="center">
   <b>玩2048小游戏 · 逛知乎帖子</b><br>
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
 </p>
+
+<a id="features"></a>
+
+## 核心特性
+
+- **纯 Swift 原生轻量**：基于 AppKit 与 SwiftUI 直接构建，不依赖 Python、Node 或 Electron 运行时，安装包不足 10 MB。
+- **观察–执行–复核闭环**：每一步操作前先查看目标窗口画面，逐步执行单个明确动作，并在界面更新后重新核对结果。
+- **端侧语音与连续语音**：在 Mac 本机离线转写普通话与美式英语，支持「听写（检查后发送）」与「连续语音（说完自动启动并排队后续指令）」。
+- **轻量语音启动判断**：将「这句话是否已完整可执行」交给 **Jev**（TypeSafe）或 **DeepSeek** 快速判断，视觉规划模型只处理明确指令。
+- **邀请码免配或自带 Key**：发布版支持离线激活邀请码，也可在 **Developer** 中填入个人 Ark / TypeSafe API Key，统一存入 macOS 登录钥匙串。
+- **随时接管**：按 **Esc**、说「暂停」，或直接移动鼠标、敲击键盘，均可立即中止执行。
+
+<a id="how-it-works"></a>
+
+## 工作原理
+
+Glide 将「语音启动判断」与「视觉动作规划」拆分协作。原始音频全程在 Mac 本机转写；当指令确认可执行后，Glide 捕获目标窗口画面与可见文字，交由 DeepSeek 规划下一步操作并执行，再重新观察窗口变化，直到任务完成或由你主动接管。
+
+```mermaid
+flowchart LR
+    T["文字输入 / 听写"] --> P
+    V["端侧语音识别<br/>连续语音"] --> G{"启动判断<br/>Jev 或 DeepSeek"}
+    G -->|ready| P["视觉规划<br/>DeepSeek（方舟）"]
+    W["目标窗口<br/>画面与可见文字"] --> P
+    P -->|逐步执行单步动作| E["macOS 执行器<br/>辅助功能与键鼠输入"]
+    E --> W
+    U["用户：Esc、说「暂停」<br/>或键鼠接管"] -.->|立即停止| E
+```
+
+<a id="install"></a>
 
 ## 下载与安装
 
-1. 在搭载 Apple 芯片、运行 macOS 15 或更高版本的 Mac 上[下载 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg)。安装包已包含运行所需的文件。
-2. 打开 DMG，把 **Glide** 拖到 **Applications（应用程序）**，推出磁盘映像。从「应用程序」打开 Glide。
-3. 这个版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请先核对[安装包校验值](https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg.sha256)。确认来源可信后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」中选择「仍要打开」。
+> 需要搭载 **Apple 芯片**、运行 **macOS 15 或更高版本**的 Mac。
 
-已有 **Local signature** 本机签名版的用户，请沿用下方[源码更新流程](#source)，以保留原有签名身份。
+1. [下载最新版 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg)（独立安装包，无需 Xcode 或额外运行环境）。
+2. 打开 DMG，将 **Glide** 拖到 **Applications（应用程序）**，推出磁盘映像，然后从「应用程序」启动 Glide。
+3. 当前版本使用临时签名，尚未经过 Apple 公证。如果 macOS 阻止首次打开，请先核对 [SHA-256 校验值](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)，确认来源可信后按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」中点击 **仍要打开**。
 
-## 首次使用
+如果 Settings 中已显示 **Local signature（本机签名）**，请沿用下方[源码更新流程](#source)，以保留原有签名身份与系统权限。
+
+<a id="quick-start"></a>
+
+## 快速上手
 
 ### 1. 开启权限
 
-点击悬浮框右侧的滑杆图标打开 **Settings**。点击下列权限可跳转至「系统设置 → 隐私与安全性」，为 **Glide** 开启对应开关。
+点击悬浮框右侧的滑杆图标打开 **Settings**，点击下方对应权限即可跳转至「系统设置 → 隐私与安全性」为 **Glide** 开启开关。
 
 | 权限 | 用途 |
 | --- | --- |
-| Accessibility · 辅助功能 | 点击、输入文字和使用快捷键 |
-| Screen Recording · 屏幕与系统音频录制 | 查看目标窗口，判断下一步操作 |
-| Microphone · 麦克风、Speech Recognition · 语音识别 | 首次使用语音时按提示允许，纯文字操作无需开启 |
+| **Accessibility · 辅助功能** | 点击、输入文字和使用快捷键 |
+| **Screen Recording · 屏幕录制** *（部分系统显示为「屏幕与系统音频录制」）* | 每次操作前查看目标窗口画面 |
+| **Microphone · 麦克风、Speech Recognition · 语音识别** | 在 Mac 本机转写语音（首次使用语音时请求；纯文字操作无需开启） |
 
-如果列表中没有 Glide，请先从「应用程序」启动它，再点击 Settings 中的对应权限。若系统提供 **＋**，可手动添加 `/Applications/Glide.app`。按系统提示退出并重新打开 Glide。
+如果权限列表中没有 Glide，请先从「应用程序」启动它，再点击 Settings 中的对应权限。若系统提供 **＋** 按钮，可手动添加 `/Applications/Glide.app`，并按提示退出后重新打开 Glide。
 
-### 2. 选择一种接入方式
+### 2. 选择接入方式
 
-**使用邀请码，免配 API**
+**方式 A — 使用邀请码（免配 API）**
 
-发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) 申请 Glide 邀请码。收到后，打开发布版的 **Settings**，在 **Invite code** 粘贴邀请码，点击 **Activate**。看到 **Invite active** 即可使用 DeepSeek 和 Jev。邀请码在本机验证，模型调用需要联网。请勿公开分享邀请码。
+发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) 申请 Glide 邀请码。收到后，在发布版中打开 **Settings**，将邀请码粘贴到 **Invite code** 并点击 **Activate**。看到 **Invite active** 后即可使用 DeepSeek 与 Jev。邀请码在本机离线验证，模型调用需要联网。请勿公开分享邀请码。
 
-**使用自己的 API Key**
+**方式 B — 使用自己的 API Key**
 
-在 **Settings → Developer** 中填写以下两项，然后点击 **Save in Keychain**。
+打开 **Settings → Developer**，填写以下两项后点击 **Save in Keychain**。
 
 | 输入框 | 密钥来源与用途 |
 | --- | --- |
-| Ark API key | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥。Glide 通过该接口调用 DeepSeek 进行视觉规划，模型标识为 `deepseek-v4-1-flash-1214-261214`。 |
-| Jev API key | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于判断语音指令是否已经说完整。留空时，Glide 默认用 DeepSeek 判断。 |
+| **Ark API key** | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥，需具备 `deepseek-v4-1-flash-1214-261214` 权限，用于 DeepSeek 视觉规划。 |
+| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于判断语音指令是否已说完整。留空时，Glide 默认使用 DeepSeek 进行判断。 |
 
-邀请码或个人密钥保存在这台 Mac 的登录钥匙串里。切换接入方式会替换已保存的凭据。点击 **Forget** 可清除当前配置。使用个人密钥会消耗对应账户的额度。
+邀请码或个人密钥均保存在这台 Mac 的登录钥匙串中。切换接入方式会替换已保存凭据；点击 **Forget** 可立即清除。使用个人密钥将消耗对应账户的额度。
 
-## 文字与语音
+### 3. 文字与语音操作
 
-在悬浮框中输入「打开浏览器」，按 **Return**。打开后可以接着输入「搜索知乎」。**Target → Automatic** 会自动寻找应用，也可以手动指定目标。点击 Settings 中的时钟图标，在 **Activity** 查看执行记录。
+- **文字指令**：在悬浮框中输入「打开浏览器」并按 **Return**；打开后可接着输入「搜索知乎」。保持 **Target → Automatic** 会自动定位应用，也可手动选择目标窗口。点击 Settings 中的时钟图标可在 **Activity** 查看执行记录。
+- **Dictate · 听写**：在 **Settings → Language** 选择普通话或美式英语，于 **Voice** 中选择 **Dictate**，点击声波按钮说话，确认转写草稿后按 **Return** 执行。
+- **Live Voice · 连续语音**：在 **Voice** 中选择 **Live Voice**，并于 **Start decision** 选择 **Jev** 或 **DeepSeek**。清空输入框后点击声波按钮，试着说「打开浏览器」，停顿后再说「搜索明天上海的天气」。若完整语句首次判断为等待，Glide 会在静音约一秒后再判断一次；任务执行期间也可继续口述后续指令。
+- **暂停、停止与自定义词表**：说「暂停」可中断当前任务并保持监听；按 **Esc** 或再点一次声波按钮可同时停止监听与执行。常用人名、应用名和术语可填入 **Voice vocabulary**（逗号分隔）以提升识别准确度。
 
-在 **Settings → Language** 选择普通话或美式英语，再从 **Voice** 选择语音模式。
+<a id="privacy-safety"></a>
 
-- **Dictate · 听写**。点击声波按钮说话，检查转写文字后按 **Return** 执行。
-- **Live Voice · 连续语音**。在 **Start decision** 选择 Jev 或 DeepSeek。清空输入框，点击声波按钮，试着说「打开浏览器」，稍停后再说「搜索明天上海的天气」。Glide 会自动判断何时开始，完整指令首次未触发时，会在停顿约一秒后再判断一次。后续指令可在任务执行期间继续说。
-- **暂停和停止**。说「暂停」可中断当前任务并保持监听。按 **Esc** 或再点一次声波按钮可结束连续监听与执行。常用人名、应用名可以填在 **Voice vocabulary** 中，用逗号分隔。
+## 隐私与安全
 
-> [!IMPORTANT]
-> Glide 可以直接操作前台应用。请先在没有敏感信息的测试窗口中试用。音频在本机识别，语音判断服务会收到转写片段和上一条语音指令。视觉任务会将指令、近期上下文、动作记录、目标窗口截图及可见文字发给火山方舟上的 DeepSeek。按 Esc 可停止后续操作，已发送的消息或已保存的修改不会自动撤销。
+### 数据去向说明
+
+| 数据类型 | 去向 | 触发时机 |
+| --- | --- | --- |
+| **原始麦克风音频** | **仅留在你的 Mac 本机**（端侧语音识别） | 全程本地处理 |
+| **邀请码与 API Key** | **仅保存在 macOS 登录钥匙串** | 本地加密存储；可随时点击 **Forget** 删除 |
+| **遥测与使用统计** | **无** | 永不采集 |
+| **语音转写片段与上一条语音指令** | Jev（TypeSafe）或 DeepSeek（火山方舟） | 仅在 **Live Voice** 启动判断时 |
+| **指令、近期上下文、动作记录、目标窗口截图与可见文字** | DeepSeek（经由火山方舟） | 执行视觉任务期间 |
+
+### 安全控制
+
+- **随时中断与接管**：按 **Esc** 可立即停止监听与执行；在视觉任务执行过程中，移动鼠标或敲击键盘也会触发用户接管并立刻停止。
+- **敏感操作暂停确认**：遇到密码输入、支付、删除或未明确授权的对外发送时，模型会返回 `confirm` 暂停执行并将控制权交还给你。
+- **先在测试窗口试用**：Glide 会直接操作前台应用，请先在无敏感信息的窗口中熟悉使用。停止操作可阻止后续动作，但无法自动撤销已发出的消息或已保存的修改。
 
 <a id="source"></a>
 
-## 从源码安装
+## 源码构建与验证
 
-需要 Apple 芯片、macOS 15 或更高版本，以及包含 macOS 15 或更新 SDK 的 Xcode 或命令行工具。源码构建默认使用个人 API Key，邀请码适用于上面的发布版 DMG。
+需要 **Apple 芯片 Mac**、**macOS 15 或更高版本**，以及包含 macOS 15 或更新 SDK 的 **Xcode 或命令行工具（Command Line Tools）**。源码构建默认使用个人 API Key；如需使用邀请码，请下载上方发布版 DMG。
 
 ```sh
 git clone https://github.com/AaronStone1683/Glide.git
@@ -100,12 +168,77 @@ cd Glide
 open build/Glide.app
 ```
 
-如果计划经常自行更新，可以使用本机固定签名。先退出 Glide，在项目目录选择对应的命令。
+### 在频繁编译时保留系统权限
+
+普通 `./build.sh` 每次都会生成新的临时签名，导致 macOS 隐私权限失效。若需频繁本地更新，请先退出 Glide，再按场景执行本机固定签名脚本：
 
 | 场景 | 命令 |
 | --- | --- |
 | 首次安装到 `~/Applications` | `./install-local.sh --setup` |
 | 将 `/Applications` 中的临时签名版备份并迁移为本机签名版 | `./install-local.sh --migrate` |
-| 更新已安装的本机签名版 | `git pull --ff-only` 后运行 `./install-local.sh` |
+| 更新已安装的本机签名版 | `git pull --ff-only && ./install-local.sh` |
 
-首次设置会在登录钥匙串中创建本机代码签名证书和不可导出的私钥。按脚本输出的路径打开应用。迁移后可能需要重新授权，并在 **Developer** 中配置个人密钥。
+`--setup` 会在登录钥匙串中创建本机代码签名证书和不可导出的私钥。请按脚本输出的路径打开应用；迁移后可能需要重新授权，并在 **Developer** 中配置个人密钥。
+
+### 本地校验与离线测试
+
+```sh
+./verify.sh        # 对 build/Glide.app 运行内置校验套件
+./check-home.sh    # 离线首页 UI 检查（附加 --speech 可运行本地语音样本检查）
+./check-voice.sh   # 离线语音回放检查（默认无需联网与 API Key）
+```
+
+<a id="faq"></a>
+
+## 常见问题
+
+<details>
+<summary><b>为什么 macOS 提示“无法验证开发者”并阻止打开？</b></summary>
+
+当前发布版 DMG 使用临时签名，尚未经过 Apple Developer ID 公证。请先核对 [SHA-256 校验值](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)，确认来源可信后在「系统设置 → 隐私与安全性」中点击 **仍要打开**（详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)）。
+
+</details>
+
+<details>
+<summary><b>为什么从源码重新编译后，辅助功能或屏幕录制权限失效了？</b></summary>
+
+`./build.sh` 每次编译都会生成新的临时签名，而 macOS 会将隐私权限绑定到签名身份上。先运行一次 `./install-local.sh --setup`，后续使用 `./install-local.sh` 更新即可跨版本保留权限。
+
+</details>
+
+<details>
+<summary><b>支持 Intel 芯片的 Mac 或 macOS 14 吗？</b></summary>
+
+不支持。Glide 面向 Apple 芯片（`arm64`）构建，要求 macOS 15 或更高版本。
+
+</details>
+
+<details>
+<summary><b>没有 Jev API Key 可以用 Live Voice 吗？</b></summary>
+
+可以。在 **Settings → Developer** 中将 **Jev API key** 留空，Glide 会自动使用 DeepSeek（复用你的 Ark API key）进行语音启动判断。若使用发布版邀请码，则默认同时配置好 DeepSeek 与 Jev。
+
+</details>
+
+<details>
+<summary><b>我的邀请码和 API Key 存在哪里？</b></summary>
+
+统一保存在本机 macOS 登录钥匙串中，不会写入明文配置文件。切换接入方式会覆盖旧凭据，点击 **Forget** 即可立即清除。
+
+</details>
+
+<a id="contributing"></a>
+
+## 参与贡献
+
+欢迎提交 Issue 与 Pull Request。提交 PR 前请先在本地完成编译并通过离线检查：
+
+```sh
+./build.sh
+./check-home.sh
+./check-voice.sh
+```
+
+## 开源协议
+
+基于 [MIT 协议](./LICENSE) 开源。
