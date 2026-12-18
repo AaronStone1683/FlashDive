@@ -22,7 +22,12 @@
 ## Demo
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4"><img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · Play 2048 and browse posts on Zhihu"></a>
+  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">
+    <picture>
+      <source type="image/avif" srcset="./docs/media/glide-demo.avif">
+      <img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · Play 2048 and browse posts on Zhihu">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
