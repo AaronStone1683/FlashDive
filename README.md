@@ -8,21 +8,41 @@
 <p align="center"><b>English</b> · <a href="./README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <b>Glide is an open-source macOS desktop assistant inspired by Skydive.</b><br>
-  Type or speak a request. Glide looks at the target window, clicks, types or scrolls, then checks the screen again.
+  <b>An open-source, native macOS desktop assistant inspired by Skydive.</b><br>
+  Type or speak a request. Glide looks at the target window, clicks, types, or scrolls, then checks the screen again.
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg"><b>↓ Download Glide.dmg · v0.25.0</b></a>
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
+  <img alt="macOS 15+ Apple silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20silicon-291F26?style=flat-square&amp;logo=apple">
+  <img alt="Swift native" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
+  <a href="./LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ Download Glide.dmg</b></a>
   &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">Request an invite</a>
   &nbsp; · &nbsp; <a href="#source">Build from source</a><br>
-  <sub>Apple silicon &nbsp; · &nbsp; macOS 15+ &nbsp; · &nbsp; 8.8 MB &nbsp; · &nbsp; <a href="./LICENSE">MIT</a></sub>
+  <sub>
+    <a href="#demo">Demo</a> &nbsp;·&nbsp;
+    <a href="#features">Highlights</a> &nbsp;·&nbsp;
+    <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+    <a href="#install">Install</a> &nbsp;·&nbsp;
+    <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+    <a href="#privacy-safety">Privacy &amp; safety</a> &nbsp;·&nbsp;
+    <a href="#source">Build</a> &nbsp;·&nbsp;
+    <a href="#faq">FAQ</a>
+  </sub>
 </p>
+
+---
+
+<a id="demo"></a>
 
 ## Demo
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">
     <picture>
       <source type="image/avif" srcset="./docs/media/glide-demo.avif">
       <img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · Play 2048 and browse posts on Zhihu">
@@ -32,66 +52,114 @@
 
 <p align="center">
   <b>Play 2048 and browse posts on Zhihu</b><br>
-  <a href="https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
 </p>
+
+<a id="features"></a>
+
+## Highlights
+
+- **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
+- **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
+- **On-device speech & Live Voice.** Transcribes Mandarin and US English locally on your Mac. Choose **Dictate** to review before running, or **Live Voice** to start and queue tasks automatically as you speak.
+- **Fast voice start gate.** Delegates “is this spoken request ready to act on?” to **Jev** (TypeSafe) or **DeepSeek** so the visual planner only runs on actionable commands.
+- **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
+- **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
+
+<a id="how-it-works"></a>
+
+## How it works
+
+Glide separates speech readiness from visual action planning. Audio is transcribed on your Mac; once a request is ready, Glide captures the target window, asks DeepSeek for the next concrete action, executes it, and re-observes the window until the task finishes or you take over.
+
+```mermaid
+flowchart LR
+    T["Text or Dictate"] --> P
+    V["On-device speech<br/>Live Voice"] --> G{"Start decision<br/>Jev or DeepSeek"}
+    G -->|ready| P["Visual planner<br/>DeepSeek via Ark"]
+    W["Target window<br/>frame & visible text"] --> P
+    P -->|one action at a time| E["macOS executor<br/>Accessibility & input"]
+    E --> W
+    U["You: Esc, pause,<br/>or mouse / keyboard"] -.->|stop immediately| E
+```
+
+<a id="install"></a>
 
 ## Download and install
 
-1. [Download Glide.dmg](https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg) on an Apple silicon Mac running macOS 15 or later. The DMG includes everything you need to run Glide.
-2. Open the disk image, drag **Glide** into **Applications**, eject the disk image and launch Glide from Applications.
-3. This build is ad hoc signed and has no Apple notarization. If macOS blocks it, check the [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/download/v0.25.0/Glide.dmg.sha256). If you trust the download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) to use **Open Anyway** in **System Settings → Privacy & Security**.
+> Requires an **Apple silicon Mac** running **macOS 15 or later**.
 
-If Settings already shows **Local signature**, follow the [source update instructions](#source) to keep your signing identity.
+1. [Download the latest Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg) (self-contained; no Xcode or runtime setup needed).
+2. Open the disk image, drag **Glide** into **Applications**, eject the disk image, and launch Glide from Applications.
+3. This build is ad hoc signed and not notarized by Apple. If macOS blocks the first launch, verify the [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) and follow [Apple’s instructions](https://support.apple.com/en-us/102445) to click **Open Anyway** in **System Settings → Privacy & Security**.
 
-## First run
+If Settings already shows **Local signature**, use the [source update instructions](#source) instead so your local signing identity and permissions stay intact.
+
+<a id="quick-start"></a>
+
+## Quick start
 
 ### 1. Grant permissions
 
-Click the sliders on the floating bar to open **Settings**. Click a permission to open **System Settings → Privacy & Security**, then enable **Glide**.
+Click the sliders icon on the floating bar to open **Settings**. Click each permission row to jump to **System Settings → Privacy & Security** and enable **Glide**.
 
 | Permission | What it allows |
 | --- | --- |
-| Accessibility | Click, type and use keyboard shortcuts |
-| Screen Recording, listed as Screen & System Audio Recording on some versions | Inspect the target window before each action |
-| Microphone and Speech Recognition | Transcribe speech on your Mac. These are requested when you first use voice and are optional for typing. |
+| **Accessibility** | Click, type, and send keyboard shortcuts |
+| **Screen Recording** *(Screen & System Audio Recording on some versions)* | Inspect the target window before each action |
+| **Microphone & Speech Recognition** | Transcribe speech on your Mac (requested on first voice use; optional for typing) |
 
-If Glide is missing, open it from Applications and click the permission in Glide Settings again. Where available, use the **＋** button to add `/Applications/Glide.app`. Quit and reopen Glide if macOS asks.
+If Glide does not appear in a list, launch it from **Applications** and click the permission in Glide Settings again. Where available, use the **＋** button to add `/Applications/Glide.app`, then quit and reopen Glide if macOS prompts you.
 
 ### 2. Choose how to connect
 
-**Use an invite code to skip API setup**
+**Option A — Use an invite code (no API setup)**
 
-Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) to request a Glide invite. In the release build, open **Settings**, paste the code into **Invite code** and click **Activate**. Once you see **Invite active**, DeepSeek and Jev are ready. Activation works offline. Model requests require an internet connection. Keep your code private.
+Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) to request a Glide invite. In the release build, open **Settings**, paste the code into **Invite code**, and click **Activate**. Once you see **Invite active**, DeepSeek and Jev are ready. Activation works offline; model requests require an internet connection. Keep your code private.
 
-**Use your own API keys**
+**Option B — Use your own API keys**
 
-Open **Settings → Developer**, fill in the fields below and click **Save in Keychain**.
+Open **Settings → Developer**, fill in the fields below, and click **Save in Keychain**.
 
 | Field | Where to get the key |
 | --- | --- |
-| Ark API key | Use the [Volcengine Ark console](https://console.volcengine.com/ark). Your key needs access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. DeepSeek plans actions from the target window. |
-| Jev API key | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Jev decides when a spoken request is actionable. Leave this field empty to use DeepSeek for that decision. |
+| **Ark API key** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
+| **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used to decide when spoken requests are actionable. Leave empty to use DeepSeek for that decision. |
 
-Glide saves your invite or personal keys in the Mac login keychain. Switching access methods replaces the saved credentials. Click **Forget** to remove them. Personal keys use your own provider quota.
+Glide saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
 
-## Type or speak
+### 3. Type or speak
 
-Type **“Open the browser”** in the floating bar and press **Return**. When the browser opens, try **“Search for Zhihu.”** Leave **Target → Automatic** enabled to let Glide find the app, or select one yourself. Open the clock icon in Settings to see **Activity**.
+- **Type a command.** Enter **“Open the browser”** in the floating bar and press **Return**. Once it opens, try **“Search for Zhihu.”** Keep **Target → Automatic** enabled to let Glide locate the app, or pick a window manually. Open the clock icon in Settings to review **Activity**.
+- **Dictate.** Choose Mandarin or US English under **Settings → Language**, select **Voice → Dictate**, click the waveform, speak, review the draft, and press **Return**.
+- **Live Voice.** Select **Voice → Live Voice** and pick **Jev** or **DeepSeek** under **Start decision**. With an empty bar, click the waveform and say *“Open the browser.”* Pause, then say *“Search for tomorrow’s weather in Shanghai.”* If the first check on a complete phrase returns wait, Glide re-checks after about a second of silence. You can keep speaking follow-ups while a task is running.
+- **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
-Choose Mandarin or US English under **Settings → Language**, then select a **Voice** mode.
+<a id="privacy-safety"></a>
 
-- **Dictate** turns speech into a draft. Click the waveform, speak, review the text and press **Return** to run it.
-- **Live Voice** starts tasks automatically. Choose Jev or DeepSeek under **Start decision**. With an empty bar, click the waveform and say “Open the browser.” Pause, then say “Search for tomorrow’s weather in Shanghai.” If the first decision on a complete phrase is to wait, Glide checks again after about a second of silence. You can continue speaking during a task.
-- **Pause or stop.** Say “pause” to interrupt the task and keep listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary**, separated by commas.
+## Privacy and safety
 
-> [!IMPORTANT]
-> Glide can act directly in the foreground app. Try it in a test window without sensitive data first. Audio stays on your Mac. The voice decision service receives transcript segments and the last voice command. Visual tasks send instructions, recent context, actions, target window images and visible text to DeepSeek through Ark. Esc stops future actions. It cannot undo a sent message or saved change.
+### What stays on your Mac vs. what leaves it
+
+| Data | Where it goes | When |
+| --- | --- | --- |
+| **Raw microphone audio** | **Stays on your Mac** (on-device transcription) | Always local |
+| **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
+| **Telemetry & analytics** | **None** | Never collected |
+| **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
+| **Instructions, recent context, action history, target window images & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
+
+### Safety controls
+
+- **Immediate interrupt.** Press **Esc** to stop both listening and execution. During active visual runs, moving the mouse or pressing keys triggers operator takeover and halts the task immediately.
+- **Sensitive actions pause for review.** Glide is instructed to stop and hand control back (`confirm`) on passwords, payments, deletions, or unconfirmed external sends.
+- **Test safely first.** Glide acts directly in the foreground app. Try it in a test window without sensitive data first — stopping prevents future actions, but cannot undo an already-sent message or saved change.
 
 <a id="source"></a>
 
 ## Build from source
 
-Use an Apple silicon Mac with macOS 15 or later and Xcode or Command Line Tools with the macOS 15 SDK or newer. Source builds use your own API keys by default. For invite access, download the release DMG above.
+Requires an **Apple silicon Mac**, **macOS 15 or later**, and **Xcode or Command Line Tools** with the macOS 15 SDK or newer. Source builds use your own API keys by default; for invite access, download the release DMG above.
 
 ```sh
 git clone https://github.com/AaronStone1683/Glide.git
@@ -100,12 +168,77 @@ cd Glide
 open build/Glide.app
 ```
 
-For frequent local updates, use a consistent local signing identity. Quit Glide, then choose the command that matches your installation.
+### Keep permissions across local rebuilds
 
-| Installation | Command |
+Ad hoc builds get a new signature on each rebuild, which resets macOS privacy permissions. For regular local updates, quit Glide and install a consistent local signing identity:
+
+| Scenario | Command |
 | --- | --- |
 | First install into `~/Applications` | `./install-local.sh --setup` |
-| Back up and migrate an ad hoc build in `/Applications` | `./install-local.sh --migrate` |
-| Update a locally signed copy | Run `git pull --ff-only`, then `./install-local.sh` |
+| Back up and migrate an ad hoc build from `/Applications` | `./install-local.sh --migrate` |
+| Update an existing locally signed copy | `git pull --ff-only && ./install-local.sh` |
 
-Setup creates a local signing certificate and a non-exportable private key in your login keychain. Launch the app at the path printed by the script. After migration, you may need to grant permissions again and enter personal keys in **Developer**.
+`--setup` creates a local signing certificate and non-exportable private key in your login Keychain. Launch the app at the path printed by the script. After migration, you may need to re-grant permissions and enter personal keys under **Developer**.
+
+### Verification and local checks
+
+```sh
+./verify.sh        # Run built-in verification against build/Glide.app
+./check-home.sh    # Offline home UI checks (add --speech for local speech fixtures)
+./check-voice.sh   # Offline voice replay checks (no network or keys by default)
+```
+
+<a id="faq"></a>
+
+## FAQ
+
+<details>
+<summary><b>Why does macOS say Glide cannot be verified?</b></summary>
+
+The release DMG is ad hoc signed and not notarized with an Apple Developer ID yet. Verify the [SHA-256 checksum](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) first; if you trust the download, open **System Settings → Privacy & Security** and click **Open Anyway** (see [Apple’s guide](https://support.apple.com/en-us/102445)).
+
+</details>
+
+<details>
+<summary><b>Why did Accessibility or Screen Recording stop working after I rebuilt from source?</b></summary>
+
+`./build.sh` produces an ad hoc signature that changes on every compile, and macOS binds privacy permissions to the app’s signing identity. Use `./install-local.sh --setup` once and update with `./install-local.sh` so your permissions carry over across rebuilds.
+
+</details>
+
+<details>
+<summary><b>Does Glide support Intel Macs or macOS 14?</b></summary>
+
+No. Glide targets Apple silicon (`arm64`) and requires macOS 15 or later.
+
+</details>
+
+<details>
+<summary><b>Do I need a Jev API key to use Live Voice?</b></summary>
+
+No. If you leave the **Jev API key** field empty under **Settings → Developer**, Glide automatically uses DeepSeek (via your Ark key) for voice start decisions. If you have an invite code in the release DMG, both DeepSeek and Jev are configured for you.
+
+</details>
+
+<details>
+<summary><b>Where are my invite code and API keys stored?</b></summary>
+
+They are stored in your macOS login Keychain under Glide’s service entry, never written to plain-text config files. Switching between an invite code and developer keys replaces the saved entry, and clicking **Forget** removes it immediately.
+
+</details>
+
+<a id="contributing"></a>
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR, build the app and run the offline checks:
+
+```sh
+./build.sh
+./check-home.sh
+./check-voice.sh
+```
+
+## License
+
+Released under the [MIT License](./LICENSE).
