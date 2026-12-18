@@ -30,30 +30,38 @@ extension Ark {
         let expected:String
         init(expected:String=Ark.model){self.expected=expected}
         private(set) var text=""
-        private var stopped=false
+        private(set) var stopped=false
         private var size=0
         private var modelID:String?
-        mutating func consume(_ payload:String)throws {
+        @discardableResult
+        mutating func consume(_ payload:String)throws -> String? {
             size+=payload.utf8.count
             let bad=Problem("模型计划流格式、结束标记或模型不符，已停止。")
             guard size<=512_000,
                   let event=try JSONSerialization.jsonObject(with:Data(payload.utf8)) as? Object else{throw bad}
-            if expected==CodexBridge.model,event["error"] != nil {throw CodexBridge.failure(502)}
+            if expected==CodexBridge.model,!Ark.isAbsent(event["error"]) {throw CodexBridge.failure(502)}
             guard let id=event["model"] as? String,(expected==Ark.model ? Ark.accepts(id):id==expected),modelID==nil || modelID==id,
-                  event["error"]==nil,let choices=event["choices"] as? [Object],choices.count<=1 else{throw bad}
+                  Ark.isAbsent(event["error"]) else{throw bad}
+            let rawChoices:[Object]?=(stopped && Ark.isAbsent(event["choices"])) ? [] : event["choices"] as? [Object]
+            guard let choices=rawChoices,choices.count<=1 else{throw bad}
             modelID=id
-            guard let choice=choices.first else{return}
+            guard let choice=choices.first else{return nil}
             guard !stopped,choice["index"] as? Int==0,let delta=choice["delta"] as? Object,
-                  delta["tool_calls"]==nil,delta["function_call"]==nil,delta["refusal"]==nil else{throw bad}
+                  Ark.isAbsent(delta["tool_calls"]),Ark.isAbsent(delta["function_call"]),Ark.isAbsent(delta["refusal"]) else{throw bad}
+            var added:String?
             if let chunk=delta["content"],!(chunk is NSNull) {
                 guard let s=chunk as? String else{throw bad}
-                text+=s
-                guard text.utf8.count<=12_000 else{throw bad}
+                if !s.isEmpty {
+                    text+=s
+                    guard text.utf8.count<=12_000 else{throw bad}
+                    added=s
+                }
             }
             if let reason=choice["finish_reason"],!(reason is NSNull) {
                 guard reason as? String=="stop" else{throw bad}
                 stopped=true
             }
+            return added
         }
         func finish()throws->String {
             guard stopped,!text.clean.isEmpty,text.clean != "REFUSE" else{throw Problem("模型未返回完整可用的计划。")}
@@ -84,27 +92,33 @@ extension Ark {
             try Task.checkCancellation()
             guard line.hasPrefix("data:") else{continue}
             let payload=String(line.dropFirst(5)).clean
+            if payload.isEmpty {continue}
             if payload=="[DONE]" {
                 let text=try stream.finish()
                 guard let first else{throw Problem("未收到计划正文。")}
                 return (text,PlanTiming(headers:headers,firstText:first,complete:timeNow()-start))
             }
-            let offset=stream.text.utf8.count
-            try stream.consume(payload)
-            if let onText,stream.text.utf8.count>offset {
-                try onText(String(decoding:stream.text.utf8.dropFirst(offset),as:UTF8.self))
+            if let chunk=try stream.consume(payload) {
+                if let onText {try onText(chunk)}
+                if first==nil,!stream.text.clean.isEmpty {
+                    first=timeNow()-start
+                    await progress(String(format:"首字 %.2f s · 正在接收计划",first!))
+                }
+                if onText == nil && chunk.contains("；") {
+                    // Parse complete prefixes in parallel with generation. No partial plan can cause a side effect.
+                    let parts=stream.text.components(separatedBy:"；")
+                    if parts.count>checked+1,parts.count<=8,let steps=try? Step.parse(parts.dropLast().joined(separator:"；")) {
+                        checked=parts.count-1
+                        await progress("已解析 \(steps.count) 步 · 正在接收计划")
+                    }
+                }
             }
-            if first==nil,!stream.text.clean.isEmpty {
-                first=timeNow()-start
-                await progress(String(format:"首字 %.2f s · 正在接收计划",first!))
-            }
-            if onText != nil {continue}
-            // Parse complete prefixes in parallel with generation. No partial plan can cause a side effect.
-            let parts=stream.text.components(separatedBy:"；")
-            if parts.count>checked+1,parts.count<=8,let steps=try? Step.parse(parts.dropLast().joined(separator:"；")) {
-                checked=parts.count-1
-                await progress("已解析 \(steps.count) 步 · 正在接收计划")
-            }
+        }
+        try Task.checkCancellation()
+        if stream.stopped {
+            let text=try stream.finish()
+            guard let first else{throw Problem("未收到计划正文。")}
+            return (text,PlanTiming(headers:headers,firstText:first,complete:timeNow()-start))
         }
         throw Problem("计划流中断，已丢弃未完成的步骤。")
     }

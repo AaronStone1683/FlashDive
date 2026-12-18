@@ -11,10 +11,14 @@ struct ProviderKeys:Codable,Equatable {
     static var local:Bool {Bundle.main.bundleIdentifier=="dev.glide.macos.local"}
 
     static var supported:Bool {local || Bundle.main.bundleIdentifier=="dev.glide.macos"}
+    static func validKey(_ value:String)->Bool {
+        value.utf8.count<=2048 && value.utf8.allSatisfy{(33...126).contains($0)}
+    }
     private static var query:[String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
          kSecAttrService as String:local ? "dev.glide.macos.local.providers":"dev.glide.macos.providers",
-         kSecAttrAccount as String:"Glide"]
+         kSecAttrAccount as String:"Glide",
+         kSecAttrSynchronizable as String:kCFBooleanFalse as Any]
     }
     private static func checked(_ status:OSStatus)throws {
         guard status==errSecSuccess else{throw Problem("Keychain unavailable (\(status)).")}
@@ -38,10 +42,17 @@ struct ProviderKeys:Codable,Equatable {
         let data=try JSONEncoder().encode(self)
         var item=Self.query
         item[kSecAttrLabel as String]="Glide – Access"
+        item[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecAttrSynchronizable as String]=kCFBooleanFalse as Any
         item[kSecValueData as String]=data
         let status=SecItemAdd(item as CFDictionary,nil)
         if status==errSecDuplicateItem && replace {
-            try Self.checked(SecItemUpdate(Self.query as CFDictionary,[kSecValueData as String:data] as CFDictionary))
+            let update:[String:Any]=[
+                kSecValueData as String:data,
+                kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                kSecAttrSynchronizable as String:kCFBooleanFalse as Any
+            ]
+            try Self.checked(SecItemUpdate(Self.query as CFDictionary,update as CFDictionary))
         }else{try Self.checked(status)}
     }
     static func forget()throws {
@@ -94,8 +105,8 @@ extension Session {
         guard !busy,!liveSpeech.enabled else{return false}
         do {
             let entry=ProviderKeys(ark:ark.clean,jev:jev.clean)
-            guard !entry.ark.isEmpty,[entry.ark,entry.jev].allSatisfy({$0.count<=2048 && !$0.contains(where:\.isWhitespace)}) else{
-                throw Problem("Enter an Ark key and remove any spaces inside the keys.")
+            guard !entry.ark.isEmpty,ProviderKeys.validKey(entry.ark),ProviderKeys.validKey(entry.jev) else{
+                throw Problem("Enter an Ark key using printable ASCII characters without spaces.")
             }
             try applyAccess(entry,save:true)
             voiceGate = entry.jev.isEmpty ? .ark:.jev

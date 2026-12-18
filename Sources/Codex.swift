@@ -1,5 +1,6 @@
 import AppKit
 import CFNetwork
+import Darwin
 
 /// Narrow API over Codex app-server's local JSONL transport.
 /// A process is shared between calls, but threads and user inputs are not.
@@ -7,11 +8,59 @@ import CFNetwork
     static let shared=Terra()
     static let model="gpt-6.1-terra"
     static let endpoint="codex://local"
+    nonisolated static func isRegularExecutable(atPath path:String)->Bool {
+        var st=stat()
+        guard stat(path,&st)==0,(st.st_mode & S_IFMT)==S_IFREG else{return false}
+        return FileManager.default.isExecutableFile(atPath:path)
+    }
+    nonisolated static func validatedLoopbackProxy(_ raw:String)->String? {
+        let s=raw.clean
+        guard let c=URLComponents(string:s),
+              let scheme=c.scheme?.lowercased(),scheme=="http" || scheme=="https",
+              c.user==nil,c.password==nil,c.query==nil,c.fragment==nil,
+              c.path.isEmpty || c.path=="/",
+              let port=c.port,(1...65535).contains(port),
+              let rawHost=c.host?.lowercased() else{return nil}
+        if rawHost=="127.0.0.1" || rawHost=="localhost" {return "\(scheme)://\(rawHost):\(port)"}
+        if rawHost=="::1" || rawHost=="[::1]" {return "\(scheme)://[::1]:\(port)"}
+        return nil
+    }
+    nonisolated static func childEnvironment(from parent:[String:String]=ProcessInfo.processInfo.environment,
+                                             proxySettings:[String:Any]?=CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String:Any])->[String:String] {
+        var env=[String:String]()
+        for key in ["HOME","USER","LOGNAME","TMPDIR","LANG","LC_ALL"] {
+            if let value=parent[key] {env[key]=value}
+        }
+        env["PATH"]="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        for proto in ["HTTP","HTTPS"] {
+            if let raw=parent[proto+"_PROXY"] ?? parent[proto.lowercased()+"_proxy"],
+               let valid=validatedLoopbackProxy(raw) {
+                env[proto+"_PROXY"]=valid
+            }
+        }
+        // Honor an existing macOS loopback HTTP proxy for the CLI child only.
+        if let settings=proxySettings {
+            for proto in ["HTTP","HTTPS"] where env[proto+"_PROXY"]==nil {
+                if settings[proto+"Enable"] as? Int==1,
+                   let rawHost=settings[proto+"Proxy"] as? String,
+                   let port=settings[proto+"Port"] as? Int,
+                   (1...65535).contains(port) {
+                    let host=rawHost.clean.lowercased()
+                    if host=="127.0.0.1" || host=="localhost" {
+                        env[proto+"_PROXY"]="http://\(host):\(port)"
+                    } else if host=="::1" || host=="[::1]" {
+                        env[proto+"_PROXY"]="http://[::1]:\(port)"
+                    }
+                }
+            }
+        }
+        return env
+    }
     static var executable:URL? {
         let paths=["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
                    "/Applications/Codex.app/Contents/Resources/codex",
                    "/opt/homebrew/bin/codex","/usr/local/bin/codex"]
-        return paths.first(where:FileManager.default.isExecutableFile(atPath:)).map{URL(fileURLWithPath:$0)}
+        return paths.first(where:isRegularExecutable(atPath:)).map{URL(fileURLWithPath:$0)}
     }
 
     private typealias Object=[String:Any]
@@ -71,6 +120,7 @@ import CFNetwork
         return try await withTaskCancellationHandler(operation:{
             try await withCheckedThrowingContinuation{continuation in
                 self.agent=agent;idle?.cancel();waiter=continuation;requestID=token
+                if Task.isCancelled {stop(CancellationError());return}
                 finalText="";diagnostic="";threadID=""
                 input=[["type":"text","text":"目标应用："+app+"\n用户目标："+goal]]
                 if let jpeg {input.append(["type":"image","url":"data:image/jpeg;base64,"+jpeg.base64EncodedString()])}
@@ -94,18 +144,7 @@ import CFNetwork
         let p=Process(),stdin=Pipe(),stdout=Pipe()
         p.executableURL=exe;p.currentDirectoryURL=dir
         p.arguments=["app-server","--stdio"]+["shell_tool","unified_exec","apps","plugins","multi_agent","hooks"].flatMap{["--disable",$0]}
-        var env=ProcessInfo.processInfo.environment
-        env["PATH"]="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        // Honor an existing macOS loopback HTTP proxy for the CLI child only.
-        if let settings=CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? Object {
-            for proto in ["HTTP","HTTPS"] where env[proto+"_PROXY"]==nil && env[proto.lowercased()+"_proxy"]==nil {
-                if settings[proto+"Enable"] as? Int==1,let host=settings[proto+"Proxy"] as? String,
-                   ["127.0.0.1","localhost"].contains(host),let port=settings[proto+"Port"] as? Int {
-                    env[proto+"_PROXY"]="http://"+host+":"+String(port)
-                }
-            }
-        }
-        p.environment=env;p.standardInput=stdin;p.standardOutput=stdout;p.standardError=FileHandle.nullDevice
+        p.environment=Self.childEnvironment();p.standardInput=stdin;p.standardOutput=stdout;p.standardError=FileHandle.nullDevice
         try p.run()
         server=p;writer=stdin.fileHandleForWriting;initialized=false
         let stream=stdout.fileHandleForReading
@@ -120,7 +159,7 @@ import CFNetwork
                 if data.isEmpty {break}
             }
         }
-        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.25.0"
         try send("initialize",["clientInfo":["name":"glide","version":version],"capabilities":["experimentalApi":true]])
     }
     private func send(_ method:String,_ params:Object,notification:Bool=false,reply:Any?=nil) throws {
@@ -223,8 +262,9 @@ import CFNetwork
                 guard let answer=try? JSONDecoder().decode(Result.self,from:Data(finalText.utf8)) else {throw Problem("Terra 返回格式不符合动作协议。")}
                 value=try answer.commands()
             }
-            try send("thread/unsubscribe",["threadId":threadID])
+            let finishedThread=threadID
             clear()?.resume(returning:value)
+            if !finishedThread.isEmpty {try? send("thread/unsubscribe",["threadId":finishedThread])}
             idle=Task{[weak self] in
                 do{try await Task.sleep(for:.seconds(180))}catch{return}
                 self?.stop()
@@ -247,8 +287,17 @@ import CFNetwork
     func stop(_ error:Error=CancellationError()){
         let p=server;server=nil
         idle?.cancel();idle=nil
-        if p?.isRunning==true {p?.terminate()}
-        try? writer?.close();writer=nil
+        let handle=writer;writer=nil
+        if let handle {writeQueue.async{try? handle.close()}}
+        if let p,p.isRunning {
+            p.terminate()
+            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+1.5) {
+                if p.isRunning {
+                    let pid=p.processIdentifier
+                    if pid>0 {kill(pid,SIGKILL)}
+                }
+            }
+        }
         if let folder {try? FileManager.default.removeItem(at:folder);self.folder=nil}
         pending.removeAll();buffer=Data();initialized=false
         clear()?.resume(throwing:error)

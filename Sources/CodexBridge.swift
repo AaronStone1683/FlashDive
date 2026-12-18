@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 enum CodexBridge {
@@ -8,11 +9,30 @@ enum CodexBridge {
     static let keyFile=FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/CodexBridge/key")
 
-    static func readKey()->String {
-        guard let attrs=try? FileManager.default.attributesOfItem(atPath:keyFile.path),
-              attrs[.type] as? FileAttributeType == .typeRegular,
-              let bytes=attrs[.size] as? NSNumber,bytes.intValue<=2048,
-              let key=try? String(contentsOf:keyFile,encoding:.utf8).clean,
+    static func readKey()->String {readKey(at:keyFile)}
+    static func readKey(at url:URL)->String {
+        let fd=open(url.path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd>=0 else{return ""}
+        defer{close(fd)}
+        var st=stat()
+        guard fstat(fd,&st)==0,
+              (st.st_mode & S_IFMT)==S_IFREG,
+              st.st_uid==getuid(),
+              (st.st_mode & 0o077)==0,
+              st.st_size>=0,st.st_size<=2048 else{return ""}
+        var data=Data()
+        var buf=[UInt8](repeating:0,count:2049)
+        while data.count<=2048 {
+            let n=read(fd,&buf,buf.count-data.count)
+            if n<0 {
+                if errno==EINTR {continue}
+                return ""
+            }
+            if n==0 {break}
+            data.append(buf,count:n)
+        }
+        guard data.count<=2048,
+              let key=String(data:data,encoding:.utf8)?.clean,
               !key.isEmpty,key.utf8.allSatisfy({(33...126).contains($0)}) else{return ""}
         return key
     }
@@ -41,16 +61,32 @@ enum CodexBridge {
         return Problem("无法连接 CodexBridge，请检查本机 127.0.0.1:8317 服务。")
     }
 
+    static let maxCheckBytes=64*1024
+
     // Model discovery sends no prompts or screenshots and runs no inference.
     static func check()async throws {
         let key=readKey()
         guard !key.isEmpty else{throw Problem(missing)}
         var req=URLRequest(url:URL(string:base+"/models")!,timeoutInterval:5)
         req.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
-        let data:Data,response:URLResponse
-        do{(data,response)=try await transport.data(for:req)}catch{throw connection(error)}
+        let bytes:URLSession.AsyncBytes,response:URLResponse
+        do{(bytes,response)=try await transport.bytes(for:req)}catch{throw connection(error)}
         let code=(response as? HTTPURLResponse)?.statusCode ?? 0
         guard code==200 else{throw failure(code)}
+        if response.expectedContentLength>Int64(maxCheckBytes) {
+            throw Problem("本机接口响应过大。")
+        }
+        var data=Data()
+        do {
+            for try await byte in bytes {
+                if data.count>=maxCheckBytes {throw Problem("本机接口响应过大。")}
+                data.append(byte)
+            }
+        } catch let p as Problem {
+            throw p
+        } catch {
+            throw connection(error)
+        }
         guard let result=try? JSONSerialization.jsonObject(with:data) as? Ark.Object,
               let models=result["data"] as? [Ark.Object],
               models.contains(where:{$0["id"] as? String==model}) else{
