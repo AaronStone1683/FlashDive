@@ -3,6 +3,31 @@ import AVFoundation
 import Accelerate
 import Speech
 
+// Audio enters on a realtime queue. Seal the stream before accepting an end
+// result so that a trailing tap callback cannot append after endAudio().
+final class LiveSpeechStream {
+    let request=SFSpeechAudioBufferRecognitionRequest()
+    private let lock=NSLock()
+    private var closed=false
+    init(hints:[String]){
+        request.requiresOnDeviceRecognition=true
+        request.shouldReportPartialResults=true
+        request.taskHint = .dictation
+        request.addsPunctuation=false
+        request.contextualStrings=Array(hints.prefix(64))
+    }
+    func append(_ buffer:AVAudioPCMBuffer){
+        lock.lock();defer{lock.unlock()}
+        if !closed && buffer.frameLength>0 {request.append(buffer)}
+    }
+    func end(){
+        lock.lock();defer{lock.unlock()}
+        guard !closed else{return}
+        closed=true
+        request.endAudio()
+    }
+}
+
 /// A fan can sit above the initial speech threshold indefinitely. Only
 /// learn louder background levels from sustained low-variation buffers.
 struct SpeechLevel {
@@ -26,7 +51,7 @@ struct SpeechLevel {
 /// request receives audio. No microphone buffers cross into the decision API.
 final class LiveAudio {
     private let lock=NSLock()
-    private var stream:DictationStream?
+    private var stream:LiveSpeechStream?
     // While the old recognizer flushes its last words, the tap keeps the
     // beginning of the next utterance (bounded to the hand-off deadline).
     private var handoff=[AVAudioPCMBuffer]()
@@ -43,7 +68,7 @@ final class LiveAudio {
     private var lastSound=0.0
     private var levels=SpeechLevel()
     var lastVoice:Double {lock.lock();defer{lock.unlock()};return lastSound}
-    func replace(_ next:DictationStream?) {
+    func replace(_ next:LiveSpeechStream?) {
         lock.lock()
         let old=stream
         if let next {for buffer in handoff {next.append(buffer)}}
@@ -98,7 +123,7 @@ final class LiveAudio {
     private var secret=""
 
     func start(_ s:Session,language:String){
-        guard !enabled,!s.running,!s.dictation.busy,s.simpleHome else{return}
+        guard !enabled,!s.running,s.simpleHome else{return}
         guard s.homeDraft.clean.isEmpty,(s.window as? DiveWindow)?.editor?.hasMarkedText() != true else{
             s.recordIssue("Finish your draft before starting Live Voice.",source:"Voice");return
         }
@@ -181,7 +206,7 @@ final class LiveAudio {
         segment+=1
         let token=segment
         let old=recognition
-        let input=DictationStream(hints:hints)
+        let input=LiveSpeechStream(hints:hints)
         finishing=nil;turn.boundary();transcript="";segmentStarted=timeNow()
         audio.replace(input)
         old?.cancel()

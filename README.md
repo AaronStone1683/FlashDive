@@ -62,7 +62,7 @@
 
 - **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
 - **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
-- **On-device speech & Live Voice.** Transcribes Mandarin and US English locally on your Mac. Choose **Dictate** to review before running, or **Live Voice** to start and queue tasks automatically as you speak.
+- **Live Voice** transcribes Mandarin or US English on your Mac. Click the waveform to start listening. Glide decides when to act and queues follow-up requests as you speak.
 - **Fast voice start gate.** Delegates “is this spoken request ready to act on?” to **Jev** (TypeSafe) or **DeepSeek** so the visual planner only runs on actionable commands.
 - **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
 - **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
@@ -75,7 +75,7 @@ Glide separates speech readiness from visual action planning. Audio is transcrib
 
 ```mermaid
 flowchart LR
-    T["Text or Dictate"] --> P
+    T["Typed command"] --> P
     V["On-device speech<br/>Live Voice"] --> G{"Start decision<br/>Jev or DeepSeek"}
     G -->|ready| P["Visual planner<br/>DeepSeek via Ark"]
     W["Target window<br/>frame & visible text"] --> P
@@ -153,9 +153,9 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 
 ### 3. Type or speak
 
-- **Type a command.** Enter **“Open the browser”** in the floating bar and press **Return**. Once it opens, try **“Search for Zhihu.”** Keep **Target → Automatic** enabled to let Glide locate the app, or pick a window manually. Open the clock icon in Settings to review **Activity**.
-- **Dictate.** Choose Mandarin or US English under **Settings → Language**, select **Voice → Dictate**, click the waveform, speak, review the draft, and press **Return**.
-- **Live Voice.** Select **Voice → Live Voice** and pick **Jev** or **DeepSeek** under **Start decision**. With an empty bar, click the waveform and say *“Open the browser.”* Pause, then say *“Search for tomorrow’s weather in Shanghai.”* If the first check on a complete phrase returns wait, Glide re-checks after about a second of silence. You can keep speaking follow-ups while a task is running.
+- **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let Glide choose the app. Open the clock in Settings to review **Activity**.
+- **Live Voice.** Choose Mandarin or US English under **Settings → Language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” Glide decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
+- **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
 <a id="privacy-safety"></a>

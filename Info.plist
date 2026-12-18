@@ -15,15 +15,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.25.1</string>
+	<string>0.25.2</string>
 	<key>CFBundleVersion</key>
-	<string>51</string>
+	<string>52</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Glide listens when you start Dictate or Live Voice. Live Voice keeps listening across tasks until stopped.</string>
+	<string>Click the waveform to start Live Voice. Glide listens across tasks until you stop it, type, or press Esc.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Glide transcribes on device. Live Voice shares transcribed commands with the selected service and can start tasks automatically.</string>
 </dict>

@@ -46,7 +46,6 @@ struct CommandEditor:NSViewRepresentable {
     @Binding var draft:String
     let color:Color
     let prompt:String
-    let locked:Bool
     let resize:(String)->Void
     let submit:()->Void
     static let font=NSFont.systemFont(ofSize:16)
@@ -122,7 +121,6 @@ struct CommandEditor:NSViewRepresentable {
         context.coordinator.parent=self
         guard let view=scroll.documentView as? CommandTextView else{return}
         view.prompt=prompt
-        if view.isEditable==locked {view.isEditable = !locked}
         if view.textColor != NSColor(color) {view.textColor=NSColor(color)}
         view.insertionPointColor = .systemBlue
         if view.string != draft && !view.hasMarkedText() {

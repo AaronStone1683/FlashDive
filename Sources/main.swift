@@ -18,7 +18,6 @@ import AppKit
                 let keys=ProviderKeys(ark:ark,jev:jev)
                 try keys.save(replace:false)
                 guard try ProviderKeys.read()==keys else{exit(2)}
-                UserDefaults.standard.set(true,forKey:"liveMode")
                 print("Provider keys stored and verified.")
                 exit(0)
             }catch{print(error.localizedDescription);exit(1)}
@@ -31,7 +30,6 @@ import AppKit
             if session.key.isEmpty {print("Missing Ark key");exit(1)}
             if mode=="--ark-key-stdin",CommandLine.arguments.dropFirst(2).first=="--jev-key-stdin" {
                 session.jevKey=(readLine() ?? "").clean
-                session.liveMode = !session.jevKey.isEmpty
             }
         }
         if mode=="--bench-plan" {
@@ -109,11 +107,6 @@ import AppKit
         NSApp.activate(ignoringOtherApps:true)
         monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ [weak self] event in
             if event.keyCode==53,let s=self?.session,s.liveSpeech.enabled {s.liveSpeech.stop();return nil}
-            if event.keyCode==53,let s=self?.session,s.dictation.busy {s.dictation.cancel();return nil}
-            if [36,76].contains(event.keyCode),let s=self?.session,s.dictation.busy,event.window==s.window {
-                if !event.isARepeat {s.dictation.finish()}
-                return nil
-            }
             if event.keyCode==36,event.modifierFlags.intersection(.deviceIndependentFlagsMask)==[.command],
                let s=self?.session,s.simpleHome,event.window==s.window {
                 if !event.isARepeat {s.submitDraft()}
@@ -282,7 +275,7 @@ import AppKit
         session.refresh()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ n:Notification){session.liveSpeech.stop();session.dictation.cancel();session.cancel();Terra.shared.stop()}
+    func applicationWillTerminate(_ n:Notification){session.liveSpeech.stop();session.cancel();Terra.shared.stop()}
     func snapshot(_ dest:URL)throws ->CGImage{
         guard let v=w.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw Problem("view missing")}
         v.cacheDisplay(in:v.bounds,to:rep)

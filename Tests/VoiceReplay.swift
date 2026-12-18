@@ -88,6 +88,18 @@ struct Runner {
             try await Task.sleep(for:.milliseconds(1150))
             guard commands.count==7 else{throw Problem("Non-command was dispatched.")}
             v.stop()
+            try v.replay(s,key:"fixture")
+            v.testGate={_,_ in try? await Task.sleep(for:.milliseconds(450));return true}
+            v.inject("打开日历")
+            try await Task.sleep(for:.milliseconds(360))
+            s.homeDraft="手动输入"
+            try await Task.sleep(for:.milliseconds(600))
+            guard !v.enabled,!s.running,s.homeDraft=="手动输入",commands.count==7 else{
+                throw Problem("Typing failed to preempt a pending voice command.")
+            }
+            s.homeDraft=""
+            guard !v.enabled else{throw Problem("Clearing text restarted the microphone.")}
+            print("HANDOFF PASS · typing cancels pending voice decisions and clearing text stays idle")
             print("ENDPOINT PASS · single retry, incomplete request, negation and reported speech")
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
             return

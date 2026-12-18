@@ -47,15 +47,18 @@ struct Entry:Identifiable {
             status(Session.prompt)
         }
     }
-    let dictation=GlideDictation()
     let liveSpeech=LiveSpeech()
-    @Published var liveMode=false
     @Published var voiceGate=VoiceGate.jev
     @Published var jevKey=""
     @Published var invitedKeys:InvitePack.Keys?
     @Published var storedKeys:ProviderKeys?
     @Published var keychainError:String?
-    @Published var homeDraft=""
+    @Published var homeDraft="" {
+        didSet {
+            // Cancel pending voice decisions as soon as a typed draft takes over.
+            if !homeDraft.isEmpty && liveSpeech.enabled {liveSpeech.stop()}
+        }
+    }
     @Published var pendingRequest:String?
     @Published var conversation=HomeConversation()
     @Published var text="" {

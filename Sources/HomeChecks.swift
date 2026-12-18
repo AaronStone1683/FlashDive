@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Speech
 
 extension Delegate {
     // Exercise the command field without recording audio or issuing a network
@@ -53,24 +54,18 @@ extension Delegate {
                 try await Task.sleep(for:.milliseconds(12))
             }
             try await capture("continuous")
-            guard w.frame.height==homeSize.height,w.frame.width>500,s.homeDraft==sample,field.string==sample,
-                  let container=field.textContainer,let layout=field.layoutManager,layout.usedRect(for:container).height<28 else {
+            let measured=ceil((sample as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
+            guard w.frame.height==homeSize.height,w.frame.width>homeSize.width,s.homeDraft==sample,field.string==sample,
+                  field.visibleRect.width>=measured,let container=field.textContainer,let layout=field.layoutManager,
+                  layout.usedRect(for:container).height<28 else {
                 throw Problem("Continuous input wrapped prematurely.")
             }
             print("IME PASS · marked text, commit, clear, continuous typing")
-            let voice=s.dictation
-            let first=voice.begin(s,selection:NSRange(location:0,length:sample.utf16.count))
-            voice.receive("修改",final:false,failed:false,token:first)
-            voice.receive("修改文字",final:false,failed:false,token:first)
-            guard s.homeDraft=="修改文字",!s.running else{throw Problem("Partial results appended or ran.")}
-            voice.cancel()
-            let second=voice.begin(s,selection:NSRange(location:0,length:sample.utf16.count))
-            voice.receive("迟到的结果",final:true,failed:false,token:first)
-            guard s.homeDraft==sample,voice.busy else{throw Problem("Late voice callback overwrote input.")}
-            voice.receive("保留文字",final:false,failed:false,token:second)
-            voice.receive("",final:false,failed:true,token:second)
-            guard s.homeDraft=="保留文字",!s.running,!s.alert,!voice.busy,s.gen==before else{throw Problem("Recognition interruption lost text.")}
-            print("DRAFT PASS · corrections, cancel, late callback, partial recovery")
+            guard field.isEditable,!s.liveSpeech.enabled else{throw Problem("Typing started the microphone or locked the editor.")}
+            s.liveSpeech.start(s,language:"zh-CN")
+            guard !s.liveSpeech.enabled,s.homeDraft==sample,s.gen==before else{throw Problem("Live Voice took over a typed draft.")}
+            s.status(Session.prompt)
+            print("DRAFT PASS · typing keeps the microphone off and protects the draft")
             s.homeDraft="  "
             s.submitDraft()
             guard !s.busy,!s.alert,s.gen==before else{throw Problem("Empty command accepted.")}
@@ -111,7 +106,7 @@ extension Delegate {
             s.key=""
             try send(36,"\r")
             try await Task.sleep(for:.milliseconds(180))
-            guard !s.busy,s.alert,s.note.contains("方舟") else{throw Problem("Return did not reach model preflight.")}
+            guard !s.busy,s.alert,s.note.contains("邀请码") else{throw Problem("Return did not reach model preflight.")}
             guard let issue=s.rows.first,issue.bad,issue.title==s.note else{throw Problem("Missing preflight log.")}
             s.status(Session.prompt)
             try await Task.sleep(for:.milliseconds(80))
@@ -151,31 +146,38 @@ extension Delegate {
 
 extension Delegate {
     // Optional, generated speech files only. Run through the same streaming
-    // request and draft handling as the mic. Never touch the live input node.
+    // request as Live Voice without a microphone, decision API or dispatch.
     func checkSpeech(_ dir:URL)async throws {
         for (name,locale,word) in [("mandarin","zh-CN","文件夹"),("english","en-US","calendar")] {
             let file=dir.appendingPathComponent(name+".aiff")
             guard FileManager.default.fileExists(atPath:file.path) else{continue}
             let audio=try AVAudioFile(forReading:file)
-            let voice=session.dictation
-            let before=session.gen
-            session.homeDraft=""
-            let token=voice.begin(session,selection:nil)
-            let stream=try voice.connect(language:locale,token:token,hints:[])
+            guard let recognizer=SFSpeechRecognizer(locale:Locale(identifier:locale)),
+                  recognizer.supportsOnDeviceRecognition,recognizer.isAvailable else{
+                throw Problem("On-device speech unavailable for "+locale)
+            }
+            let stream=LiveSpeechStream(hints:[])
+            let (events,sink)=AsyncStream<String>.makeStream()
+            let recognition=recognizer.recognitionTask(with:stream.request){result,error in
+                if let result {sink.yield(result.bestTranscription.formattedString)}
+                if error != nil || result?.isFinal==true {sink.finish()}
+            }
+            defer{recognition.cancel();sink.finish()}
             while audio.framePosition<audio.length {
                 let buffer=AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:1024)!
                 try audio.read(into:buffer)
                 stream.append(buffer)
                 try await Task.sleep(for:.seconds(Double(buffer.frameLength)/audio.processingFormat.sampleRate))
             }
-            session.submitDraft()
-            guard session.gen==before,!session.running else{throw Problem("Dictation started a task.")}
-            for _ in 0..<45 where voice.busy {try await Task.sleep(for:.milliseconds(100))}
-            guard session.homeDraft.lowercased().contains(word),!voice.busy,!session.running,before==session.gen else {
-                throw Problem("Voice check failed for "+locale+" · "+session.note+" · "+session.homeDraft)
+            stream.end()
+            let timeout=Task {try await Task.sleep(for:.seconds(5));sink.finish()}
+            defer{timeout.cancel()}
+            var transcript=""
+            for await text in events {transcript=text}
+            guard transcript.lowercased().contains(word),!session.running else {
+                throw Problem("Voice check failed for "+locale)
             }
-            print("VOICE PASS",locale,session.homeDraft)
-            session.homeDraft=""
+            print("VOICE PASS",locale)
         }
     }
 }

@@ -19,8 +19,8 @@ final class DiveWindow:NSWindow {
         guard let anchor else{return}
         let visible=editor.flatMap{$0.hasMarkedText() ? $0.string:nil} ?? draft
         let measured=ceil((visible as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
-        // Match the insets, settings, microphone, activity and submit controls in Home.
-        let controls:CGFloat=65 + (running ? 0 : (visible.isEmpty ? 38:70)) + (activity ? 32 : 0)
+        // Match the insets, settings, activity and submit controls in Home.
+        let controls:CGFloat=65 + (running ? 0 : 38) + (activity ? 32 : 0)
         let natural=max(homeSize.width+measured*0.48,controls+measured+46)
         let width=min(820,bounds.width,ceil(natural/2)*2)
         let editorHeight=CommandEditor.height(visible,width:width-controls-2)
@@ -89,7 +89,6 @@ final class DiveWindow:NSWindow {
 extension Session {
     func submitDraft() {
         guard simpleHome,(window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
-        if dictation.busy {dictation.finish();return}
         guard !homeDraft.clean.isEmpty else{return}
         liveSpeech.stop()
         dispatchCommand(homeDraft)
@@ -197,27 +196,24 @@ struct Home:View {
     @ObservedObject var s:Session
     @State private var settings=false
     @State private var history=false
-    @ObservedObject private var speech:GlideDictation
     @ObservedObject private var live:LiveSpeech
     @AppStorage("dictationLocale") private var language="zh-CN"
     init(s:Session){
         self.s=s
         live=s.liveSpeech
-        speech=s.dictation
     }
     @State private var hoveringVoice=false
     private var active:Bool {s.running}
-    private var voicePrimary:Bool {live.enabled || speech.busy || (!active && s.homeDraft.clean.isEmpty)}
+    private var voicePrimary:Bool {live.enabled || (!active && s.homeDraft.clean.isEmpty)}
     private var voiceLabel:String {
-        live.enabled ? "Stop Live Voice":speech.busy ? "Finish dictation":s.liveMode ? "Start Live Voice":"Dictate"
+        live.enabled ? "Stop Live Voice":"Start Live Voice"
     }
     private var subtitle:String {HomeEnglish.status(s.note)}
     private var ink:Color {s.dark ? .white:Color(rgb:0x142e56)}
     private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
-    private var activity:Bool {!active && !speech.busy && s.note != Session.prompt}
+    private var activity:Bool {!active && s.note != Session.prompt}
     private var placeholder:String {
         if live.enabled {return live.caption}
-        if speech.busy {return speech.prompt}
         if active {return "Add a follow-up…"}
         if s.selected==0,let name=s.followUpApp?.localizedName {return "Continue in "+name+"…"}
         return "What can I do?"
@@ -227,15 +223,18 @@ struct Home:View {
             Grip().frame(width:19).help("Drag to move Glide")
             VStack(alignment:.leading,spacing:3) {
                 GeometryReader { proxy in
-                    CommandEditor(draft:$s.homeDraft,color:ink,prompt:placeholder,locked:speech.busy,
-                        resize:{fit($0)},submit:{s.submitDraft()})
+                    CommandEditor(draft:$s.homeDraft,color:ink,prompt:placeholder,
+                        resize:{text in
+                            // IME pre-edit can begin before the first character reaches homeDraft.
+                            if live.enabled && !text.isEmpty {live.stop()}
+                            fit(text)
+                        },submit:{s.submitDraft()})
                         .frame(height:min(proxy.size.height,CommandEditor.height(s.homeDraft,width:max(1,proxy.size.width-2))))
                         .frame(maxHeight:.infinity)
                 }
                 .help("Press Return to run")
-                .onChange(of:s.homeDraft){_,draft in
-                    if live.enabled && !draft.isEmpty {live.stop()}
-                    if !active && !speech.busy && !s.alert {s.status(Session.prompt)}
+                .onChange(of:s.homeDraft){_,_ in
+                    if !active && !s.alert {s.status(Session.prompt)}
                 }
                 if active {
                     HStack(spacing:6){
@@ -250,40 +249,23 @@ struct Home:View {
                 }.buttonStyle(CircleButton()).accessibilityLabel("Activity")
             }
             if !active {
-                if speech.busy {
-                    Button{speech.cancel()}label:{Image(systemName:"xmark").foregroundStyle(muted)}
-                        .buttonStyle(CircleButton()).help("Discard dictation (Esc)").accessibilityLabel("Discard dictation")
-                }else{
-                    Button{live.stop();settings=true}label:{Adjustments().foregroundStyle(muted)}
-                        .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
-                        .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
-                }
-                if !voicePrimary && !s.liveMode {
-                    Button{speech.start(s,language:language)}label:{
-                        Image(systemName:"mic.fill").foregroundStyle(Color(rgb:s.dark ? 0xff8850:0xd93c13))
-                    }.buttonStyle(CircleButton()).help("Dictate").accessibilityLabel("Dictate")
-                }
+                Button{live.stop();settings=true}label:{Adjustments().foregroundStyle(muted)}
+                    .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
+                    .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
                 Spacer().frame(width:6)
             }
             if voicePrimary {
                 Button{
                     if live.enabled {live.stop()}
-                    else if speech.busy {speech.finish()}
-                    else if s.liveMode {live.start(s,language:language)}
-                    else {speech.start(s,language:language)}
+                    else {live.start(s,language:language)}
                 }label:{
-                    if speech.phase == .finishing || speech.phase == .preparing {
-                        ProgressView().controlSize(.small).colorScheme(.dark)
-                    }else if hoveringVoice && live.enabled {
+                    if hoveringVoice && live.enabled {
                         RoundedRectangle(cornerRadius:3).frame(width:12,height:12)
-                    }else if hoveringVoice && speech.busy {
-                        Image(systemName:"checkmark").font(.system(size:16,weight:.bold))
                     }else{
-                        VoiceWave(listening:live.enabled || speech.phase == .listening,meter:{live.meter})
+                        VoiceWave(listening:live.enabled,meter:{live.meter})
                     }
                 }.buttonStyle(PrimaryButton()).onHover{hoveringVoice=$0}
                     .onChange(of:live.enabled){_,_ in hoveringVoice=false}
-                    .onChange(of:speech.busy){_,_ in hoveringVoice=false}
                     .accessibilityLabel(voiceLabel).help(voiceLabel+(live.enabled ? " (Esc)":""))
             }else{
                 Button{
@@ -306,9 +288,6 @@ struct Home:View {
         .onChange(of:active){_,_ in fit()}
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop()}
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop()}
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in
-            if speech.phase == .listening {speech.finish()}
-        }
     }
     private func fit(_ draft:String?=nil){
         (s.window as? DiveWindow)?.fitCommand(live.enabled ? live.caption:(draft ?? s.homeDraft),activity:activity,running:active)
@@ -503,17 +482,14 @@ private struct HomeSettings:View {
             Text("Visual tasks share commands, recent context and window images with DeepSeek via Ark.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
-            Picker("Voice",selection:$s.liveMode){
-                Text("Dictate").tag(false)
-                Text("Live Voice").tag(true)
-            }.pickerStyle(.segmented)
-            if s.liveMode {
-                Picker("Start decision",selection:$s.voiceGate){
-                    ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
-                }
-                Text("Mic starts continuous listening and automatic actions. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+". Audio stays on device. Esc stops both.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text("Live Voice").font(.subheadline.weight(.semibold))
+            Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Picker("Start decision",selection:$s.voiceGate){
+                ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
             }
+            Text("Audio stays on your Mac. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Picker("Language",selection:$language){
                 Text("中文（普通话）").tag("zh-CN")
                 Text("English (US)").tag("en-US")
@@ -553,9 +529,6 @@ private struct HomeSettings:View {
                 Button("Quit Glide"){NSApp.terminate(nil)}
             }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
         }.padding(18).frame(width:354).onAppear{s.refresh()}
-        .onChange(of:s.liveMode){_,value in
-            if ProviderKeys.supported {UserDefaults.standard.set(value,forKey:"liveMode")}
-        }
         .onChange(of:s.voiceGate){_,value in
             if ProviderKeys.supported {UserDefaults.standard.set(value.rawValue,forKey:"voiceGate")}
         }
