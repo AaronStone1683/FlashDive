@@ -50,6 +50,17 @@ struct DiveSurface:Equatable {
         let screenPoint=NSPoint(x:p.x,y:primary.frame.maxY-p.y)
         guard NSWindow.windowNumber(at:screenPoint,belowWindowWithWindowNumber:0)==Int(id) else{throw VisualMiss.covered}
     }
+    @MainActor var interactive:Bool {
+        let inset=rect.insetBy(dx:min(4,rect.width/4),dy:min(4,rect.height/4))
+        for (fx,fy) in [(0.5,0.5),(0.25,0.25),(0.75,0.25),(0.25,0.75),(0.75,0.75)] as [(CGFloat,CGFloat)] {
+            let p=CGPoint(
+                x:min(max(rect.minX+rect.width*fx,inset.minX),inset.maxX),
+                y:min(max(rect.minY+rect.height*fy,inset.minY),inset.maxY)
+            )
+            if (try? verify(p)) != nil {return true}
+        }
+        return false
+    }
 }
 
 struct DiveObservation {
@@ -62,30 +73,45 @@ struct DiveSuggestions {
     enum Focus {case parent,child,unknown}
     private var pending:Source?
     private var active:(id:CGWindowID,source:Source)?
+    private var unresolved:CGWindowID?
 
     mutating func arm(_ action:DiveAction,browser:Bool) {
+        unresolved=nil
         if action.verb == .type || action.verb == .paste {pending = .text}
         else if browser && ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"].contains(action.row) {pending = .browserFocus}
         else {pending=nil}
     }
     mutating func disarm(){pending=nil}
     // nil means the window is not a suggestion candidate. If AX times out,
-    // remember only this candidate so a retry can resolve it after disarming.
+    // remember only this candidate so a retry can resolve it after disarming,
+    // even if a newly opened dialog gains a title or resizes before recovery.
     mutating func candidateFocus(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focus:@autoclosure ()->Focus)->Focus? {
         let source=active?.id==top.id ? active?.source : (newlyOpened ? pending:nil)
-        active=nil
-        guard let source,top.pid==current.pid,top.id != current.id,top.layer==0,top.untitled,
-              top.rect.height<current.rect.height*0.85,top.rect.width<=current.rect.width,
-              current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return nil}
-        // Browser shortcuts can also open dialogs. Only follow an autocomplete
-        // list anchored near the toolbar, even after the initial arm expires.
-        if source == .browserFocus {
-            guard current.layer==0,current.rect.contains(top.rect),
-                  top.rect.minY-current.rect.minY<=min(120,current.rect.height/4) else{return nil}
+        let pendingChild=unresolved==top.id
+        active=nil;unresolved=nil
+        guard top.pid==current.pid,top.id != current.id else{return nil}
+        let matchesCandidate:Bool = {
+            guard let source,top.layer==0,top.untitled,
+                  top.rect.height<current.rect.height*0.85,top.rect.width<=current.rect.width,
+                  current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return false}
+            // Browser shortcuts can also open dialogs. Only follow an autocomplete
+            // list anchored near the toolbar, even after the initial arm expires.
+            if source == .browserFocus {
+                return current.layer==0 && current.rect.contains(top.rect) &&
+                    top.rect.minY-current.rect.minY<=min(120,current.rect.height/4)
+            }
+            return true
+        }()
+        if matchesCandidate,let source {
+            let result=focus()
+            if result != .child {active=(top.id,source)}
+            if result == .unknown && (newlyOpened || pendingChild) {unresolved=top.id}
+            return result
         }
+        guard pendingChild else{return nil}
         let result=focus()
-        if result != .child {active=(top.id,source)}
-        return result
+        if result == .unknown {unresolved=top.id;return .unknown}
+        return result == .child ? .child:nil
     }
 }
 
@@ -120,32 +146,77 @@ struct DiveSuggestions {
     }
     func disarm(){deadline=0;suggestions.disarm()}
     func stop(){feed?.stop();feed=nil;inspectedSerial=0}
+    private static func axWindow(of element:AXUIElement)->AXUIElement? {
+        if DesktopAX.string(element,"AXRole")=="AXWindow" {return element}
+        if let window=DesktopAX.child(element,"AXWindow") {return window}
+        var current:AXUIElement?=element
+        for _ in 0..<8 {
+            guard let next=current.flatMap({DesktopAX.child($0,"AXParent")}) else{return nil}
+            AXUIElementSetMessagingTimeout(next,0.4)
+            if DesktopAX.string(next,"AXRole")=="AXWindow" {return next}
+            current=next
+        }
+        return nil
+    }
+    private static func matchesFocusedWindow(_ surface:DiveSurface,ax:DesktopAX,focused:AXUIElement)->Bool {
+        let inset=surface.rect.insetBy(dx:min(4,surface.rect.width/4),dy:min(4,surface.rect.height/4))
+        let probes:[(CGFloat,CGFloat)]=[(0.5,0.5),(0.25,0.25),(0.75,0.25),(0.25,0.75),(0.75,0.75),(0.5,0.04),(0.5,0.96),(0.04,0.5),(0.96,0.5)]
+        var tried=0
+        for (fx,fy) in probes {
+            let p=CGPoint(
+                x:min(max(surface.rect.minX+surface.rect.width*fx,inset.minX),inset.maxX),
+                y:min(max(surface.rect.minY+surface.rect.height*fy,inset.minY),inset.maxY)
+            )
+            guard (try? surface.verify(p)) != nil else{continue}
+            tried+=1
+            var hit:AXUIElement?
+            let status=AXUIElementCopyElementAtPosition(ax.root,Float(p.x),Float(p.y),&hit)
+            if status == .cannotComplete {break}
+            guard status == .success,let hit else{if tried>=3 {break};continue}
+            AXUIElementSetMessagingTimeout(hit,0.4)
+            if let hitWindow=axWindow(of:hit) {return CFEqual(hitWindow,focused)}
+            if tried>=3 {break}
+        }
+        return false
+    }
     // A focused child must be observed before it can receive keyboard input.
-    // Consult only the focused window's bounds, never its text or controls.
-    private static func focus(in app:NSRunningApplication,parent:DiveSurface,child:DiveSurface)->DiveSuggestions.Focus {
-        guard AXIsProcessTrusted(),let window=DesktopAX(app).window else{return .unknown}
+    // Consult only the focused window's bounds (and AXWindow identity when
+    // multiple windows share those bounds), never its text or controls.
+    private static func focus(in app:NSRunningApplication,parent:DiveSurface,child:DiveSurface,visible:[DiveSurface])->DiveSuggestions.Focus {
+        guard AXIsProcessTrusted() else{return .unknown}
+        let ax=DesktopAX(app)
+        guard let window=ax.window else{return .unknown}
         AXUIElementSetMessagingTimeout(window,0.4)
         guard let rect=try? ClickMap.rect(window) else{return .unknown}
-        if parent.matches(rect) {return .parent}
-        if child.matches(rect) {return .child}
+        let matching=visible.filter{$0.matches(rect)}
+        if matching.count==1 {
+            if matching[0].id==parent.id {return .parent}
+            if matching[0].id==child.id {return .child}
+            return .unknown
+        }
+        if matching.contains(where:{$0.id==parent.id}),matchesFocusedWindow(parent,ax:ax,focused:window) {return .parent}
+        if matching.contains(where:{$0.id==child.id}),matchesFocusedWindow(child,ax:ax,focused:window) {return .child}
         return .unknown
     }
     @discardableResult func sync()throws->Bool {
         try Self.foreground(app)
         let armed=timeNow()<=deadline
+        let visible=DiveSurface.visible(app,panels:true)
         // Track floating menus only if a dispatched action just opened them
-        // above the current surface. Existing utility panels are never targets.
-        let all=DiveSurface.visible(app,panels:true).filter { candidate in
+        // above the current surface and WindowServer can hit-test them.
+        // Click-through drag previews and existing utility panels are never targets.
+        let all=visible.filter { candidate in
             candidate.layer==0 || stack.contains(candidate.id) ||
             (armed && !known.contains(candidate.id) &&
-             current.rect.insetBy(dx:-24,dy:-24).intersects(candidate.rect))
+             current.rect.insetBy(dx:-24,dy:-24).intersects(candidate.rect) &&
+             candidate.interactive)
         }
         guard let top=all.first else{throw Problem("目标窗口已关闭或最小化。")}
         // Autocomplete lists can be separate layer-zero windows. Keep the frame
         // containing the typed text. Hit testing still rejects covered points.
         let newlyOpened=armed && !known.contains(top.id)
         let focus=all.contains(current) ? suggestions.candidateFocus(top,over:current,newlyOpened:newlyOpened,
-            focus:Self.focus(in:app,parent:current,child:top)):nil
+            focus:Self.focus(in:app,parent:current,child:top,visible:visible)):nil
         if let focus {
             try Self.foreground(app)
             switch focus {

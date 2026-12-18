@@ -122,6 +122,19 @@ extension SchedulerChecks {
             suggestions.disarm()
             guard suggestions.candidateFocus(list,over:main,newlyOpened:false,focus:.child) == .child,
                   suggestions.candidateFocus(list,over:main,newlyOpened:false,focus:.parent)==nil else{throw bad}
+            // A newly opened dialog that gains a title or resizes during AX timeout recovery still resolves.
+            suggestions.arm(try DiveAction(row,goal:"abc"),browser:false)
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.unknown) == .unknown else{throw bad}
+            suggestions.disarm()
+            let grown=DiveSurface(pid:100,id:2,rect:main.rect,layer:0)
+            guard suggestions.candidateFocus(titled,over:main,newlyOpened:false,focus:.unknown) == .unknown,
+                  suggestions.candidateFocus(grown,over:main,newlyOpened:false,focus:.child) == .child,
+                  suggestions.candidateFocus(titled,over:main,newlyOpened:false,focus:.child)==nil else{throw bad}
+            suggestions.arm(try DiveAction(row,goal:"abc"),browser:false)
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.unknown) == .unknown else{throw bad}
+            suggestions.disarm()
+            guard suggestions.candidateFocus(titled,over:main,newlyOpened:false,focus:.parent)==nil,
+                  suggestions.candidateFocus(dialog,over:main,newlyOpened:false,focus:.child)==nil else{throw bad}
         }
         for row in ["hotkey,cmd+s","click,250,18"] {
             suggestions.arm(try DiveAction(row,goal:""),browser:true)
@@ -275,15 +288,20 @@ extension Delegate {
         try await replay(["drag,832,490,862,550","click,493,715"],runner:runner,frame:source)
         guard runner.steps==1 else{throw Problem("Incorrect drag dispatch count.")}
         let panel=try await runner.windows.observe()
-        guard panel.surface.id != source.surface.id,runner.windows.isChild else{throw Problem("Missing drop window.")}
+        guard panel.surface.id != source.surface.id,panel.surface.layer==0,runner.windows.isChild else{
+            throw Problem("Missing drop window or hijacked by drag preview.")
+        }
         do {
             try runner.windows.validate(source)
             throw Problem("Stale drag frame accepted.")
         }catch VisualMiss.changed {}
         try await replay(["click,493,715"],runner:runner,frame:panel)
+        try await Task.sleep(for:.milliseconds(500))
+        let settled=try await runner.windows.observe()
+        guard settled.surface==panel.surface else{throw Problem("Lost drop window after preview faded.")}
         let receipts=try demo.received().split(separator:"\n")
         guard receipts.count==2,receipts.first=="DROP",receipts.last?.hasPrefix("HIT 附录 ")==true else{throw Problem("Unexpected drop receipts.")}
-        print("DROP WINDOW PASS · one drag, fresh panel, stale frame rejected")
+        print("DROP WINDOW PASS · one drag, fresh panel, lingering preview ignored, stale frame rejected")
     }
     private func checkPanels()async throws {
         let demo=DemoWindow()
@@ -309,8 +327,10 @@ extension Delegate {
         let fresh=try await runner.windows.observe()
         guard fresh.surface==panel.surface else{throw Problem("Lost panel after rejected input.")}
         try await replay(["drag,250,750,750,750"],runner:runner,frame:fresh)
+        let afterDrop=try await runner.windows.observe()
+        guard afterDrop.surface==panel.surface else{throw Problem("Lingering drag preview hijacked panel.")}
         guard runner.steps==3,try demo.received()=="DOWN\nDROP\n" else{throw Problem("Unexpected panel drag events.")}
-        print("PANEL INPUT PASS · Find child / protected close / blocked path / drag through preview")
+        print("PANEL INPUT PASS · Find child / protected close / blocked path / lingering preview")
     }
     private func checkMenus()async throws {
         let demo=DemoWindow()
@@ -364,12 +384,43 @@ extension Delegate {
             do {dialog=try await runner.windows.observe();break}
             catch VisualMiss.focus {try await runner.recover(.focus)}
         }
-        guard runner.steps==2,dialog.surface.id != main.surface.id,runner.windows.isChild else{
-            throw Problem("Focused child not observed after AX timeout.")
+        guard runner.steps==2,dialog.surface.id != main.surface.id,!dialog.surface.untitled,runner.windows.isChild else{
+            throw Problem("Focused child not observed after AX timeout and title update.")
         }
         try await replay(["type,d"],runner:runner,frame:dialog)
         guard try demo.received()=="DIALOG\nCHILD d\n" else{throw Problem("Unexpected keyboard input in dialog.")}
-        print("FOCUS INPUT PASS · title change / AX timeout / fresh child before typing")
+        print("FOCUS INPUT PASS · title change / AX timeout + rename / fresh child before typing")
+    }
+    private func checkTwins(backKey:Bool=false)async throws {
+        let demo=DemoWindow()
+        defer{demo.close()}
+        let app=try await demo.open(mode:backKey ? "--twins-back-key":"--twins")
+        let runner=try await fixtureRunner(app)
+        defer{runner.windows.stop();session.cancel()}
+        let main=try await runner.windows.observe()
+        try await replay(["type,G"],runner:runner,frame:main)
+        let stillMain=try await runner.windows.observe()
+        let stacked=DiveSurface.visible(app)
+        guard stacked.first?.id != main.surface.id,
+              stacked.filter({$0.matches(main.rect)}).count==2,
+              stillMain.surface==main.surface,runner.windows.revision==0 else{
+            throw Problem("Stacked identical-rect front window failed focus verification.")
+        }
+        try await replay(["type,l"],runner:runner,frame:stillMain)
+        let afterSwitch=DiveSurface.visible(app)
+        guard afterSwitch.first?.id != main.surface.id,
+              (afterSwitch.dropFirst().first?.id == main.surface.id) == backKey else{
+            throw Problem("Unexpected twin window z-order before blocked input.")
+        }
+        do {
+            try await replay(["type,ide"],runner:runner,frame:stillMain)
+            throw Problem("Dispatched keyboard input to wrong identical-rect window.")
+        }catch VisualMiss.focus {try await runner.recover(.focus)}
+        let received=try demo.received()
+        guard runner.steps==2,received=="FRONT_OK\nFRONT_TYPED Gl\n" else{
+            throw Problem("Unexpected twin-window receipts: "+received)
+        }
+        print("TWIN WINDOW PASS ·",backKey ? "front-occluding back-key blocked":"front-key allowed / occluded-twin blocked")
     }
     func diveLocal()async {
         let demo=DemoWindow()
@@ -378,6 +429,8 @@ extension Delegate {
             try await checkPanels()
             try await checkMenus()
             try await checkFocus()
+            try await checkTwins()
+            try await checkTwins(backKey:true)
             let app=try await demo.open(mode:"--ax-window")
             let runner=try await fixtureRunner(app)
             defer{runner.windows.stop();demo.close()}

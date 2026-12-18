@@ -99,7 +99,7 @@ app.setActivationPolicy(.regular)
 let w=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
 w.title="Glide Target";w.center()
 // The replay pins the first frame. Do not sample a launch animation mid-resize.
-if ["--ax-drag","--ax-window","--panels","--menus","--focus"].contains(CommandLine.arguments.dropFirst().first ?? "") {w.animationBehavior = .none}
+if ["--ax-drag","--ax-window","--panels","--menus","--focus","--twins","--twins-back-key"].contains(CommandLine.arguments.dropFirst().first ?? "") {w.animationBehavior = .none}
 final class EditorFixture:NSView {
     let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
     let result=NSTextField(labelWithString:"暂无预览")
@@ -163,9 +163,9 @@ final class FocusFixture:NSView,NSTextFieldDelegate {
             host.title=""
             let list=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
             list.animationBehavior = .none;list.level = .normal
-            popup=list;list.orderFront(nil)
+            popup=list;host.addChildWindow(list,ordered:.above)
         case "Gl":
-            popup?.orderOut(nil)
+            if let old=popup {host.removeChildWindow(old);old.orderOut(nil)}
             let dialog=NSWindow(contentRect:rect,styleMask:[.titled,.closable],backing:.buffered,defer:false)
             let next=NSTextField(frame:NSRect(x:20,y:75,width:360,height:30))
             next.delegate=self;dialog.contentView?.addSubview(next)
@@ -174,6 +174,7 @@ final class FocusFixture:NSView,NSTextFieldDelegate {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.06) {
                 if dialog.isKeyWindow {print("DIALOG");fflush(stdout)}
                 Thread.sleep(forTimeInterval:1.2)
+                dialog.title="Confirm"
             }
         default:print("UNEXPECTED",input.stringValue);fflush(stdout)
         }
@@ -183,6 +184,65 @@ if CommandLine.arguments.contains("--focus") {
     let scene=FocusFixture(frame:w.contentView!.bounds)
     w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
     DispatchQueue.main.asyncAfter(deadline:.now()+0.2){scene.start();print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+45){exit(2)}
+    app.run()
+    exit(0)
+}
+// Two identical-frame windows stacked in the same app. First keep focus on the
+// front window with an untitled layer-0 popup; then move the twin forward as
+// key window under the popup to verify input never leaks to the wrong window.
+final class TwinFixture:NSView,NSTextFieldDelegate {
+    let inputA=NSTextField(frame:NSRect(x:40,y:180,width:380,height:32))
+    let inputB=NSTextField(frame:NSRect(x:40,y:180,width:380,height:32))
+    private var twin:NSWindow?
+    private var popup:NSPanel?
+    func start() {
+        guard let host=window else{return}
+        inputA.delegate=self;addSubview(inputA)
+        let other=NSWindow(contentRect:host.contentRect(forFrameRect:host.frame),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        other.title="Glide Twin";other.animationBehavior = .none
+        other.setFrame(host.frame,display:false)
+        inputB.delegate=self;other.contentView?.addSubview(inputB)
+        twin=other
+        other.orderFront(nil)
+        host.makeKeyAndOrderFront(nil);host.makeFirstResponder(inputA)
+        other.order(.below,relativeTo:host.windowNumber)
+    }
+    func controlTextDidChange(_ notification:Notification) {
+        guard let host=window,let field=notification.object as? NSTextField else{return}
+        if field === inputB {print("TWIN_LEAK",inputB.stringValue);fflush(stdout);return}
+        let rect=NSRect(x:host.frame.minX+65,y:host.frame.maxY-195,width:460,height:135)
+        switch inputA.stringValue {
+        case "G":
+            let list=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            list.animationBehavior = .none;list.level = .normal
+            popup=list;host.addChildWindow(list,ordered:.above)
+            print("FRONT_OK");fflush(stdout)
+        case "Gl":
+            print("FRONT_TYPED",inputA.stringValue);fflush(stdout)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.04) { [self] in
+                if CommandLine.arguments.contains("--twins-back-key") {
+                    twin?.makeKey()
+                    twin?.makeFirstResponder(inputB)
+                    twin?.order(.below,relativeTo:host.windowNumber)
+                } else {
+                    if let list=popup {host.removeChildWindow(list)}
+                    twin?.makeKeyAndOrderFront(nil)
+                    twin?.makeFirstResponder(inputB)
+                    if let list=popup {twin?.addChildWindow(list,ordered:.above)}
+                }
+            }
+        default:print("UNEXPECTED",inputA.stringValue);fflush(stdout)
+        }
+    }
+}
+if CommandLine.arguments.contains("--twins") || CommandLine.arguments.contains("--twins-back-key") {
+    let scene=TwinFixture(frame:w.contentView!.bounds)
+    w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
+        scene.start()
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.1){print("READY");fflush(stdout)}
+    }
     DispatchQueue.main.asyncAfter(deadline:.now()+45){exit(2)}
     app.run()
     exit(0)
@@ -232,7 +292,8 @@ final class PanelFixture:NSView {
             return
         }
         print(preview?.isVisible==true && dragged && event.locationInWindow.x>bounds.width*0.7 ? "DROP":"UNEXPECTED CLICK")
-        preview?.orderOut(nil)
+        let lingering=preview;preview=nil
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.65){lingering?.orderOut(nil)}
         fflush(stdout)
     }
     @objc func choose(_ item:NSMenuItem){
@@ -299,6 +360,15 @@ final class AXCourse:NSView {
         if b.title=="目录" {openDetail()}
     }
     private var dragged=false
+    private var preview:NSPanel?
+    override func mouseDown(with event:NSEvent) {
+        dragged=false
+        guard CommandLine.arguments.contains("--ax-drag"),let host=window else{return}
+        let rect=NSRect(x:host.frame.minX+65,y:host.frame.minY+40,width:155,height:48)
+        let box=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        box.level = .floating;box.ignoresMouseEvents=true;box.animationBehavior = .none
+        preview=box;box.orderFront(nil)
+    }
     override func mouseDragged(with event:NSEvent) {
         if CommandLine.arguments.contains("--ax-drag") {dragged=true}
     }
@@ -307,6 +377,8 @@ final class AXCourse:NSView {
         dragged=false
         print("DROP");fflush(stdout)
         openDetail()
+        let lingering=preview;preview=nil
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.65){lingering?.orderOut(nil)}
     }
     private func openDetail(){
         let next=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)

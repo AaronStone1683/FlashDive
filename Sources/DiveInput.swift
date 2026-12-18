@@ -71,7 +71,13 @@ enum DivePointer:String,CaseIterable {
         guard AXUIElementCopyElementAtPosition(DesktopAX(app).root,Float(p.x),Float(p.y),&hit) == .success,
               let hit else{return false}
         AXUIElementSetMessagingTimeout(hit,0.4)
-        return DesktopAX.string(hit,"AXRole")=="AXMenuItem"
+        let role=DesktopAX.string(hit,"AXRole")
+        if role=="AXMenuItem" {return true}
+        if ["AXStaticText","AXImage"].contains(role),let parent=DesktopAX.child(hit,"AXParent") {
+            AXUIElementSetMessagingTimeout(parent,0.4)
+            return DesktopAX.string(parent,"AXRole")=="AXMenuItem"
+        }
+        return false
     }
     func coordinate(_ args:[String],at i:Int,in rect:CGRect)throws->CGPoint {
         guard args.indices.contains(i+1),let x=Int(args[i]),let y=Int(args[i+1]) else{throw Problem("坐标无效。")}
