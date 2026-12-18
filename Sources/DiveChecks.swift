@@ -85,11 +85,19 @@ extension SchedulerChecks {
               try !allowed("drag,500,500,28,53",level:.floating,name:nil),
               try !allowed("click,28,53",level:.popUpMenu,name:nil),
               try !allowed("click,28,53",level:.popUpMenu,name:"Tools"),
-              try allowed("click,28,40",level:.popUpMenu,name:""),
+              try !allowed("click,28,53",level:.popUpMenu,name:""),
+              try allowed("click,500,40",level:.popUpMenu,name:""),
+              try WindowAction.point(20,10,in:main.rect,borderless:true).y>main.rect.minY+4,
               try !allowed("click,28,10",level:.popUpMenu,name:"") else{throw bad}
-        print("PANEL GUARD PASS · floating controls / menu first row / drag endpoint")
+        print("PANEL GUARD PASS · floating controls / unconfirmed menu / drag endpoint")
 
         let box=CGRect(x:99,y:58,width:1350,height:138)
+        let renamed=DiveSurface(pid:main.pid,id:main.id,rect:main.rect,layer:main.layer,untitled:true)
+        guard renamed==main,
+              DiveSurface(pid:101,id:main.id,rect:main.rect,layer:0) != main,
+              DiveSurface(pid:main.pid,id:2,rect:main.rect,layer:0) != main,
+              DiveSurface(pid:main.pid,id:main.id,rect:main.rect.offsetBy(dx:1,dy:0),layer:0) != main,
+              DiveSurface(pid:main.pid,id:main.id,rect:main.rect,layer:3) != main else{throw bad}
         let list=DiveSurface(pid:100,id:2,rect:box,layer:0,untitled:true)
         let titled=DiveSurface(pid:100,id:2,rect:box,layer:0)
         let dialog=DiveSurface(pid:100,id:3,rect:CGRect(x:350,y:300,width:460,height:192),layer:0,untitled:true)
@@ -97,24 +105,27 @@ extension SchedulerChecks {
         for row in ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"] {
             let action=try DiveAction(row,goal:"")
             suggestions.arm(action,browser:false)
-            guard !suggestions.suppress(list,over:main,newlyOpened:true,focused:false) else{throw bad}
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.parent)==nil else{throw bad}
             suggestions.arm(action,browser:true)
-            guard !suggestions.suppress(list,over:main,newlyOpened:false,focused:false),
-                  !suggestions.suppress(dialog,over:main,newlyOpened:true,focused:false),
-                  suggestions.suppress(list,over:main,newlyOpened:true,focused:false) else{throw bad}
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:false,focus:.parent)==nil,
+                  suggestions.candidateFocus(dialog,over:main,newlyOpened:true,focus:.parent)==nil,
+                  suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.parent) == .parent else{throw bad}
             suggestions.disarm()
-            guard suggestions.suppress(list,over:main,newlyOpened:false,focused:false),
-                  !suggestions.suppress(titled,over:main,newlyOpened:false,focused:false) else{throw bad}
+            guard suggestions.candidateFocus(list,over:renamed,newlyOpened:false,focus:.unknown) == .unknown,
+                  suggestions.candidateFocus(list,over:renamed,newlyOpened:false,focus:.parent) == .parent,
+                  suggestions.candidateFocus(titled,over:renamed,newlyOpened:false,focus:.parent)==nil else{throw bad}
         }
         for row in ["type,abc","paste,abc"] {
             suggestions.arm(try DiveAction(row,goal:"abc"),browser:false)
-            guard !suggestions.suppress(titled,over:main,newlyOpened:true,focused:false),
-                  suggestions.suppress(list,over:main,newlyOpened:true,focused:false),
-                  !suggestions.suppress(list,over:main,newlyOpened:false,focused:true) else{throw bad}
+            guard suggestions.candidateFocus(titled,over:main,newlyOpened:true,focus:.parent)==nil,
+                  suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.unknown) == .unknown else{throw bad}
+            suggestions.disarm()
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:false,focus:.child) == .child,
+                  suggestions.candidateFocus(list,over:main,newlyOpened:false,focus:.parent)==nil else{throw bad}
         }
         for row in ["hotkey,cmd+s","click,250,18"] {
             suggestions.arm(try DiveAction(row,goal:""),browser:true)
-            guard !suggestions.suppress(list,over:main,newlyOpened:true,focused:false) else{throw bad}
+            guard suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.parent)==nil else{throw bad}
         }
         print("AUTOCOMPLETE PASS · browser shortcuts / text / focused and titled children")
     }
@@ -299,13 +310,74 @@ extension Delegate {
         guard fresh.surface==panel.surface else{throw Problem("Lost panel after rejected input.")}
         try await replay(["drag,250,750,750,750"],runner:runner,frame:fresh)
         guard runner.steps==3,try demo.received()=="DOWN\nDROP\n" else{throw Problem("Unexpected panel drag events.")}
-        print("PANEL INPUT PASS · Find child / protected close / blocked path / one drag")
+        print("PANEL INPUT PASS · Find child / protected close / blocked path / drag through preview")
+    }
+    private func checkMenus()async throws {
+        let demo=DemoWindow()
+        defer{demo.close()}
+        let app=try await demo.open(mode:"--menus")
+        let runner=try await fixtureRunner(app)
+        defer{runner.windows.stop();session.cancel()}
+        let main=try await runner.windows.observe()
+        try await replay(["hotkey,cmd+f"],runner:runner,frame:main)
+        let panel=try await runner.windows.observe()
+        guard panel.surface.layer==Int(NSWindow.Level.popUpMenu.rawValue),panel.surface.untitled else{
+            throw Problem("Missing untitled menu-level utility panel.")
+        }
+        try await replay(["click,28,53"],runner:runner,frame:panel)
+        guard runner.steps==1,runner.reason.contains("窗口控制按钮") else{throw Problem("Untitled panel close button accepted.")}
+        try await replay(["click,500,500"],runner:runner,frame:panel)
+        let menu=try await runner.windows.observe()
+        guard menu.surface.id != panel.surface.id,menu.surface.layer>=panel.surface.layer else{throw Problem("Missing menu.")}
+        // The same 13pt offset that hits the close button above hits a real menu item here.
+        let x=Int((13000/menu.rect.width).rounded()),y=Int((13000/menu.rect.height).rounded())
+        try await replay(["click,\(x),\(y)"],runner:runner,frame:menu)
+        // NSMenu sends its action after the dismissal animation. Reading the
+        // receipts terminates the fixture, so wait for the action to hide its panel.
+        for _ in 0..<20 {
+            if !DiveSurface.visible(app,panels:true).contains(panel.surface) {break}
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        guard runner.steps==3,try demo.received()=="MENU 1\n" else{throw Problem("First menu item not selected.")}
+        print("MENU INPUT PASS · untitled close blocked / first menu item selected")
+    }
+    private func checkFocus()async throws {
+        let demo=DemoWindow()
+        defer{demo.close()}
+        let app=try await demo.open(mode:"--focus")
+        let runner=try await fixtureRunner(app)
+        defer{runner.windows.stop();session.cancel()}
+        let main=try await runner.windows.observe()
+        try await replay(["type,G"],runner:runner,frame:main)
+        let renamed=try await runner.windows.observe()
+        let visible=DiveSurface.visible(app)
+        guard !main.surface.untitled,visible.first?.id != main.surface.id,
+              visible.contains(where:{$0==main.surface && $0.untitled}),
+              renamed.surface==main.surface,runner.windows.revision==0 else{throw Problem("Title change lost the main window.")}
+        try await replay(["type,l"],runner:runner,frame:renamed)
+        do {
+            try await replay(["type,ide"],runner:runner,frame:renamed)
+            throw Problem("Dispatched input without confirmed keyboard focus.")
+        }catch VisualMiss.focus {try await runner.recover(.focus)}
+        let dialog:DiveObservation
+        while true {
+            do {dialog=try await runner.windows.observe();break}
+            catch VisualMiss.focus {try await runner.recover(.focus)}
+        }
+        guard runner.steps==2,dialog.surface.id != main.surface.id,runner.windows.isChild else{
+            throw Problem("Focused child not observed after AX timeout.")
+        }
+        try await replay(["type,d"],runner:runner,frame:dialog)
+        guard try demo.received()=="DIALOG\nCHILD d\n" else{throw Problem("Unexpected keyboard input in dialog.")}
+        print("FOCUS INPUT PASS · title change / AX timeout / fresh child before typing")
     }
     func diveLocal()async {
         let demo=DemoWindow()
         do {
             try await checkDropWindow()
             try await checkPanels()
+            try await checkMenus()
+            try await checkFocus()
             let app=try await demo.open(mode:"--ax-window")
             let runner=try await fixtureRunner(app)
             defer{runner.windows.stop();demo.close()}

@@ -6,6 +6,7 @@ enum VisualMiss:String,LocalizedError {
     case changed="目标窗口或画面已更新"
     case covered="目标落点被其他窗口遮挡"
     case pixels="落点附近画面已变化"
+    case focus="暂时无法确认键盘焦点所在的窗口"
     var errorDescription:String? {rawValue}
 }
 
@@ -13,7 +14,14 @@ struct DiveSurface:Equatable {
     let pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int
     // Keep only the empty-name signal locally. A missing name is inconclusive.
     let untitled:Bool
-    var borderlessMenu:Bool {untitled && layer==Int(NSWindow.Level.popUpMenu.rawValue)}
+    // A title change can affect popup classification, but not the pinned frame.
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.pid==rhs.pid && lhs.id==rhs.id && lhs.layer==rhs.layer && lhs.rect==rhs.rect
+    }
+    func matches(_ frame:CGRect)->Bool {
+        abs(frame.minX-rect.minX)<2 && abs(frame.minY-rect.minY)<2 &&
+        abs(frame.width-rect.width)<2 && abs(frame.height-rect.height)<2
+    }
     init(pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int,untitled:Bool=false) {
         self.pid=pid;self.id=id;self.rect=rect;self.layer=layer
         self.untitled=untitled
@@ -50,7 +58,8 @@ struct DiveObservation {
 }
 
 struct DiveSuggestions {
-    enum Source {case text,browserFocus}
+    private enum Source {case text,browserFocus}
+    enum Focus {case parent,child,unknown}
     private var pending:Source?
     private var active:(id:CGWindowID,source:Source)?
 
@@ -60,21 +69,23 @@ struct DiveSuggestions {
         else {pending=nil}
     }
     mutating func disarm(){pending=nil}
-    mutating func suppress(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focused:@autoclosure ()->Bool)->Bool {
+    // nil means the window is not a suggestion candidate. If AX times out,
+    // remember only this candidate so a retry can resolve it after disarming.
+    mutating func candidateFocus(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focus:@autoclosure ()->Focus)->Focus? {
         let source=active?.id==top.id ? active?.source : (newlyOpened ? pending:nil)
         active=nil
         guard let source,top.pid==current.pid,top.id != current.id,top.layer==0,top.untitled,
               top.rect.height<current.rect.height*0.85,top.rect.width<=current.rect.width,
-              current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return false}
+              current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return nil}
         // Browser shortcuts can also open dialogs. Only follow an autocomplete
         // list anchored near the toolbar, even after the initial arm expires.
         if source == .browserFocus {
             guard current.layer==0,current.rect.contains(top.rect),
-                  top.rect.minY-current.rect.minY<=min(120,current.rect.height/4) else{return false}
+                  top.rect.minY-current.rect.minY<=min(120,current.rect.height/4) else{return nil}
         }
-        guard !focused() else{return false}
-        active=(top.id,source)
-        return true
+        let result=focus()
+        if result != .child {active=(top.id,source)}
+        return result
     }
 }
 
@@ -111,10 +122,13 @@ struct DiveSuggestions {
     func stop(){feed?.stop();feed=nil;inspectedSerial=0}
     // A focused child must be observed before it can receive keyboard input.
     // Consult only the focused window's bounds, never its text or controls.
-    private static func focused(_ surface:DiveSurface,in app:NSRunningApplication)->Bool {
-        guard AXIsProcessTrusted(),let window=DesktopAX(app).window,let rect=try? ClickMap.rect(window) else{return false}
-        return abs(rect.minX-surface.rect.minX)<2 && abs(rect.minY-surface.rect.minY)<2 &&
-               abs(rect.width-surface.rect.width)<2 && abs(rect.height-surface.rect.height)<2
+    private static func focus(in app:NSRunningApplication,parent:DiveSurface,child:DiveSurface)->DiveSuggestions.Focus {
+        guard AXIsProcessTrusted(),let window=DesktopAX(app).window else{return .unknown}
+        AXUIElementSetMessagingTimeout(window,0.4)
+        guard let rect=try? ClickMap.rect(window) else{return .unknown}
+        if parent.matches(rect) {return .parent}
+        if child.matches(rect) {return .child}
+        return .unknown
     }
     @discardableResult func sync()throws->Bool {
         try Self.foreground(app)
@@ -130,10 +144,17 @@ struct DiveSuggestions {
         // Autocomplete lists can be separate layer-zero windows. Keep the frame
         // containing the typed text. Hit testing still rejects covered points.
         let newlyOpened=armed && !known.contains(top.id)
-        if all.contains(current),suggestions.suppress(top,over:current,newlyOpened:newlyOpened,focused:Self.focused(top,in:app)) {
-            return false
+        let focus=all.contains(current) ? suggestions.candidateFocus(top,over:current,newlyOpened:newlyOpened,
+            focus:Self.focus(in:app,parent:current,child:top)):nil
+        if let focus {
+            try Self.foreground(app)
+            switch focus {
+            case .parent:return false
+            case .unknown:throw VisualMiss.focus
+            case .child:break
+            }
         }
-        if top==current {return false}
+        if top==current {current=top;return false}
         let ids=Set(all.map(\.id))
         if top.id != current.id {
             if let index=stack.lastIndex(of:top.id),
@@ -141,7 +162,7 @@ struct DiveSuggestions {
                 // Closing a sheet may dismiss several nested popovers at once.
                 stack.removeSubrange((index+1)...)
             }else{
-                guard newlyOpened,stack.count<5 else{
+                guard newlyOpened || focus == .child,stack.count<5 else{
                     throw Problem("切换到无关窗口，已停止。")
                 }
                 stack.append(top.id)
@@ -157,9 +178,7 @@ struct DiveSuggestions {
             let next=Feed()
             do {
                 try await next.start(app.processIdentifier,pinned:target.id,layer:target.layer)
-                guard next.owner==target.pid,next.windowID==target.id,
-                      abs(next.rect.minX-target.rect.minX)<2,abs(next.rect.minY-target.rect.minY)<2,
-                      abs(next.rect.width-target.rect.width)<2,abs(next.rect.height-target.rect.height)<2 else{throw VisualMiss.changed}
+                guard next.owner==target.pid,next.windowID==target.id,target.matches(next.rect) else{throw VisualMiss.changed}
                 feed=next
             } catch {next.stop();throw error}
         }

@@ -63,9 +63,26 @@ enum DivePointer:String,CaseIterable {
         defer{IOServiceClose(port)}
         return IOHIDSetMouseLocation(port,Int32(p.x),Int32(p.y))==KERN_SUCCESS
     }
+    // A closable panel can use the popup menu level and have an empty title.
+    // Only a positive hit on a menu item may relax the title-bar guard.
+    private func menuItem(at p:CGPoint)->Bool {
+        guard app.processIdentifier==surface.pid,AXIsProcessTrusted(),(try? surface.verify(p)) != nil else{return false}
+        var hit:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(DesktopAX(app).root,Float(p.x),Float(p.y),&hit) == .success,
+              let hit else{return false}
+        AXUIElementSetMessagingTimeout(hit,0.4)
+        return DesktopAX.string(hit,"AXRole")=="AXMenuItem"
+    }
     func coordinate(_ args:[String],at i:Int,in rect:CGRect)throws->CGPoint {
         guard args.indices.contains(i+1),let x=Int(args[i]),let y=Int(args[i+1]) else{throw Problem("坐标无效。")}
-        return try WindowAction.point(x,y,in:rect,borderless:surface.borderlessMenu)
+        do {return try WindowAction.point(x,y,in:rect)}
+        catch let rejected as DivePointRejected {
+            // A menu opened over a menu-level panel is one level higher.
+            guard surface.untitled,surface.layer>=Int(NSWindow.Level.popUpMenu.rawValue) else{throw rejected}
+            let point=try WindowAction.point(x,y,in:rect,borderless:true)
+            guard menuItem(at:point) else{throw rejected}
+            return point
+        }
     }
     func preflight(_ action:DiveAction,in rect:CGRect)throws {
         guard action.point else{return}
@@ -142,7 +159,12 @@ enum DivePointer:String,CaseIterable {
             defer{mouse(.leftMouseUp,last)}
             for next in path {
                 try await Task.sleep(for:.milliseconds(12))
-                guard try !windows.sync(),windows.current==surface else{throw Problem("拖动期间窗口发生变化，已松开鼠标。")}
+                // A mouse-down may create a click-through drag preview. Keep
+                // the original window pinned until mouse-up, even on panels.
+                try DiveWindows.foreground(app)
+                guard windows.current==surface,DiveSurface.visible(app,panels:true).contains(surface) else{
+                    throw Problem("拖动期间窗口发生变化，已松开鼠标。")
+                }
                 do{try surface.verify(next)}catch{throw Problem("拖动路径被遮挡，已松开鼠标。")}
                 mouse(.leftMouseDragged,next);last=next
             }
