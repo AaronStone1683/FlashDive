@@ -5,7 +5,7 @@ enum CodexBridge {
     static let model="codex-local"
     static let base="http://127.0.0.1:8317/v1"
     static let chat=base+"/chat/completions"
-    static let missing="未读到 CodexBridge/key，请检查本机桥接服务的密钥文件。"
+    static let missing="未读到有效的 CodexBridge/key（需当前用户 0600 权限），请检查本机桥接服务的密钥文件。"
     static let keyFile=FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/CodexBridge/key")
 
@@ -71,6 +71,7 @@ enum CodexBridge {
         req.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
         let bytes:URLSession.AsyncBytes,response:URLResponse
         do{(bytes,response)=try await transport.bytes(for:req)}catch{throw connection(error)}
+        defer{bytes.task.cancel()}
         let code=(response as? HTTPURLResponse)?.statusCode ?? 0
         guard code==200 else{throw failure(code)}
         if response.expectedContentLength>Int64(maxCheckBytes) {

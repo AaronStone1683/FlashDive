@@ -3,6 +3,8 @@ import Security
 
 // Use the login keychain's default access control for the creating signed app.
 // Keep both providers in one item so a failed write cannot split an update.
+// Data Protection Keychain (and kSecAttrAccessible) is intentionally not enabled
+// because local self-signed installs lack Apple-provisioned entitlements (-34018).
 struct ProviderKeys:Codable,Equatable {
     let ark:String
     let jev:String
@@ -13,6 +15,11 @@ struct ProviderKeys:Codable,Equatable {
     static var supported:Bool {local || Bundle.main.bundleIdentifier=="dev.glide.macos"}
     static func validKey(_ value:String)->Bool {
         value.utf8.count<=2048 && value.utf8.allSatisfy{(33...126).contains($0)}
+    }
+    var valid:Bool {
+        guard Self.validKey(ark),Self.validKey(jev) else{return false}
+        if let invite {return ark.isEmpty && jev.isEmpty && InvitePack.normalize(invite)==invite}
+        return !ark.isEmpty
     }
     private static var query:[String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
@@ -32,25 +39,21 @@ struct ProviderKeys:Codable,Equatable {
         let status=SecItemCopyMatching(request as CFDictionary,&result)
         if status==errSecItemNotFound {return nil}
         try checked(status)
-        guard let data=result as? Data,let saved=try? JSONDecoder().decode(Self.self,from:data) else{
+        guard let data=result as? Data,let saved=try? JSONDecoder().decode(Self.self,from:data),saved.valid else{
             throw Problem("Cannot read saved Glide keys.")
         }
         return saved
     }
     func save(replace:Bool)throws {
-        guard Self.supported,!empty else{throw Problem("Cannot save keys in this session.")}
+        guard Self.supported,!empty,valid else{throw Problem("Cannot save keys in this session.")}
         let data=try JSONEncoder().encode(self)
         var item=Self.query
         item[kSecAttrLabel as String]="Glide – Access"
-        item[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        item[kSecAttrSynchronizable as String]=kCFBooleanFalse as Any
         item[kSecValueData as String]=data
         let status=SecItemAdd(item as CFDictionary,nil)
         if status==errSecDuplicateItem && replace {
             let update:[String:Any]=[
-                kSecValueData as String:data,
-                kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                kSecAttrSynchronizable as String:kCFBooleanFalse as Any
+                kSecValueData as String:data
             ]
             try Self.checked(SecItemUpdate(Self.query as CFDictionary,update as CFDictionary))
         }else{try Self.checked(status)}

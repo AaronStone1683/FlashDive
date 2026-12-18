@@ -46,7 +46,8 @@ extension Ark {
             guard let choices=rawChoices,choices.count<=1 else{throw bad}
             modelID=id
             guard let choice=choices.first else{return nil}
-            guard !stopped,choice["index"] as? Int==0,let delta=choice["delta"] as? Object,
+            guard !stopped,Ark.exactInt(choice["index"])==0,let delta=choice["delta"] as? Object,
+                  Ark.isAbsent(delta["role"]) || delta["role"] is String,
                   Ark.isAbsent(delta["tool_calls"]),Ark.isAbsent(delta["function_call"]),Ark.isAbsent(delta["refusal"]) else{throw bad}
             var added:String?
             if let chunk=delta["content"],!(chunk is NSNull) {
@@ -81,6 +82,7 @@ extension Ark {
     private static func readPlan(_ request:URLRequest,_ expected:String,_ client:URLSession,_ progress:@MainActor (String)->Void,_ onText:((String)throws->Void)?)async throws->(String,PlanTiming) {
         let start=timeNow()
         let (bytes,response)=try await client.bytes(for:request)
+        defer{bytes.task.cancel()}
         let headers=timeNow()-start
         let http=(response as? HTTPURLResponse)?.statusCode ?? 0
         if expected==CodexBridge.model,http != 200 {throw CodexBridge.failure(http)}

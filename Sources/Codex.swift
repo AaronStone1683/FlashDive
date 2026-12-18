@@ -137,16 +137,21 @@ import Darwin
         },onCancel:{Task{@MainActor [weak self] in if self?.requestID==token {self?.stop(CancellationError())}}})
     }
     private func launch() throws {
+        teardownProcess()
         guard let exe=Self.executable else {throw Problem("未找到 Codex。请安装并登录新版 ChatGPT 或 Codex CLI。")}
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("Glide-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         folder=dir
         let p=Process(),stdin=Pipe(),stdout=Pipe()
+        let writeHandle=stdin.fileHandleForWriting
+        guard fcntl(writeHandle.fileDescriptor,F_SETNOSIGPIPE,1) != -1 else {
+            throw Problem("无法初始化 Codex 通信管道。")
+        }
         p.executableURL=exe;p.currentDirectoryURL=dir
         p.arguments=["app-server","--stdio"]+["shell_tool","unified_exec","apps","plugins","multi_agent","hooks"].flatMap{["--disable",$0]}
         p.environment=Self.childEnvironment();p.standardInput=stdin;p.standardOutput=stdout;p.standardError=FileHandle.nullDevice
         try p.run()
-        server=p;writer=stdin.fileHandleForWriting;initialized=false
+        server=p;writer=writeHandle;initialized=false
         let stream=stdout.fileHandleForReading
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
             while true {
@@ -284,7 +289,7 @@ import Darwin
         let old=waiter;waiter=nil;requestID=nil;timer?.cancel();timer=nil
         threadID="";finalText="";input=[];return old
     }
-    func stop(_ error:Error=CancellationError()){
+    private func teardownProcess(){
         let p=server;server=nil
         idle?.cancel();idle=nil
         let handle=writer;writer=nil
@@ -300,6 +305,9 @@ import Darwin
         }
         if let folder {try? FileManager.default.removeItem(at:folder);self.folder=nil}
         pending.removeAll();buffer=Data();initialized=false
+    }
+    func stop(_ error:Error=CancellationError()){
+        teardownProcess()
         clear()?.resume(throwing:error)
     }
 }

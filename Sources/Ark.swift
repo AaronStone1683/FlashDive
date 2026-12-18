@@ -15,14 +15,19 @@ enum Ark {
         value == nil || value is NSNull
     }
 
+    static func exactInt(_ value:Any?)->Int? {
+        guard let number=value as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let integer=value as? Int else{return nil}
+        return integer
+    }
+
     static func decodeAction(_ call:Object)throws -> Object {
         guard call["type"] as? String == "function",
               let fn=call["function"] as? Object,fn["name"] as? String=="browse",
               let raw=fn["arguments"] as? String,raw.utf8.count<=512,
               let args=(try? JSONSerialization.jsonObject(with:Data(raw.utf8))) as? Object,
               args.count==2,let verb=args["action"] as? String,
-              let number=args["index"] as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),
-              let index=args["index"] as? Int,
+              let index=exactInt(args["index"]),
               (["open","target"].contains(verb) && (1...WebPolicy.choices).contains(index)) || (verb=="observe" && index==0)
         else {throw Problem("DeepSeek 返回了无效的浏览动作，已停止。")}
         return args
@@ -34,42 +39,66 @@ enum Ark {
         private var sawType=false
         private(set) var finished=false
         private var size=0
+        private var modelID:String?
 
         mutating func consume(_ payload:String)throws {
             size+=payload.utf8.count
             guard size<=512_000,let event=try JSONSerialization.jsonObject(with:Data(payload.utf8)) as? Object,
-                  let model=event["model"] as? String,accepts(model),
+                  let model=event["model"] as? String,accepts(model),modelID==nil || modelID==model,
                   Ark.isAbsent(event["error"])
             else {throw Problem("方舟流格式或模型不匹配。")}
             let rawChoices:[Object]?=(finished && Ark.isAbsent(event["choices"])) ? [] : event["choices"] as? [Object]
             guard let choices=rawChoices,choices.count<=1 else {throw Problem("方舟流格式或模型不匹配。")}
+            modelID=model
             guard let choice=choices.first else{return}
-            guard !finished,(choice["index"] as? Int ?? 0)==0 else{throw Problem("模型返回了多条动作。")}
-            if let delta=choice["delta"] as? Object {
-                guard Ark.isAbsent(delta["function_call"]),Ark.isAbsent(delta["refusal"]) else {
-                    throw Problem("方舟流格式或模型不匹配。")
-                }
-                if !Ark.isAbsent(delta["tool_calls"]) {
-                    guard let calls=delta["tool_calls"] as? [Object] else{throw Problem("只允许单个工具调用。")}
-                    if !calls.isEmpty {
-                        guard calls.count==1,let call=calls.first,call["index"] as? Int==0,
-                              let fn=call["function"] as? Object else{throw Problem("只允许单个工具调用。")}
-                        if let type=call["type"] as? String {
+            guard !finished,Ark.exactInt(choice["index"])==0 else{throw Problem("模型返回了多条动作。")}
+            let delta:Object
+            if Ark.isAbsent(choice["delta"]) {
+                delta=[:]
+            } else if let obj=choice["delta"] as? Object {
+                delta=obj
+            } else {
+                throw Problem("方舟流格式或模型不匹配。")
+            }
+            guard Ark.isAbsent(delta["function_call"]),Ark.isAbsent(delta["refusal"]),
+                  Ark.isAbsent(delta["role"]) || delta["role"] is String,
+                  Ark.isAbsent(delta["content"]) || delta["content"] is String else {
+                throw Problem("方舟流格式或模型不匹配。")
+            }
+            if !Ark.isAbsent(delta["tool_calls"]) {
+                guard let calls=delta["tool_calls"] as? [Object],calls.count<=1 else{throw Problem("只允许单个工具调用。")}
+                if let call=calls.first {
+                    guard Ark.exactInt(call["index"])==0,
+                          let fn=call["function"] as? Object else{throw Problem("只允许单个工具调用。")}
+                    if !Ark.isAbsent(call["type"]) {
+                        guard let type=call["type"] as? String else{throw Problem("方舟流格式或模型不匹配。")}
+                        if !type.isEmpty {
                             guard type=="function" else{throw Problem("未知的工具类型。")}
                             sawType=true
                         }
-                        if let part=call["id"] as? String,!part.isEmpty {
+                    }
+                    if !Ark.isAbsent(call["id"]) {
+                        guard let part=call["id"] as? String else{throw Problem("方舟流格式或模型不匹配。")}
+                        if !part.isEmpty {
                             guard id.isEmpty || id==part else{throw Problem("工具编号变化。")}
                             id=part
                         }
-                        name+=fn["name"] as? String ?? ""
-                        arguments+=fn["arguments"] as? String ?? ""
+                    }
+                    if !Ark.isAbsent(fn["name"]) {
+                        guard let part=fn["name"] as? String else{throw Problem("方舟流格式或模型不匹配。")}
+                        name+=part
+                        guard name.utf8.count<=64 else{throw Problem("方舟流格式或模型不匹配。")}
+                    }
+                    if !Ark.isAbsent(fn["arguments"]) {
+                        guard let part=fn["arguments"] as? String else{throw Problem("方舟流格式或模型不匹配。")}
+                        arguments+=part
                         guard arguments.utf8.count<=512 else{throw Problem("动作参数过长。")}
                     }
                 }
             }
-            if let reason=choice["finish_reason"],!(reason is NSNull) {
-                guard reason as? String=="tool_calls" else{throw Problem("模型没有找到可执行的链接，已停止。")}
+            if !Ark.isAbsent(choice["finish_reason"]) {
+                guard let reason=choice["finish_reason"] as? String else{throw Problem("方舟流格式或模型不匹配。")}
+                guard reason=="tool_calls" else{throw Problem("模型没有找到可执行的链接，已停止。")}
                 finished=true
             }
         }
@@ -81,6 +110,7 @@ enum Ark {
 
     private static func request(_ request:URLRequest,session:URLSession) async throws -> Object {
         let (bytes,response)=try await session.bytes(for:request)
+        defer{bytes.task.cancel()}
         let http=(response as? HTTPURLResponse)?.statusCode ?? 0
         guard http==200 else{throw Problem("方舟请求失败（HTTP \(http)），请检查 API Key、模型权限和额度。")}
         var stream=ToolStream()
@@ -164,8 +194,7 @@ enum Ark {
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
             var body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":650,"temperature":0,
-                             "tools":[["type":"function","function":function] as Object],
-                             "tool_choice":["type":"function","function":["name":"browse"] as Object] as Object]
+                             "tools":[["type":"function","function":function] as Object]]
             body["thinking"]=["type":"disabled"]
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             agent.willAskModel()
