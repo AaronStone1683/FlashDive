@@ -293,7 +293,6 @@ final class LiveAudio {
         }
         if let preview,!turn.contains(preview.piece) {
             if s.running && s.gen==previewGeneration {s.cancel(reason:"Speech revised.")}
-            if preview.command.renderedOn != nil {s.clearGuidance()}
             previews.removeAll{!turn.contains($0.piece)}
         }
         if VoiceTurn.nonRequest(turn.pending) {
@@ -393,20 +392,15 @@ final class LiveAudio {
             caption=turn.pending.isEmpty ? "Listening…":turn.pending
             return
         }
-        guard !piece.tentative || s.areaSelection==nil else{return}
+        // A speech prefix can still change its target, color or count. Do
+        // not start a visible drawing until the phrase has been committed.
+        guard !piece.tentative || (s.areaSelection==nil && InkRequest.intent(input)==nil) else{return}
         let launch=s.areaSelection==nil && s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
             AppTarget.match(input,in:s.applicationChoices)?.openOnly==true
         if piece.tentative && launch && turn.pending != input && !turn.hasBoundary(piece) {return}
         // A close request cannot use the speculative navigation executor.
         if piece.tentative,let intent=EntryIntent.parse(input),intent.kind != .open {return}
         let tentative=piece.tentative && !launch
-        // Do not render a successful speculative turn a second time on ASR final.
-        if !tentative,let preview,preview.piece.text.folded==input.folded,
-           let surface=preview.command.renderedOn,InkRequest.front()==surface {
-            turn.commit(input,now:now);previews.removeAll()
-            caption=turn.pending.isEmpty ? "Listening…":turn.pending
-            return
-        }
         let prior=previews.last(where:{$0.command.action != nil})?.command
         let command=SpokenCommand(provisional:tentative,prior:prior,session:s)
         if tentative {

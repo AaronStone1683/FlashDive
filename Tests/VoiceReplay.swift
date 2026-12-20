@@ -245,9 +245,8 @@ extension Runner {
         let firstPreview=previews.count
         v.inject("在屏幕上圈出标题")
         try await Task.sleep(for:.milliseconds(600))
-        guard previews.count==firstPreview+1,
-              let prediction=previews.last,prediction.provisional,
-              InkRequest.intent("在屏幕上圈出标题") == .annotate else{throw Problem("No partial canvas turn")}
+        guard previews.count==firstPreview,
+              InkRequest.intent("在屏幕上圈出标题") == .annotate else{throw Problem("A provisional drawing escaped")}
         v.injectFinal("在屏幕上圈出标题，改用绿色")
         try await Task.sleep(for:.milliseconds(550))
         guard receipts.last?.contains("绿色")==true else{throw Problem("Lost canvas revision")}
@@ -267,7 +266,7 @@ extension Runner {
         guard receipts.count==previousCount+1 else{throw Problem("Missing selected-area voice instruction")}
         s.areaSelection=nil
         v.stop()
-        print("VOICE CANVAS PASS · provisional marks, revised phrase, selection waits for final")
+        print("VOICE CANVAS PASS · no provisional marks, revised phrase, selection waits for final")
         let window=NSWindow(contentRect:NSRect(x:100,y:100,width:1,height:1),styleMask:.borderless,backing:.buffered,defer:true)
         window.alphaValue=0
         window.isReleasedWhenClosed=false

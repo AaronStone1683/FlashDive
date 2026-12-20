@@ -28,11 +28,19 @@ struct Runner {
         for x in [area.minX, area.midX, area.maxX] {
             for y in [area.minY, area.midY, area.maxY] {
                 let p = CGPoint(x: x, y: y)
-                let r = InkText.position(size: size, in: area, anchor: p, avoiding: blocks)!
-                precondition(area.contains(r) && !r.contains(p) && !blocks.contains(where: { $0.intersects(r) }))
+                let r = InkText.position(size: size, in: area, anchor: p, avoiding: [unrelated])!
+                precondition(area.contains(r) && !r.contains(p) && !unrelated.intersects(r))
             }
         }
         precondition(InkText.position(size: size, in: area, anchor: nil, avoiding: [area]) == nil)
+        let crowded = CGPoint(x: area.midX, y: area.minY)
+        precondition(InkText.position(size: size, in: area, anchor: crowded, avoiding: blocks) == nil)
+        let target = CGRect(x: area.midX-90, y: area.midY-25, width: 180, height: 50)
+        let anchor = CGPoint(x: target.midX, y: target.midY)
+        let above = CGRect(x: target.minX, y: target.maxY, width: 200, height: 65)
+        let below = InkText.position(size: size, in: area, anchor: anchor, avoiding: [above], target: target)!
+        precondition(below.maxY < target.minY && below.midX == target.midX)
+        precondition(InkText.position(size: size, in: area, anchor: anchor, avoiding: [], target: area) == nil)
         print("INK TEXT LAYOUT PASS · negative origins, edges, stacking, floating bar")
         guard let screen = NSScreen.main else { print("No display for panel checks"); return }
         var panels = [NSPanel]()
@@ -41,16 +49,32 @@ struct Runner {
         let point = CGPoint(x: safe.midX, y: safe.midY)
         ink.label(" ", at: point, color: .amber, ttl: 1)
         precondition(!ink.isVisible)
-        ink.label("点击这里", at: point, color: .coral, ttl: 5)
-        ink.label("Try this control", at: point, color: .amber, ttl: 5)
+        let window = CGRect(x: point.x-190, y: point.y-110, width: 380, height: 220)
+        let avoid = CGRect(x: point.x-64, y: point.y-18, width: 128, height: 36)
+        let outside = CGPoint(x: window.minX-1, y: window.midY)
+        ink.label("Out of scope", at: outside, color: .blue, ttl: 1, within: window)
+        precondition(panels.isEmpty)
+        ink.label("点击这里", at: point, color: .coral, ttl: 0.2, within: window, avoiding: avoid)
+        let original = panels[0].frame
+        ink.label("Try this control", at: point, color: .amber, ttl: 5, within: window, avoiding: avoid)
+        precondition(panels[0].frame == original)
+        let stable = panels[1].frame
         ink.caption("检查尺寸 · Resize 👩🏾‍💻", screen: screen, avoiding: nil, ttl: 5)
         precondition(ink.isVisible && panels.count == 3)
         for (i, card) in panels.enumerated() {
             precondition(!card.canBecomeKey && !card.canBecomeMain && card.ignoresMouseEvents)
             precondition(safe.contains(card.frame))
-            precondition(!panels.prefix(i).contains(where: { $0.frame.intersects(card.frame) }))
+            if i < 2 {
+                // Panels overlap at the shared pin, never at the text bodies.
+                precondition(window.contains(card.frame) && card.frame.contains(point))
+                let body = card.contentView!.subviews[0].frame.offsetBy(dx: card.frame.minX, dy: card.frame.minY)
+                precondition(!body.intersects(avoid))
+                precondition(i == 0 ? body.minY > point.y : body.maxY < point.y)
+            }
         }
-        try? await Task.sleep(for: .milliseconds(40))
+        try? await Task.sleep(for: .milliseconds(600))
+        precondition(ink.isVisible && panels[1].frame == stable)
+        print("INK LABEL PASS · window clipping, shared pins, control avoidance, fixed placement")
         ink.clear()
         precondition(!ink.isVisible)
         panels.removeAll()

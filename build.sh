@@ -15,7 +15,7 @@ rm -f "$dir/Resources/Invites.glidepack"
 if [[ -n "${GLIDE_INVITE_PACK:-}" ]]; then
     install -m 644 "$GLIDE_INVITE_PACK" "$dir/Resources/Invites.glidepack"
 fi
-cp Assets/*.png "$dir/Resources/"
+cp Assets/*.png Assets/Sketches.json Assets/FluentEmoji-LICENSE.txt "$dir/Resources/"
 cp AppIcon.icns "$dir/Resources/"
 ./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/Glide"
 ./compiler.sh -O -target arm64-apple-macosx15.0 Tests/Target.swift -o "$dir/MacOS/DiveTarget"

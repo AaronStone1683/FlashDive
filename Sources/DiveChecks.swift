@@ -97,6 +97,26 @@ extension SchedulerChecks {
               case .label(.white,15,20,"a,b")=try InkCommand.parse("label,15,20,a,b"),
               case .label(.coral,15,20,"a")=try InkCommand.parse("label,15,20,red,a"),
               (try? InkCommand.parse("label,15,1001,red,a"))==nil else{throw bad}
+        let lines=InkLines([Word(text:"Beta",box:CGRect(x:0.10,y:0.60,width:0.31,height:0.06)),
+                            Word(text:"Alpha",box:CGRect(x:0.10,y:0.20,width:0.29,height:0.06))])
+        let area=CGRect(x:-1024,y:-55,width:900,height:600)
+        let shape=try InkCommand.parse("ellipse,coral,@2")
+        let tag=try InkCommand.parse("label,blue,@2,Details")
+        guard let shape,let tag,lines.words.first?.text=="Alpha" else{throw bad}
+        let scene=try InkScene([shape,tag],lines:lines,rect:area,top:1000)
+        let target=try lines.target(2,in:scene.window)
+        guard case let .stroke(oval)=scene.parts[0],case let .label(_,_,pin,avoid)=scene.parts[1],
+              oval.path.boundingBoxOfPath.contains(target),abs(target.midY-677)<0.01,
+              let avoid,avoid.contains(target),abs(pin.y-target.midY)<0.1,
+              (try? InkScene([shape,.tag(.amber,9,"x")],lines:lines,rect:area,top:1000))==nil,
+              (try? InkCommand.parse("marker,green,@0"))==nil,
+              (try? InkCommand.parse("sketch,🚀,blue,250,700,1800"))==nil,
+              (try? InkCommand.parse("curve,amber,2,4,4,5"))==nil,
+              case .curve=try InkCommand.parse("curve,coral,0,0,20,50,80,50,100,0") else{throw bad}
+        let mixed=try InkScene([.label(.green,402,620,"Note"),shape],lines:lines,rect:area,top:1000)
+        guard case let .label(_,_,attached,protected)=mixed.parts.first,
+              let protected,protected.contains(target),attached.x==protected.maxX,abs(attached.y-target.midY)<0.1 else{throw bad}
+        print("INK SCENE PASS · exact OCR anchors, secondary window, unknown target and size bounds")
         var joined=PlannerRows(goal:goal)
         guard try joined.feed("ellipse,coral,110,220,210,310,-60,ring,blue,350,180,45,80,35,pen,amber,230,410,310,200\n").count==3 else{throw bad}
         var late=PlannerRows(goal:goal)

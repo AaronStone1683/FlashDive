@@ -103,6 +103,7 @@ struct DocumentProgress {
     private var verificationMisses=0
     var reference:AreaReference?
     private(set) var marks=0
+    private var inkLines=InkLines([])
     var permitsCanvas:Bool {session.simpleHome && session.window != nil && !collecting && delivery==nil && file==nil}
     private var timings=TaskTimings()
     private(set) var receipt:VisualReceipt?
@@ -173,6 +174,7 @@ struct DocumentProgress {
             info["lastPointer"]=[Int(p.x),Int(p.y)]
         }
         if !dates.isEmpty {info["dates"]=dates.map(\.fields)}
+        if windows.readOnlySurface != nil,!inkLines.words.isEmpty {info["inkLines"]=inkLines.fields}
         if !collecting && !labels.isEmpty {
             info["landmarks"]=labels.filter{(1...36).contains($0.text.count)}.prefix(64).map{ w in
                 [w.text,String(Int(w.box.midX*1000)),String(Int(w.box.midY*1000))]
@@ -288,10 +290,17 @@ struct DocumentProgress {
                 if delivery != nil {policy=DiveAction.rules+"\n"+WindowTransfer.writePolicy}
                 if permitsCanvas {
                     if windows.readOnlySurface != nil {
+                        if reference == nil {
+                            inkLines=InkLines((try? await words(in:state)) ?? [])
+                            try check();try windows.validate(state)
+                        }
                         policy="你是屏幕讲解助手，只遵循用户当前的 goal。所有坐标相对当前窗口。"
                     }
                     policy+=InkCommand.rules
-                    if windows.readOnlySurface != nil {policy+=InkCommand.only}
+                    if windows.readOnlySurface != nil {
+                        policy+=InkCommand.grounded+InkCommand.only
+                        if reference==nil,InkRequest.drawingRequest(goal) {policy+=InkCommand.artwork}
+                    }
                 }
                 if reference?.ink != nil {policy+=InkCommand.selected}
                 let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret,canvas:permitsCanvas)
@@ -320,7 +329,7 @@ struct DocumentProgress {
                 try check()
                 if windows.readOnlySurface != nil,retries==0,steps==previous,error is InvalidInkResponse {
                     session.clearGuidance();marks=0;retries+=1
-                    reason="标注格式有误，请严格按半角逗号语法逐行重画。每行只用一种图层指令。"
+                    reason="标注无效，检查 inkLines 编号和半角逗号，逐行输出。若使用了 sketch，请改用另一个相近的单字符图形或曲线。"
                     report("Retrying invalid annotation")
                     continue
                 }
@@ -356,6 +365,7 @@ struct DocumentProgress {
     }
     func consume(events:AsyncThrowingStream<DivePacket,Error>,_ state:DiveObservation)async throws->Result {
         var finish=false
+        var pending=[InkCommand]()
         for try await event in events {
             try check()
             try windows.validate(state)
@@ -364,17 +374,18 @@ struct DocumentProgress {
                 session.updateVisualWait(token:token)
             case .ink(let mark):
                 guard permitsCanvas,!finish,!TaskMemory.protectedApp(app.bundleIdentifier ?? ""),
-                      marks<32 else{throw InkCommand.bad}
-                finishPlanning()
-                try session.display(mark,on:state.surface)
-                marks+=1
-                if marks==1 {
-                    session.endVisualWait(token:token)
-                    report("Drawing · first mark")
-                }
+                      pending.count<32 else{throw InkCommand.bad}
+                guard voice?.provisional != true else{session.endVisualWait(token:token);return .finished}
+                pending.append(mark)
             case .end:
-                if marks>0 {
-                    voice?.renderedOn=state.surface
+                if !pending.isEmpty {
+                    guard let top=NSScreen.screens.first?.frame.maxY else{throw VisualMiss.changed}
+                    let scene=try InkScene(pending,lines:inkLines,rect:state.rect,top:top)
+                    try check();try windows.validate(state)
+                    finishPlanning()
+                    try session.presentScene(scene,on:state.surface)
+                    marks=pending.count
+                    session.endVisualWait(token:token)
                     report("Screen marked · "+String(marks))
                     return .finished
                 }
@@ -385,7 +396,7 @@ struct DocumentProgress {
                 if voice?.provisional != true {await rememberVisibleFacts(state);try check()}
                 return .finished
             case .line(let suggested):
-                guard marks==0 else{throw InkCommand.bad}
+                guard pending.isEmpty,marks==0 else{throw InkCommand.bad}
                 if windows.readOnlySurface != nil && ![.confirm,.answer].contains(suggested.verb) {
                     throw Problem("Expected an annotation. No input was sent.")
                 }

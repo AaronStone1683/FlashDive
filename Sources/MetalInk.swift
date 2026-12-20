@@ -55,6 +55,7 @@ struct InkFrame {
         var stroke:InkStroke
         var opacity:CGFloat=1
         var partial:CGPath?
+        var fill:CGFloat=0
     }
     var layers=[Layer]()
     var tip:(point:CGPoint,color:InkColor,opacity:CGFloat)?
@@ -69,6 +70,7 @@ struct InkFrame {
     let device:MTLDevice
     private let queue:MTLCommandQueue
     private let pipeline:MTLRenderPipelineState
+    private let atlas:MTLTexture
 
     private static let source="""
     #include <metal_stdlib>
@@ -104,11 +106,23 @@ struct InkFrame {
         out.rgba=s.rgba;
         return out;
     }
-    fragment Tile stamp(Vertex v [[stage_in]], Tile tile) {
+    fragment Tile stamp(Vertex v [[stage_in]], Tile tile, texture2d_array<half> nib [[texture(0)]]) {
         float2 d=v.endpoints.zw-v.endpoints.xy, p=v.position.xy-v.endpoints.xy;
         float t=saturate(dot(p,d)/max(dot(d,d),1e-6f));
         float dist=length(p-t*d);
+        if (v.style.z>0) {
+            constexpr sampler atlasSampler(coord::normalized,address::clamp_to_zero,filter::linear);
+            float2 uv=0.5+p/(2*v.style.x);
+            half4 ink=nib.sample(atlasSampler,uv,uint(v.style.z-1))*half(v.rgba.a);
+            tile.paint=ink+tile.paint*(1-ink.a);
+            return tile;
+        }
         float coverage=saturate(v.style.x+0.5-dist);
+        if (v.style.z<0) {
+            float head=mix(-v.style.z,v.style.w,t);
+            float spread=dist/v.style.x;
+            coverage=head*head*max(0.0,exp(-4.0*spread*spread)-0.01832);
+        }
         half tag=half(v.style.y);
         half alpha=half(coverage*v.rgba.a);
         half old=tile.covered.x==tag ? tile.covered.y : 0.0h;
@@ -121,7 +135,8 @@ struct InkFrame {
     """
     private init?() {
         guard let device=MTLCreateSystemDefaultDevice(),device.supportsFamily(.apple4),
-              let queue=device.makeCommandQueue() else{return nil}
+              let queue=device.makeCommandQueue(),let atlas=InkNib.texture(device) else{return nil}
+        self.atlas=atlas
         self.device=device
         self.queue=queue
         do {
@@ -167,6 +182,7 @@ struct InkFrame {
             var scale=SIMD2<Float>(Float(target.width)/Float(frame.width),Float(target.height)/Float(frame.height))
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(buffer,offset:0,index:0)
+            encoder.setFragmentTexture(atlas,index:0)
             encoder.setVertexBytes(&viewport,length:MemoryLayout.size(ofValue:viewport),index:1)
             encoder.setVertexBytes(&scale,length:MemoryLayout.size(ofValue:scale),index:2)
             encoder.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:batch.count)
@@ -202,11 +218,23 @@ struct InkFrame {
         for (idx,item) in snapshot.layers.enumerated() {
             let s=item.stroke
             guard frame.intersects(s.extent),item.opacity>0 else{continue}
-            let rgba=color(s.color,item.opacity*(s.marker ? 0.38:1))
+            guard item.fill<1 else{continue}
+            let rgba=color(s.color,item.opacity*(1-item.fill)*(s.marker ? 0.38:1))
             let trace:InkTrace
             if let partial=item.partial {trace=InkTrace(partial)}
             else {trace=paths[s.id] ?? InkTrace(s.path);current[s.id]=trace}
             let style=SIMD4<Float>(Float(s.width*0.5),Float(idx+1),0,0)
+            // Glow follows the last part of the actual curve. Interpolate it
+            // even when the path is one long, straight segment.
+            if item.partial != nil,let tip=snapshot.tip,!s.marker {
+                for e in trace.edges where e.end>trace.length-78 {
+                    let a=Float(max(0.0001,1-(trace.length-e.start)/78))
+                    let b=Float(1-(trace.length-e.end)/78)
+                    let xy=SIMD4<Float>(Float(e.a.x),Float(e.a.y),Float(e.b.x),Float(e.b.y))
+                    let halo=SIMD4<Float>(Float(s.width/2+11),-1,-a,b)
+                    result.append(.init(endpoints:xy,style:halo,rgba:color(s.color,0.48*tip.opacity)))
+                }
+            }
             for e in trace.edges {
                 let xy=SIMD4<Float>(Float(e.a.x),Float(e.a.y),Float(e.b.x),Float(e.b.y))
                 result.append(.init(endpoints:xy,style:style,rgba:rgba))
@@ -214,12 +242,10 @@ struct InkFrame {
         }
         paths=current
         if let tip=snapshot.tip {
-            let p=SIMD2<Float>(Float(tip.point.x),Float(tip.point.y))
+            let p=SIMD2<Float>(Float(tip.point.x+InkNib.centerOffset),Float(tip.point.y+InkNib.centerOffset))
             let xy=SIMD4<Float>(lowHalf:p,highHalf:p)
-            for (i,dot) in [(11.0,tip.color,0.20),(6.0,.white,1.0),(4.0,tip.color,1.0)].enumerated() {
-                result.append(.init(endpoints:xy,style:SIMD4(Float(dot.0),Float(snapshot.layers.count+i+1),0,0),
-                                    rgba:color(dot.1,tip.opacity*dot.2)))
-            }
+            let nib=SIMD4<Float>(Float(InkNib.side)/2,0,Float(InkNib.index(tip.color)+1),0)
+            result.append(.init(endpoints:xy,style:nib,rgba:color(tip.color,tip.opacity)))
         }
         return result
     }
@@ -251,8 +277,7 @@ struct InkPlayback {
     private struct Track {
         let stroke:InkStroke
         let trace:InkTrace
-        let previous:CGPoint?
-        let flight,begin,finish,expiry:TimeInterval
+        let begin,finish,release,expiry:TimeInterval
     }
     private var queue=[Track]()
     private var pausedAt:TimeInterval?
@@ -269,18 +294,27 @@ struct InkPlayback {
         }
     }
     private func clock(_ now:TimeInterval)->TimeInterval {(pausedAt ?? now)-offset}
+    func remaining(at now:TimeInterval)->TimeInterval {
+        max(0,(queue.last?.release ?? clock(now))-clock(now))
+    }
     mutating func append(_ stroke:InkStroke,ttl:Double,at now:TimeInterval,reduceMotion:Bool) {
         let trace=InkTrace(stroke.path)
         guard !trace.edges.isEmpty else{return}
-        let current=clock(now)
-        let last=queue.last
-        let previous=last.flatMap {current-$0.finish<0.3 ? $0.trace.edges.last?.b:nil}
-        let flight=max(current,last?.finish ?? current)
-        let begin=flight+(previous != nil && !reduceMotion ? 0.085:0)
-        let duration=reduceMotion ? 0:min(0.66,max(0.12,trace.length/1200))
+        let time=clock(now)
+        let backlog=remaining(at:now)
+        let begin=time+backlog
+        let isLoop=stroke.tool == .ellipse || stroke.tool == .box ||
+            (trace.length>60 && trace.edges.first?.a==trace.edges.last?.b)
+        // Slow, legible single annotations. Let successive strokes become
+        // more economical if the model has already queued a whole sketch.
+        let base:Double=isLoop ? min(1.36,1.06+trace.length/3600):min(1.12,max(0.35,trace.length/555))
+        let cadence=1+min(2.5,backlog*0.65)
+        let art=stroke.illustration != nil
+        let duration=reduceMotion ? 0:(art ? min(3.4,max(1.52,trace.length/850))/sqrt(cadence):max(0.21,base/cadence))
         let finish=begin+duration
-        queue.append(Track(stroke:stroke,trace:trace,previous:previous,flight:flight,begin:begin,finish:finish,
-                           expiry:finish+min(30,max(0.5,ttl))))
+        let release=finish+(reduceMotion ? 0:(art ? 0.38:0.145/cadence))
+        queue.append(Track(stroke:stroke,trace:trace,begin:begin,finish:finish,release:release,
+                           expiry:release+min(30,max(0.5,ttl))))
     }
     mutating func prune(at now:TimeInterval) {
         let time=clock(now)
@@ -288,24 +322,24 @@ struct InkPlayback {
     }
     func active(at now:TimeInterval)->Bool {
         let time=clock(now)
-        return pausedAt==nil && queue.contains{time<$0.finish || time>=$0.expiry-0.38}
+        return pausedAt==nil && queue.contains{time<$0.release || time>=$0.expiry-0.38}
     }
     func render(into frame:inout InkFrame,at now:TimeInterval) {
         let time=clock(now)
-        for item in queue where time>=item.flight && time<item.expiry {
-            if time<item.begin,let start=item.previous,let end=item.trace.edges.first?.a {
-                let t=(time-item.flight)/(item.begin-item.flight)
-                let point=CGPoint(x:start.x+(end.x-start.x)*t,
-                                  y:start.y+(end.y-start.y)*t+18*sin(.pi*t))
-                frame.tip=(point,item.stroke.color,0.9)
-            }else if time<item.finish {
+        for item in queue where time>=item.begin && time<item.expiry {
+            if time<item.finish {
                 let t=(time-item.begin)/(item.finish-item.begin)
-                let eased=t-0.08*sin(2*CGFloat.pi*t)
+                let eased=t-0.105*sin(2*CGFloat.pi*t)
                 let (path,tip)=item.trace.prefix(eased)
                 frame.layers.append(.init(stroke:item.stroke,partial:path))
-                if let tip {frame.tip=(tip,item.stroke.color,1)}
+                if let tip {frame.tip=(tip,item.stroke.color,min(1,(time-item.begin)/0.05))}
             }else{
-                frame.layers.append(.init(stroke:item.stroke,opacity:min(1,(item.expiry-time)/0.38)))
+                let tint=item.stroke.illustration == nil ? 0 : (time>=item.release ? 1:(time-item.finish)/(item.release-item.finish))
+                frame.layers.append(.init(stroke:item.stroke,opacity:min(1,(item.expiry-time)/0.38),fill:tint*tint*(3-2*tint)))
+                if time<item.release,let p=item.trace.edges.last?.b {
+                    let t=(time-item.finish)/(item.release-item.finish)
+                    frame.tip=(p,item.stroke.color,1-t*t*(3-2*t))
+                }
             }
         }
         if pausedAt != nil {frame.tip=nil}

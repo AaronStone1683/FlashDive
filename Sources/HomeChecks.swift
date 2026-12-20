@@ -204,6 +204,19 @@ extension Delegate {
                 return try command.stroke(rect:rect,top:top)
             }
         }
+        guard InkIllustration.catalog.count>=1000 else{throw bad()}
+        let objects=try strokes("sketch,🚀,auto,350,420,380\nsketch,🎈,blue,670,450,290",rect:rect,top:1000)
+        var motion=InkPlayback()
+        for object in objects {
+            guard let art=object.illustration,!art.outline.isEmpty,art.image.width>100 else{throw bad()}
+            motion.append(object,ttl:12,at:0,reduceMotion:false)
+        }
+        var intermediate=InkFrame(),complete=InkFrame()
+        motion.render(into:&intermediate,at:0.6)
+        motion.render(into:&complete,at:motion.remaining(at:0)+0.1)
+        guard intermediate.tip != nil,intermediate.layers.first?.fill==0,
+              complete.layers.count==2,complete.layers.allSatisfy({$0.fill==1}),complete.tip==nil else{throw bad()}
+        print("INK SKETCH PASS · bundled catalog, outlines, tint and completed fills")
         let examples=try strokes("box,blue,20,40,140,240\narrow,coral,60,700,300,40",rect:rect,top:1000)
         guard examples.count==2,examples[0].path.boundingBoxOfPath==CGRect(x:-490,y:808,width:60,height:60) else{throw bad()}
         let rings=try strokes("ellipse,blue,100,300,900,400\nellipse,green,100,300,160,400",rect:rect,top:1000)

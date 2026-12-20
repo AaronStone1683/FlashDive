@@ -39,6 +39,11 @@ struct InkStroke:Identifiable {
     let color:InkColor
     let width:CGFloat
     let marker:Bool
+    var illustration:InkIllustration?
+    init(path:CGPath,color:InkColor,illustration:InkIllustration?=nil) {
+        self.tool = .pen;self.color=color;self.width=3.8;self.path=path
+        self.illustration=illustration;marker=false;endPoint=path.currentPoint
+    }
     var extent:CGRect {path.boundingBoxOfPath.insetBy(dx:-width-3,dy:-width-3)}
     func touches(_ p:CGPoint)->Bool {
         extent.insetBy(dx:-9,dy:-9).contains(p) &&
@@ -107,17 +112,43 @@ struct InkStroke:Identifiable {
     override func rightMouseDown(with event:NSEvent){ink?.finish()}
     private var gpu:MetalInk?
     private var snapshot=InkFrame()
+    private var fills=[UUID:CALayer]()
+    private func renderFills(_ snapshot:InkFrame,in frame:CGRect) {
+        guard let layer,let gpu else{return}
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        defer{CATransaction.commit()}
+        var keep=Set<UUID>()
+        for item in snapshot.layers where item.fill>0 {
+            guard let artwork=item.stroke.illustration,frame.intersects(artwork.frame) else{continue}
+            let id=item.stroke.id
+            keep.insert(id)
+            let child=fills[id] ?? CALayer()
+            if child.superlayer==nil {
+                child.contents=artwork.image
+                child.frame=artwork.frame.offsetBy(dx:-frame.minX,dy:-frame.minY)
+                layer.insertSublayer(child,below:gpu.layer)
+                fills[id]=child
+            }
+            child.opacity=Float(item.opacity*item.fill)
+        }
+        for (id,child) in fills where !keep.contains(id) {child.removeFromSuperlayer();fills.removeValue(forKey:id)}
+    }
     var usesMetal:Bool {gpu != nil}
 
     func installRenderer(){
         guard let gpu=MetalInk() else{return}
         self.gpu=gpu
-        layer=gpu.layer
+        let host=CALayer()
+        gpu.layer.frame=bounds
+        gpu.layer.autoresizingMask=[.layerWidthSizable,.layerHeightSizable]
+        host.frame=bounds;host.addSublayer(gpu.layer)
+        layer=host
         wantsLayer=true
     }
     func paint(_ frame:InkFrame,dirty:CGRect?) {
         guard let window else{return}
         if let gpu {
+            renderFills(frame,in:window.frame)
             if gpu.draw(frame,frame:window.frame,scale:window.backingScaleFactor){return}
             // A driver or drawable allocation failure must not leave an
             // invisible, input-blocking panel in front of the user's apps.
@@ -143,16 +174,16 @@ struct InkStroke:Identifiable {
         for item in snapshot.layers {
             let stroke=item.stroke
             guard area.intersects(stroke.extent) else{continue}
-            ctx.setStrokeColor(stroke.color.color.withAlphaComponent(item.opacity*(stroke.marker ? 0.38:1)).cgColor)
+            if let art=stroke.illustration,item.fill>0 {
+                ctx.saveGState();ctx.setAlpha(item.fill*item.opacity)
+                ctx.draw(art.image,in:art.frame);ctx.restoreGState()
+                if item.fill>=1 {continue}
+            }
+            ctx.setStrokeColor(stroke.color.color.withAlphaComponent(item.opacity*(1-item.fill)*(stroke.marker ? 0.38:1)).cgColor)
             ctx.setLineWidth(stroke.width)
             ctx.addPath(item.partial ?? stroke.path);ctx.strokePath()
         }
-        if let tip=snapshot.tip {
-            for (r,c) in [(6.0,InkColor.white),(4.0,tip.color)] {
-                ctx.setFillColor(c.color.withAlphaComponent(tip.opacity).cgColor)
-                ctx.fillEllipse(in:CGRect(x:tip.point.x-r,y:tip.point.y-r,width:r*2,height:r*2))
-            }
-        }
+        InkNib.draw(snapshot,in:ctx)
         ctx.restoreGState()
     }
 }
@@ -172,6 +203,7 @@ struct InkStroke:Identifiable {
     private var anchor:DiveSurface?
     private var link:CADisplayLink?
     var guides:[InkStroke] {playback.strokes}
+    var remaining:TimeInterval {playback.remaining(at:CACurrentMediaTime())}
     var isAnimating:Bool {playback.active(at:CACurrentMediaTime())}
     var usesMetal:Bool {!boards.isEmpty && boards.allSatisfy(\.usesMetal)}
     private(set) var preview:InkStroke?

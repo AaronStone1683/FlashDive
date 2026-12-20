@@ -26,6 +26,7 @@ struct Entry:Identifiable {
     let inkPad=ScreenInk()
     let inkReferences=InkReferenceTracker()
     let inkText=InkText()
+    var pendingInkText=[UUID:Task<Void,Never>]()
     var inkExpiry:Task<Void,Never>?
     var inkEscape:Any?
     var documentRoot:URL?
