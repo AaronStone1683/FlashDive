@@ -24,6 +24,10 @@ struct Entry:Identifiable {
     @Published var pointer:DivePointer = .system
     let overlay=DiveOverlay()
     let inkPad=ScreenInk()
+    let inkReferences=InkReferenceTracker()
+    let inkText=InkText()
+    var inkExpiry:Task<Void,Never>?
+    var inkEscape:Any?
     var documentRoot:URL?
     @Published var secondPID:pid_t=0
     var chromeEvidence:((Data,String)->Void)?
@@ -48,7 +52,9 @@ struct Entry:Identifiable {
             status(Session.prompt)
         }
     }
-    @Published var areaSelection:AreaReference?
+    @Published var areaSelection:AreaReference? {
+        didSet {if areaSelection?.ink==nil {inkReferences.detach()}}
+    }
     var areaPicker:AreaPicker?
     let liveSpeech=LiveSpeech()
     @Published var voiceGate=VoiceGate.jev
@@ -172,6 +178,7 @@ struct Entry:Identifiable {
         log(Entry(title:message,detail:source,bad:true))
     }
     func cancel(reason:String="已停止，未执行的动作已取消"){
+        clearGuidance()
         let cancelledVisual=running && appVision
         if cancelledVisual {
             rememberTurn("interrupted")

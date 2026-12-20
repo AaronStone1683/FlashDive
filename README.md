@@ -158,11 +158,12 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
-### 4. Try the features in v0.30
+### 4. Try drawing and voice in v0.34
 
 - **Speak in stages.** Say “Open my browser”, then “Search for tomorrow’s weather in Shanghai”. Glide checks meaningful breaks and short pauses. While you finish a thought, it can take up to two navigation steps in the current window, such as opening a menu or scrolling. Corrections cannot undo actions already taken.
-- **Draw on screen.** Click the brush on the floating bar or press **⌥D** while the bar has focus. Choose a pen, marker, arrow, oval, rectangle or eraser, then choose a color and tap the dot to cycle through three widths. **⌘Z** undoes a stroke and **⇧⌘Z** redoes it. Click **Done** to keep your marks while clicking through to the app. Press **Esc** to clear and exit, or right-click the brush and choose **Clear ink**. Manual drawing stays local and pauses Live Voice.
-- **Ask Glide to point something out.** Bring the window forward and type or say “Circle the search field” or “Point a blue arrow at the settings button”. Glide sends the target window image and instruction to the model. These marks do not click or edit the app. They disappear after about 12 seconds or when you switch windows.
+- **Draw on screen.** Click the brush or focus the bar and press **⌥D**. The bar stays visible and Live Voice can keep listening. Choose a pen, marker, arrow, oval, rectangle or eraser. Tap a color or the width dot. Use **⌘Z** and **⇧⌘Z** on the canvas. Click **Done** to keep the ink and interact with the app underneath. Press **Esc** or right-click the brush and choose **Clear ink** to erase it.
+- **Point with ink.** Circle text or point an arrow inside one window. When the selection button appears, type or say “Translate this” or “Copy the marked title to Notes”. **The next visual request sends the entire target window image with your marks and their positions to the model.** Click the selection button to detach the reference and keep the drawing. It is single-use and expires after two minutes. Clear and redraw if you scroll, the content changes, or you switch windows.
+- **Ask for a walkthrough.** Bring a window forward and say “Circle the title, point to the next step and explain it in a caption.” Glide streams curves, highlights, rotated ovals, arrows, labels and captions. Strokes animate with Metal when available and appear immediately with Reduce Motion. AI marks expire after about 12 seconds or a window switch. An annotation leaves the underlying document unchanged. Regular UI actions still run one step at a time.
 - **Global shortcuts** are off by default. Enable them in **Settings → Global shortcuts**. Press **⌃⇧⌘V** to toggle Live Voice and **⌃⇧⌘G** to show or hide the bar. With global shortcuts enabled, **⌥D** also works from other apps.
 - **Ask about an area.** Focus the bar and press **⇧⌘R**, or choose **Settings → Select area**. Drag inside one window, ask “What does this button do?” and open **Activity** to see the answer. The selection applies to the next command. Reselect after two minutes or if the window moves. **The model sees the full target window with a blue outline.** Hide sensitive content first.
 - **Copy excerpts between apps.** Try “Search for news about DeepSeek”, then “Copy the previous results to Notes”. Glide keeps up to eight turns in memory for 15 minutes each. You can also say “Copy the first article title on this page to Notes”. Glide reads the source window, switches to the named app and checks the inserted text against the new screenshot. If the page requires sign-in, open it yourself and retry. Glide can copy up to three matching excerpts verbatim. If nothing matches, provide the text directly. **Settings → New session** resets task memory. Clear the separate activity log with **Activity → Clear**.
@@ -181,7 +182,7 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 | **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
-| **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
+| **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images, selected ink & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
 
 ### Safety controls
 
@@ -222,6 +223,8 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ./check-voice.sh   # Offline voice replay checks (no network or keys by default)
 ./check-feedback.sh
 ./check-memory.sh
+./check-ink-reference.sh
+./check-ink-text.sh
 ./check-transfer.sh
 python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 ```

@@ -99,6 +99,13 @@ import AppKit
                 if !session.astraKey.isEmpty {session.diveModel = .astra}
             }else if mode=="--ark-key-stdin" {session.preconnect()}
         }
+        session.installInkReferences()
+        session.inkPad.onReset={ [weak self] in
+            guard let s=self?.session else{return}
+            s.clearGuidance()
+            if s.areaSelection?.ink != nil {s.areaSelection=nil}
+            s.inkReferences.detach()
+        }
         session.homeDraft=session.text
         w.center()
         if session.simpleHome,let frame=w.screen?.visibleFrame {
@@ -114,14 +121,14 @@ import AppKit
                     if !event.isARepeat {s.toggleInk()}
                     return nil
                 }
-                if s.inkPad.drawing {
-                    if event.keyCode==53 {s.inkPad.reset();return nil}
+                if event.keyCode==53,s.inkPad.drawing {s.inkPad.reset();return nil}
+                if s.inkPad.drawing,event.window != s.window {
                     if event.keyCode==6,modifiers == [.command] {s.inkPad.undo();return nil}
                     if event.keyCode==6,modifiers == [.command,.shift] {s.inkPad.redo();return nil}
                     if event.keyCode==36 {s.inkPad.finish();return nil}
                     if !modifiers.contains(.command) {return nil}
                 }
-                if event.keyCode==53,s.inkPad.hasInk,!s.running,!s.liveSpeech.enabled {
+                if event.keyCode==53,(s.inkPad.hasInk || s.inkText.isVisible),!s.running,!s.liveSpeech.enabled {
                     s.inkPad.reset();return nil
                 }
                 if event.keyCode==53,let picker=s.areaPicker {picker.finish();return nil}

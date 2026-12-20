@@ -2,15 +2,15 @@ import AppKit
 
 /// Resolve destinations locally. No window text or model reply may supply an app.
 enum WindowTransfer {
-    static func requested(_ goal:String)->Bool {
+    static func requested(_ goal:String,hasSelection:Bool=false)->Bool {
         guard TaskMemory.mayCopy(goal),
               goal.range(of:#"[「“『\"]"#,options:.regularExpression)==nil else{return false}
-        if TaskMemory.requestsTransfer(goal){return true}
+        if hasSelection || TaskMemory.requestsTransfer(goal){return true}
         return goal.range(of:#"标题|正文|摘要|条目|段落|结果|页面|网页|帖子|文章|这[个一条些页]|当前|屏幕|选中|选区|内容|文字|第一条|\b(?:this|these|current|visible|selected|title|headline|heading|paragraph|results?|article|page)\b"#,options:[.regularExpression,.caseInsensitive]) != nil
     }
 
-    static func destinations(_ goal:String,list:[AppTarget])->[AppTarget] {
-        guard requested(goal) else{return []}
+    static func destinations(_ goal:String,list:[AppTarget],hasSelection:Bool=false)->[AppTarget] {
+        guard requested(goal,hasSelection:hasSelection) else{return []}
         let separator=#"(?:到|至|进|入|放在|写在|贴在|存[在进]|添加在|\b(?:into|to|in|onto)\s+)\s*(?:the\s+)?"#
         var rest=goal[...],hits=[AppTarget]()
         while let range=rest.range(of:separator,options:[.regularExpression,.caseInsensitive]) {
@@ -22,7 +22,7 @@ enum WindowTransfer {
                   let item=AppTarget.match(label,in:list)?.app else{continue}
             if !hits.contains(where:{$0.id==item.id}) {hits.append(item)}
         }
-        if hits.isEmpty,(TaskMemory.requestsTransfer(goal) ||
+        if hits.isEmpty,(hasSelection || TaskMemory.requestsTransfer(goal) ||
             goal.range(of:#"当前|这[个一条些页]|选中|选区|\b(?:current|this|these|selected)\b"#,options:[.regularExpression,.caseInsensitive]) != nil),
            let leading=AppTarget.match(goal,in:list)?.app {return [leading]}
         return hits
@@ -81,8 +81,8 @@ enum WindowTransfer {
     /// Scope a live read to a single known window. A stale task never authorizes
     /// scanning unrelated windows or selecting a destination from OCR.
     func transferRunner(_ goal:String,token:Int,reference:AreaReference?,voice:SpokenCommand?) async throws->DiveLoop? {
-        guard simpleHome,voice?.provisional != true,WindowTransfer.requested(goal) else{return nil}
-        let matches=WindowTransfer.destinations(goal,list:applicationChoices)
+        guard simpleHome,voice?.provisional != true,WindowTransfer.requested(goal,hasSelection:reference != nil) else{return nil}
+        let matches=WindowTransfer.destinations(goal,list:applicationChoices,hasSelection:reference != nil)
         guard matches.count<=1 else{throw Problem("Please name a single destination app.")}
         guard let destination=matches.first else{return nil}
         guard selected==0 || target?.bundleIdentifier==destination.id || target==conversation.app else{

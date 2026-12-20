@@ -78,6 +78,31 @@ extension SchedulerChecks {
         for invalid in ["retry","replan","ask,Which item?","ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
             guard (try? DiveAction(invalid,goal:goal))==nil else{throw bad}
         }
+        guard !InkRequest.mayActOnInk("What happens if I click this?"),
+              !InkRequest.mayActOnInk("把这里转换成法语"),
+              !InkRequest.mayActOnInk("如何打开这里的菜单"),
+              InkRequest.mayActOnInk("点击箭头指向的控件") else{throw bad}
+        var drawing=PlannerRows(goal:goal)
+        guard try drawing.feed("ellipse,green,100,20,200").isEmpty,
+              case .ink(.ring)=try drawing.feed(",80,-30\r\ncap").first,
+              case .ink(.caption("a,b"))=try drawing.feed("tion,a,b\n").first,
+              try drawing.feed("hangup",final:true).isEmpty else{throw bad}
+        for invalid in ["pen,coral,1,2,3", "caption,","label,blue,5,1001,text","ring,blue,100,20,10,10,370",
+                        "pen,coral,1,1,100,100\nclick,10,10","click,10,10\nclear","clear\nhangup\nclear",
+                        String(repeating:"arrow,green,10,20,40,80\n",count:33)] {
+            var parser=PlannerRows(goal:goal)
+            guard (try? parser.feed(invalid,final:true))==nil else{throw bad}
+        }
+        guard case .caption("one,two")=try InkCommand.parse("caption,white,one,two"),
+              case .label(.white,15,20,"a,b")=try InkCommand.parse("label,15,20,a,b"),
+              case .label(.coral,15,20,"a")=try InkCommand.parse("label,15,20,red,a"),
+              (try? InkCommand.parse("label,15,1001,red,a"))==nil else{throw bad}
+        var joined=PlannerRows(goal:goal)
+        guard try joined.feed("ellipse,coral,110,220,210,310,-60,ring,blue,350,180,45,80,35,pen,amber,230,410,310,200\n").count==3 else{throw bad}
+        var late=PlannerRows(goal:goal)
+        guard case .ink=try late.feed("marker,amber,120,240,450,240\n").first,
+              (try? late.feed("press,enter\n"))==nil else{throw bad}
+        print("CANVAS PASS · incremental rows, rotated shapes, split chunks, bounds and OS input isolation")
         var rows=DiveRows(goal:goal)
         guard try rows.feed("cli").isEmpty,try rows.feed("ck,1,2\r\nwait,10").map(\.row)==["click,1,2"],
               try rows.feed("4\nhang").map(\.row)==["wait,104"],try rows.feed("up",final:true).map(\.row)==["hangup"],

@@ -293,6 +293,7 @@ final class LiveAudio {
         }
         if let preview,!turn.contains(preview.piece) {
             if s.running && s.gen==previewGeneration {s.cancel(reason:"Speech revised.")}
+            if preview.command.renderedOn != nil {s.clearGuidance()}
             previews.removeAll{!turn.contains($0.piece)}
         }
         if VoiceTurn.nonRequest(turn.pending) {
@@ -322,7 +323,7 @@ final class LiveAudio {
     private func offer(now:Double,quiet:Double){
         guard enabled,decision==nil,!turn.pending.isEmpty,!VoiceTurn.nonRequest(turn.pending),let s=session,s.areaPicker==nil,
               let piece=turn.next(now:now,quiet:quiet,
-                  allowProbe:s.areaSelection==nil && !s.running && previews.count<2 && (preview==nil || preview?.command.action != nil),
+                  allowProbe:s.areaSelection==nil && !s.inkPad.drawing && !s.running && previews.count<2 && (preview==nil || preview?.command.action != nil),
                   streaming:streaming,previewBase:preview?.piece.text),
               turn.contains(piece) else{return}
         if recognizer != nil {
@@ -362,7 +363,7 @@ final class LiveAudio {
                 guard ready else{self.turn.waited(piece);return}
                 // A normal continuation waits for the current operation. Only
                 // an explicit stop/correction preempts already dispatched work.
-                while s.running {
+                while s.running || s.inkPad.isStroking {
                     try await Task.sleep(for:.milliseconds(50))
                     guard self.current(id,piece) else{return}
                 }
@@ -382,7 +383,7 @@ final class LiveAudio {
         #if GLIDE_LIVE_TEST
         if let testGate {return try await testGate(piece.text,piece.phase)}
         #endif
-        return try await provider.ready(piece.text,previous:String(previous.suffix(320)),key:secret,phase:piece.phase)
+        return try await provider.ready(piece.text,previous:String(previous.suffix(320)),key:secret,phase:piece.phase,selected:session?.areaSelection != nil)
     }
     private func submit(_ piece:VoiceTurn.Piece,session s:Session) {
         let now=timeNow()
@@ -399,6 +400,13 @@ final class LiveAudio {
         // A close request cannot use the speculative navigation executor.
         if piece.tentative,let intent=EntryIntent.parse(input),intent.kind != .open {return}
         let tentative=piece.tentative && !launch
+        // Do not render a successful speculative turn a second time on ASR final.
+        if !tentative,let preview,preview.piece.text.folded==input.folded,
+           let surface=preview.command.renderedOn,InkRequest.front()==surface {
+            turn.commit(input,now:now);previews.removeAll()
+            caption=turn.pending.isEmpty ? "Listening…":turn.pending
+            return
+        }
         let prior=previews.last(where:{$0.command.action != nil})?.command
         let command=SpokenCommand(provisional:tentative,prior:prior,session:s)
         if tentative {

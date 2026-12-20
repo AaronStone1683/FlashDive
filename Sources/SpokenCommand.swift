@@ -7,6 +7,7 @@ import AppKit
     let prior:SpokenCommand?
     let surface:DiveSurface?
     var action:String?
+    var renderedOn:DiveSurface?
     var executedActions:[String] {
         (prior?.executedActions ?? []) + [action].compactMap{$0}
     }

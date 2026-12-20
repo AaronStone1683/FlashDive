@@ -23,7 +23,7 @@ enum DiveModel:String,CaseIterable {
         case .astra:return "Portdan"
         }
     }
-    func request(policy:String,input:String,jpeg:Data?,key:String)throws->URLRequest {
+    func request(policy:String,input:String,jpeg:Data?,key:String,canvas:Bool=false)throws->URLRequest {
         guard !key.clean.isEmpty else{throw Problem(self == .local ? CodexBridge.missing:"请先配置 "+service+" 密钥。")}
         var r=URLRequest(url:URL(string:endpoint)!,timeoutInterval:self == .local ? 240:self == .astra ? 120:42)
         r.httpMethod="POST"
@@ -33,14 +33,14 @@ enum DiveModel:String,CaseIterable {
         var body:Ark.Object=["model":id,"messages":msgs,"stream":true]
         if self == .local {
             guard (jpeg?.count ?? 0)<=8*1024*1024 else{throw Problem("窗口图像超过 CodexBridge 的 8 MiB 限制。")}
-        }else{body["max_tokens"]=256}
+        }else{body["max_tokens"]=canvas ? 1600:256}
         if self == .astra {body["reasoning_effort"]="low"}
         else if self == .ark {body["thinking"]=["type":"disabled"]}
         r.httpBody=try JSONSerialization.data(withJSONObject:body)
         return r
     }
-    func extract(_ goal:String,key:String)async throws->String {
-        let req=try request(policy:"仅逐字提取指令明确要求操作的首个应用名称。不要返回路径、搜索词、输入内容或解释。无明确应用只写 stop。",input:goal,jpeg:nil,key:key)
+    func extract(_ goal:String,key:String,allowGuidance:Bool=false)async throws->String {
+        let req=try request(policy:"仅逐字提取指令明确要求操作的首个应用名称。不要返回路径、搜索词、输入内容或解释。无明确应用只写 stop。"+(allowGuidance ? "只有用户请求对当前可见画面做只读指示、涂鸦、标记或教学且未指定其他应用时，返回 @canvas。":""),input:goal,jpeg:nil,key:key)
         return try await Ark.streamPlan(req,expected:id,progress:{_ in}).0
     }
 }
@@ -153,7 +153,7 @@ struct DiveRows {
 }
 
 enum DivePacket {
-    case tick,line(DiveAction),end(Ark.PlanTiming)
+    case tick,line(DiveAction),ink(InkCommand),end(Ark.PlanTiming)
 }
 struct DiveStream {
     let events:AsyncThrowingStream<DivePacket,Error>
@@ -162,14 +162,14 @@ struct DiveStream {
         let (events,sink)=AsyncThrowingStream<DivePacket,Error>.makeStream()
         self.events=events
         producer=Task.detached {
-            var rows=DiveRows(goal:goal,values:values)
+            var rows=PlannerRows(goal:goal,values:values)
             do {
                 let result=try await Ark.streamPlan(request,expected:model.id,progress:{_ in}){ piece in
                     try Task.checkCancellation()
-                    for cmd in try rows.feed(piece){sink.yield(.line(cmd))}
+                    for cmd in try rows.feed(piece){sink.yield(cmd)}
                 }
                 try Task.checkCancellation()
-                for cmd in try rows.feed("",final:true){sink.yield(.line(cmd))}
+                for cmd in try rows.feed("",final:true){sink.yield(cmd)}
                 sink.yield(.end(result.1));sink.finish()
             }catch{sink.finish(throwing:error)}
         }

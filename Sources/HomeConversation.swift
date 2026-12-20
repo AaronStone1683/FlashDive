@@ -69,6 +69,7 @@ extension Session {
         guard !running else{return}
         conversation.expiry?.cancel()
         conversation=HomeConversation()
+        inkPad.reset()
         pendingRequest=nil
         selected=0
         text=""

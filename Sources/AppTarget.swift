@@ -135,7 +135,7 @@ extension Session {
         return chromeRoute ? "Google Chrome":axMode ? "自动识别应用":"选择应用"
     }
 
-    func prepareTarget(_ goal:String,token:Int,planner:DiveModel?=nil,pinned:AppTarget?=nil)async throws->NSRunningApplication? {
+    func prepareTarget(_ goal:String,token:Int,planner:DiveModel?=nil,pinned:AppTarget?=nil,screenGuide:(@MainActor (DiveSurface)async throws->Void)?=nil)async throws->NSRunningApplication? {
         func checkIntent()throws {
             try Task.checkCancellation()
             guard gen==token,axMode,text.clean==goal else{throw CancellationError()}
@@ -194,7 +194,15 @@ extension Session {
                 if EntryIntent.parse(goal)?.kind == .open {
                     throw Problem("No unique app or visible desktop entry found. Use a full name or bring the entry into view.")
                 }
-                resolved=try await planner.extract(goal,key:diveKey)
+                let visible=screenGuide != nil && simpleHome && window != nil ? InkRequest.front():nil
+                resolved=try await planner.extract(goal,key:diveKey,allowGuidance:visible != nil)
+                if resolved.clean=="@canvas",let visible,let screenGuide {
+                    try checkIntent()
+                    guard visible==InkRequest.front(),selected==0,
+                          let owner=NSRunningApplication(processIdentifier:visible.pid),
+                          !TaskMemory.protectedApp(owner.bundleIdentifier ?? "") else{throw VisualMiss.changed}
+                    try await screenGuide(visible);return nil
+                }
             }
             else{resolved=try await Ark.shortPlan(goal,policy:policy,key:key,limit:40)}
             try checkIntent()

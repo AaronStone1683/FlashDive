@@ -21,6 +21,9 @@ struct Runner {
 
     @MainActor static func verify() throws {
         let list=["GlideReader","GlidePad","Notes","TextEdit"].map{AppTarget(url:URL(fileURLWithPath:"/tmp/"+$0+".app"),id:"com.apple."+$0,name:$0)}
+        guard WindowTransfer.destinations("复制到 TextEdit",list:list,hasSelection:true).first?.name=="TextEdit",
+              WindowTransfer.destinations("Copy to Notes",list:list,hasSelection:true).first?.name=="Notes",
+              WindowTransfer.destinations("Copy to Notes and send",list:list,hasSelection:true).isEmpty else{throw Problem("Selection routing")}
         for (goal,destination) in [
             ("打开浏览器，进入知乎主页，把第一个帖子的标题加到备忘录里","Notes"),
             ("把这个标题放入备忘录","Notes"),("将当前页面的标题写到备忘录","Notes"),

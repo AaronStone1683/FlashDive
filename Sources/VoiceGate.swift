@@ -25,12 +25,15 @@ enum VoiceGate:String,CaseIterable {
     ready：有明确可操作的请求，动作和目标已给出，或针对 previous 补充了完整参数。口语、省略主语、礼貌请求、没有标点都可以。无需额外口令，后续细节不影响明确的第一步。
     wait：缺动作、缺目标、名称或参数说了一半、否定、取消、转述、讨论、提问、假设、重复或指代不明。静音本身不代表授权，不猜测缺失信息。
     """
-    static func request(_ speech:String,previous:String,key:String,phase:Phase = .boundary)throws->URLRequest {
+    static func instructions(_ phase:Phase,selected:Bool)->String {
+        phase.instructions+"\n请求画图、标注、指位置或屏幕教学也属于可逆操作。对象明确时允许 ready，不能执行否定、引用或假设。"+(selected ? "用户已在当前窗口选中具体对象，指代这里或这个的完整问题、解释与翻译请求视为明确任务。":"")
+    }
+    static func request(_ speech:String,previous:String,key:String,phase:Phase = .boundary,selected:Bool=false)throws->URLRequest {
         var req=URLRequest(url:URL(string:"https://api.typesafe.ai/v1/systemone")!,timeoutInterval:4)
         req.httpMethod="POST"
         req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        let question:[String:Any]=["type":"choice","criteria":["ready":"可以开始或更新任务","wait":"继续听"],"instructions":phase.instructions]
+        let question:[String:Any]=["type":"choice","criteria":["ready":"可以开始或更新任务","wait":"继续听"],"instructions":instructions(phase,selected:selected)]
         req.httpBody=try JSONSerialization.data(withJSONObject:["model":"jev-latest",
             "state":["speech":speech,"previous":previous],"questions":["gate":question]])
         return req
@@ -57,17 +60,17 @@ enum VoiceGate:String,CaseIterable {
         default:throw Problem("Invalid voice decision.")
         }
     }
-    func ready(_ speech:String,previous:String,key:String,phase:Phase = .boundary)async throws->Bool {
+    func ready(_ speech:String,previous:String,key:String,phase:Phase = .boundary,selected:Bool=false)async throws->Bool {
         guard !key.clean.isEmpty else{throw Problem("Set the \(rawValue) key in Settings.")}
         try Task.checkCancellation()
         switch self {
         case .jev:
-            let request=try Self.request(speech,previous:previous,key:key,phase:phase)
+            let request=try Self.request(speech,previous:previous,key:key,phase:phase,selected:selected)
             let (data,response)=try await Ark.transport.data(for:request)
             return try Self.decode(data,status:(response as? HTTPURLResponse)?.statusCode ?? 0)
         case .ark:
             let state=try JSONEncoder().encode(["speech":speech,"previous":previous])
-            let reply=try await Ark.shortPlan(String(decoding:state,as:UTF8.self),policy:phase.instructions+"\n严格只输出 ready 或 wait。",key:key,limit:6)
+            let reply=try await Ark.shortPlan(String(decoding:state,as:UTF8.self),policy:Self.instructions(phase,selected:selected)+"\n严格只输出 ready 或 wait。",key:key,limit:6)
             return try Self.decision(reply.clean.lowercased())
         }
     }

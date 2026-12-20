@@ -188,6 +188,7 @@ extension Delegate {
     // input, other apps, desktop images, keys or model calls are needed.
     func checkInk(_ dir:URL)async throws {
         func bad(_ line:Int = #line)->Problem {Problem("Screen pen regression at "+String(line))}
+        try checkMetalInk()
         let ink=session.inkPad
         let draft=session.homeDraft
         defer{ink.reset()}
@@ -197,19 +198,25 @@ extension Delegate {
               InkRequest.intent("在绘图软件里画圈")==nil,InkRequest.intent("Draw a circle in Freeform")==nil,
               InkRequest.intent("打开 Circle")==nil,InkRequest.intent("不要圈出标题")==nil,InkRequest.intent("搜索画圈软件")==nil else{throw bad()}
         let rect=CGRect(x:-500,y:120,width:500,height:300)
-        let examples=try InkRequest.parse("box,blue,20,40,140,240\narrow,coral,60,700,300,40",rect:rect,top:1000)
+        func strokes(_ raw:String,rect:CGRect,top:CGFloat)throws->[InkStroke] {
+            try raw.split(separator:"\n").map{line in
+                guard let command=try InkCommand.parse(String(line)) else{throw bad()}
+                return try command.stroke(rect:rect,top:top)
+            }
+        }
+        let examples=try strokes("box,blue,20,40,140,240\narrow,coral,60,700,300,40",rect:rect,top:1000)
         guard examples.count==2,examples[0].path.boundingBoxOfPath==CGRect(x:-490,y:808,width:60,height:60) else{throw bad()}
-        let rings=try InkRequest.parse("ellipse,blue,100,300,900,400\nellipse,green,100,300,160,400",rect:rect,top:1000)
+        let rings=try strokes("ellipse,blue,100,300,900,400\nellipse,green,100,300,160,400",rect:rect,top:1000)
         for (ring,x) in zip(rings,[-50,-420]) {
             guard ring.path.contains(CGPoint(x:-450,y:790)),ring.path.contains(CGPoint(x:x,y:760)) else{throw bad()}
         }
         for line in ["click,100,200","marker,red,0,0,2,2","pen,blue,0,0,1001,1","box,white,20,20,20,300","arrow,amber,20,20,200,90\npress,enter"] {
-            guard (try? InkRequest.parse(line,rect:rect,top:1000))==nil else{throw bad()}
+            guard (try? strokes(line,rect:rect,top:1000))==nil else{throw bad()}
         }
         print("INK START · toolbar")
         session.toggleInk()
         try await Task.sleep(for:.milliseconds(280))
-        guard ink.drawing,!ink.isClickThrough,!w.isVisible,let view=ink.boards.first,
+        guard ink.drawing,!ink.isClickThrough,w.isVisible,let view=ink.boards.first,
               let panel=view.window,let tools=ink.toolbar,let root=tools.contentView,
               tools.isVisible,tools.frame.width>400 else{throw Problem("Missing toolbar or transparent drawing surface.")}
         if let rep=root.bitmapImageRepForCachingDisplay(in:root.bounds){

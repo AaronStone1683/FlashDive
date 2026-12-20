@@ -7,15 +7,38 @@ struct AreaReference {
     let region:CGRect
     let name:String
     let created:Double
+    var ink:InkReference?=nil
     var coordinates:[Int] {[region.minX,region.minY,region.maxX,region.maxY].map{Int($0.rounded())}}
     static func normalized(_ box:CGRect,in surface:CGRect)->CGRect? {
         guard box.width>=10,box.height>=10,surface.width>0,surface.height>0,surface.contains(box) else{return nil}
         return CGRect(x:(box.minX-surface.minX)*1000/surface.width,y:(box.minY-surface.minY)*1000/surface.height,
                       width:box.width*1000/surface.width,height:box.height*1000/surface.height)
     }
+    // Display-sized utility layers can have transparent, click-through pixels.
+    // Keep real windows, menus and partial panels in the geometry check. At
+    // submission also hit-test the uncovered window through WindowServer.
+    @MainActor static func candidates()->[DiveSurface] {
+        guard let top=NSScreen.screens.first?.frame.maxY else{return []}
+        let displays=NSScreen.screens.map{CGRect(x:$0.frame.minX,y:top-$0.frame.maxY,width:$0.frame.width,height:$0.frame.height)}
+        return windowList().compactMap(DiveSurface.init).filter { surface in
+            surface.layer==0 || !displays.contains(where:{surface.rect.insetBy(dx:-1,dy:-1).contains($0)})
+        }
+    }
+    @MainActor static func hitTest(_ rect:CGRect,on surface:DiveSurface)->Bool {
+        for fx:CGFloat in [0.05,0.5,0.95] {
+            for fy:CGFloat in [0.05,0.5,0.95] {
+                let point=CGPoint(x:rect.minX+rect.width*fx,y:rect.minY+rect.height*fy)
+                do {try surface.verify(point)}catch{return false}
+            }
+        }
+        return true
+    }
     static func resolve(_ rect:CGRect,among windows:[DiveSurface],excluding pid:pid_t)->DiveSurface? {
         // A partially covering panel must not silently redirect to a window behind it.
-        guard let top=windows.first(where:{$0.pid != pid && $0.layer>=0 && $0.rect.intersects(rect)}),
+        // The WindowServer cursor may appear as a standalone surface at the
+        // drag endpoint. It neither receives events nor hides app content.
+        let cursor=Int(CGWindowLevelForKey(.cursorWindow))
+        guard let top=windows.first(where:{$0.pid != pid && $0.layer>=0 && $0.layer != cursor && $0.rect.intersects(rect)}),
               top.layer==0,top.rect.contains(rect) else{return nil}
         return top
     }
@@ -96,8 +119,8 @@ struct AreaReference {
             if let editor=(s.window as? DiveWindow)?.editor {s.window?.makeFirstResponder(editor)}
         }
         guard let box else{return}
-        let windows=windowList().compactMap(DiveSurface.init)
-        guard let surface=AreaReference.resolve(box,among:windows,excluding:getpid()),
+        let windows=AreaReference.candidates()
+        guard let surface=AreaReference.resolve(box,among:windows,excluding:getpid()),AreaReference.hitTest(box,on:surface),
               let app=NSRunningApplication(processIdentifier:surface.pid),app.activationPolicy == .regular,
               let name=app.localizedName,DiveSurface.visible(app).first==surface,
               let normalized=AreaReference.normalized(box,in:surface.rect) else{

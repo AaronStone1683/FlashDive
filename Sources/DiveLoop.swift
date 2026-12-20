@@ -102,6 +102,8 @@ struct DocumentProgress {
     private var pendingVerification:String?
     private var verificationMisses=0
     var reference:AreaReference?
+    private(set) var marks=0
+    var permitsCanvas:Bool {session.simpleHome && session.window != nil && !collecting && delivery==nil && file==nil}
     private var timings=TaskTimings()
     private(set) var receipt:VisualReceipt?
     private var progress=ProgressWatch()
@@ -128,12 +130,12 @@ struct DocumentProgress {
     var steps=0,revision=0,misses=0,repeats=0
     var reason="初始观察"
     var app:NSRunningApplication {windows.app}
-    init(_ s:Session,app:NSRunningApplication,token:Int)throws {
+    init(_ s:Session,app:NSRunningApplication,token:Int,readOnly:DiveSurface?=nil)throws {
         session=s;self.token=token;goal=s.text.clean;model=s.diveModel;secret=s.diveKey
-        file=try VisualFile.requested(goal,root:s.documentRoot)
+        file=readOnly == nil ? try VisualFile.requested(goal,root:s.documentRoot):nil
         document.content=file?.content ?? ""
         dates=file==nil ? TaskDate.resolve(goal):[]
-        windows=try DiveWindows(app);apps=[app]
+        windows=try DiveWindows(app,readOnly:readOnly);apps=[app]
         if s.secondPID != 0 {
             guard let other=s.apps.first(where:{$0.processIdentifier==s.secondPID}),other != app,!other.isTerminated else{throw Problem("第二个应用已失效。")}
             apps.append(other)
@@ -154,7 +156,10 @@ struct DocumentProgress {
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
-        if let reference,reference.surface==state.surface {info["selectedArea"]=reference.coordinates}
+        if let reference,reference.surface==state.surface {
+            info["selectedArea"]=reference.coordinates
+            if let ink=reference.ink {info["userInk"]=ink.metadata}
+        }
         if collecting {
             info["sourceLines"]=WindowTransfer.labels(labels)
         }
@@ -281,7 +286,15 @@ struct DocumentProgress {
                 var policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
                 if collecting {policy+="\n"+WindowTransfer.readPolicy}
                 if delivery != nil {policy=DiveAction.rules+"\n"+WindowTransfer.writePolicy}
-                let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
+                if permitsCanvas {
+                    if windows.readOnlySurface != nil {
+                        policy="你是屏幕讲解助手，只遵循用户当前的 goal。所有坐标相对当前窗口。"
+                    }
+                    policy+=InkCommand.rules
+                    if windows.readOnlySurface != nil {policy+=InkCommand.only}
+                }
+                if reference?.ink != nil {policy+=InkCommand.selected}
+                let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret,canvas:permitsCanvas)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 modelStarted=timeNow()
                 if try await consume(request,state) == .finished{return}
@@ -295,12 +308,23 @@ struct DocumentProgress {
             } catch let miss as VisualMiss {
                 finishPlanning();receipt=nil
                 session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
+                if marks>0 || windows.readOnlySurface != nil || reference?.ink != nil {
+                    session.clearGuidance()
+                    throw Problem("The marked window changed. Please point again.")
+                }
                 try await recover(miss)
             } catch {
                 finishPlanning()
                 let timeout=(error as? URLError)?.code == .timedOut
                 session.endVisualWait(token:token,timeout ? "模型响应超时":"本轮请求已中断",interrupted:true)
                 try check()
+                if windows.readOnlySurface != nil,retries==0,steps==previous,error is InvalidInkResponse {
+                    session.clearGuidance();marks=0;retries+=1
+                    reason="标注格式有误，请严格按半角逗号语法逐行重画。每行只用一种图层指令。"
+                    report("Retrying invalid annotation")
+                    continue
+                }
+                if marks>0 {session.clearGuidance();throw error}
                 guard retries<1,previous==steps else{throw error}
                 if error.localizedDescription.contains("协议") {
                     reason=error.localizedDescription+" 每轮一个动作。type 后仅写原文，禁止追加回车或后续动作。"
@@ -338,7 +362,22 @@ struct DocumentProgress {
             switch event {
             case .tick:
                 session.updateVisualWait(token:token)
+            case .ink(let mark):
+                guard permitsCanvas,!finish,!TaskMemory.protectedApp(app.bundleIdentifier ?? ""),
+                      marks<32 else{throw InkCommand.bad}
+                finishPlanning()
+                try session.display(mark,on:state.surface)
+                marks+=1
+                if marks==1 {
+                    session.endVisualWait(token:token)
+                    report("Drawing · first mark")
+                }
             case .end:
+                if marks>0 {
+                    voice?.renderedOn=state.surface
+                    report("Screen marked · "+String(marks))
+                    return .finished
+                }
                 finishPlanning()
                 session.endVisualWait(token:token)
                 guard finish,!history.isEmpty else{throw Problem("没有可核实的已执行动作。")}
@@ -346,6 +385,10 @@ struct DocumentProgress {
                 if voice?.provisional != true {await rememberVisibleFacts(state);try check()}
                 return .finished
             case .line(let suggested):
+                guard marks==0 else{throw InkCommand.bad}
+                if windows.readOnlySurface != nil && ![.confirm,.answer].contains(suggested.verb) {
+                    throw Problem("Expected an annotation. No input was sent.")
+                }
                 finishPlanning()
                 if voice?.provisional==true && !SpokenCommand.allows(suggested) {
                     session.endVisualWait(token:token)
@@ -419,6 +462,9 @@ struct DocumentProgress {
                         throw Problem("A visual answer needs a current selection and non-sensitive text.")
                     }
                     answer=explanation
+                    if reference?.ink != nil {
+                        try session.display(.caption(String(explanation.prefix(160))),on:state.surface)
+                    }
                     return .finished
                 }
                 if action.verb == .hangup {finish=true;continue}
@@ -456,6 +502,7 @@ struct DocumentProgress {
                 let terminal=try await perform(action,state,label:clickLabel)
                 timings.dispatch+=timeNow()-began;timings.actions+=1
                 if delivery != nil && action.verb == .paste {pendingVerification=action.args.first}
+                if reference?.ink != nil {reference=nil}
                 progress.record(proposed)
                 receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
@@ -554,19 +601,33 @@ extension Session {
         if !launchOnly,closeRequest==nil,diveKey.clean.isEmpty {
             recordIssue(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",source:"Settings");return
         }
-        guard launchOnly || (CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess()) else{
+        let handoff=areaSelection != nil && !WindowTransfer.destinations(goal,list:applicationChoices,hasSelection:true).isEmpty
+        let pointing=areaSelection?.ink != nil && !InkRequest.mayActOnInk(goal)
+        let guidance=simpleHome && window != nil && !handoff && (pointing || InkRequest.intent(goal) == .annotate)
+        guard (launchOnly && !guidance) || ((guidance || CGPreflightPostEventAccess()) && CGPreflightScreenCaptureAccess()) else{
             recordIssue("请检查辅助功能和屏幕录制权限。",source:"Settings");return
         }
         let reference=areaSelection
         if reference != nil && (closeRequest != nil || [.spotlight,.space_left,.space_right].contains(where:{DiveAction.explicitSystemAction($0,goal:goal)})) {
             recordIssue("Clear the selected area before using a system command.",source:"Area");return
         }
+        var pinnedGuide:DiveSurface?
+        if guidance {
+            guard hasDiveKey,let surface=InkRequest.front(),let owner=NSRunningApplication(processIdentifier:surface.pid),
+                  !TaskMemory.protectedApp(owner.bundleIdentifier ?? ""),
+                  selected==0 || selected==surface.pid,
+                  automatic==nil || automatic?.app.id==owner.bundleIdentifier,
+                  reference.map({$0.surface==surface && timeNow()-$0.created<120}) ?? true else{
+                recordIssue("Bring the intended window forward and try again.",source:"Draw");return
+            }
+            pinnedGuide=surface
+        }
         areaSelection=nil
         pendingRequest=nil
         running=true;alert=false;gen+=1
         let token=gen
         marker?.orderOut(nil);overlay.clear()
-        watchOperator(token:token)
+        watchOperator(token:token,pointerActions:!guidance)
         operation=Task {
             defer {
                 if gen==token {
@@ -576,6 +637,20 @@ extension Session {
                 }
             }
             do {
+                @MainActor func guide(_ pinnedGuide:DiveSurface)async throws {
+                    guard let app=NSRunningApplication(processIdentifier:pinnedGuide.pid) else{throw VisualMiss.changed}
+                    boundTarget=app
+                    let runner=try DiveLoop(self,app:app,token:token,readOnly:pinnedGuide)
+                    runner.reference=reference;runner.voice=voice
+                    try await runner.run()
+                    try runner.check()
+                    if runner.marks==0 && runner.answer==nil {return}
+                    if let answer=runner.answer {
+                        status("Answer · "+answer);log(Entry(title:note,detail:diveModel.rawValue))
+                    } else {status("Screen marked · "+String(runner.marks))}
+                    return
+                }
+                if let pinnedGuide {try await guide(pinnedGuide);return}
                 if voice?.provisional != true,let verb=[DiveVerb.spotlight,.space_left,.space_right].first(where:{DiveAction.explicitSystemAction($0,goal:goal)}) {
                     if verb == .spotlight {DiveInput.send(49,.maskCommand)}
                     else{DiveInput.send(verb == .space_left ? 123:124,.maskControl)}
@@ -615,7 +690,7 @@ extension Session {
                     guard gen==token,DiveSurface.visible(focused).first?.id==surface.id else{throw VisualMiss.changed}
                     boundTarget=focused;app=focused
                 }else{
-                    guard let target=try await prepareTarget(goal,token:token,planner:diveModel) else{return}
+                    guard let target=try await prepareTarget(goal,token:token,planner:diveModel,screenGuide:guide) else{return}
                     app=target
                 }
                 let runner=try DiveLoop(self,app:app,token:token)
@@ -629,7 +704,8 @@ extension Session {
                 guard gen==token else{return}
                 if voice?.provisional != true {runner.rememberProgress()}
                 let summary=runner.completedFile.map{"已保存并验证 · "+$0.path} ?? "模型结束 · \(runner.steps) 步 · \(runner.revision) 轮观察"
-                if let reply=runner.answer {
+                if runner.marks>0 {status("Screen marked · "+String(runner.marks))}
+                else if let reply=runner.answer {
                     status("Answer · "+reply)
                     log(Entry(title:"Answer · "+reply,detail:diveModel.rawValue))
                 }else{

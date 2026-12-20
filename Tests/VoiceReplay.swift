@@ -240,6 +240,34 @@ extension Runner {
         v.stop()
         print("VOICE GATE PASS · one retry, new-segment correction, immediate pause")
 
+        try v.replay(s,key:"fixture")
+        v.testGate={_,_ in true}
+        let firstPreview=previews.count
+        v.inject("在屏幕上圈出标题")
+        try await Task.sleep(for:.milliseconds(600))
+        guard previews.count==firstPreview+1,
+              let prediction=previews.last,prediction.provisional,
+              InkRequest.intent("在屏幕上圈出标题") == .annotate else{throw Problem("No partial canvas turn")}
+        v.injectFinal("在屏幕上圈出标题，改用绿色")
+        try await Task.sleep(for:.milliseconds(550))
+        guard receipts.last?.contains("绿色")==true else{throw Problem("Lost canvas revision")}
+        v.stop()
+        try v.replay(s,key:"fixture")
+        let previewStart=previews.count
+        let previousCount=receipts.count
+        let bounds:[String:CGFloat]=["X":0,"Y":0,"Width":720,"Height":480]
+        let surface=DiveSurface([kCGWindowOwnerPID as String:pid_t(32),kCGWindowNumber as String:CGWindowID(123),
+            kCGWindowLayer as String:0,kCGWindowBounds as String:bounds])!
+        s.areaSelection=AreaReference(surface:surface,region:CGRect(x:10,y:10,width:150,height:80),name:"Test",created:timeNow())
+        v.inject("解释这里的内容")
+        try await Task.sleep(for:.milliseconds(500))
+        guard previews.count==previewStart else{throw Problem("Speculative turn consumed a selection")}
+        v.injectFinal("解释这里的内容")
+        try await Task.sleep(for:.milliseconds(500))
+        guard receipts.count==previousCount+1 else{throw Problem("Missing selected-area voice instruction")}
+        s.areaSelection=nil
+        v.stop()
+        print("VOICE CANVAS PASS · provisional marks, revised phrase, selection waits for final")
         let window=NSWindow(contentRect:NSRect(x:100,y:100,width:1,height:1),styleMask:.borderless,backing:.buffered,defer:true)
         window.alphaValue=0
         window.isReleasedWhenClosed=false

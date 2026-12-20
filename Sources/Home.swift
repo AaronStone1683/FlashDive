@@ -96,8 +96,19 @@ extension Session {
     }
     func dispatchCommand(_ goal:String,launchOnly:Bool=false,voice:SpokenCommand?=nil){
         if running {cancel(reason:"Updated instruction.")}
-        if handleInk(goal,voice:voice) {return}
-        inkPad.clearGuides()
+        if window != nil {
+            switch InkRequest.intent(goal) {
+            case .clear:
+                if voice?.provisional != true {inkPad.reset();overlay.clear();status(Session.prompt)}
+                return
+            case .draw:
+                if voice?.provisional != true,!inkPad.drawing {toggleInk();status(Session.prompt)}
+                return
+            default: break
+            }
+            guard prepareInkReference(provisional:voice?.provisional==true) else{return}
+            clearGuidance()
+        }
         let manual=selected
         text=goal
         selected=manual
@@ -109,7 +120,7 @@ extension Session {
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
         if !launchOnly && diveModel == .ark && activeArk.clean.isEmpty && localArkFile != nil {loadLocalArk()}
         guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置中激活邀请码，或在 Developer 填写 "+diveModel.service+" 密钥。",source:"Settings");return}
-        guard launchOnly || (assist && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
+        guard launchOnly || ((assist || areaSelection?.ink != nil || InkRequest.intent(text) == .annotate) && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive(voice:voice)
     }
 
@@ -216,7 +227,7 @@ struct Home:View {
     private var activity:Bool {!active && s.note != Session.prompt}
     private var placeholder:String {
         if live.enabled {return live.caption}
-        if let area=s.areaSelection {return "Ask about "+area.name+"…"}
+        if let area=s.areaSelection {return area.ink != nil ? "Ask about your marks…":"Ask about "+area.name+"…"}
         if active {return "Add a follow-up…"}
         if s.selected==0,let name=s.followUpApp?.localizedName {return "Continue in "+name+"…"}
         return "What can I do?"

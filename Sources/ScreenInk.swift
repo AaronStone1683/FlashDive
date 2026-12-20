@@ -33,6 +33,8 @@ enum InkColor:String, CaseIterable {
 /// Immutable strokes use AppKit screen points, including negative display origins.
 struct InkStroke:Identifiable {
     let id=UUID()
+    let tool:InkTool
+    let endPoint:CGPoint
     let path:CGPath
     let color:InkColor
     let width:CGFloat
@@ -44,6 +46,8 @@ struct InkStroke:Identifiable {
     }
 
     init(_ tool:InkTool,_ color:InkColor,_ thickness:CGFloat,_ points:[CGPoint],encloseTarget:Bool=false) {
+        self.tool=tool
+        endPoint=points.last ?? .zero
         self.color=color
         marker=tool == .marker
         width=marker ? thickness*5:thickness
@@ -101,30 +105,54 @@ struct InkStroke:Identifiable {
     override func mouseDragged(with event:NSEvent){ink?.extend(point(event))}
     override func mouseUp(with event:NSEvent){ink?.extend(point(event));ink?.end()}
     override func rightMouseDown(with event:NSEvent){ink?.finish()}
+    private var gpu:MetalInk?
+    private var snapshot=InkFrame()
+    var usesMetal:Bool {gpu != nil}
+
+    func installRenderer(){
+        guard let gpu=MetalInk() else{return}
+        self.gpu=gpu
+        layer=gpu.layer
+        wantsLayer=true
+    }
+    func paint(_ frame:InkFrame,dirty:CGRect?) {
+        guard let window else{return}
+        if let gpu {
+            if gpu.draw(frame,frame:window.frame,scale:window.backingScaleFactor){return}
+            // A driver or drawable allocation failure must not leave an
+            // invisible, input-blocking panel in front of the user's apps.
+            self.gpu=nil
+            wantsLayer=false
+            layer=nil
+            needsDisplay=true
+        }
+        snapshot=frame
+        if let dirty {
+            setNeedsDisplay(dirty.offsetBy(dx:-window.frame.minX,dy:-window.frame.minY))
+        }else{needsDisplay=true}
+    }
     override func draw(_ dirtyRect:NSRect){
-        guard let ink,let window,let ctx=NSGraphicsContext.current?.cgContext else{return}
+        guard gpu==nil,let window,let ctx=NSGraphicsContext.current?.cgContext else{return}
         let origin=window.frame.origin
-        // A wholly transparent pixel otherwise passes clicks to the application beneath.
         ctx.clear(dirtyRect)
-        if ink.drawing {ctx.setFillColor(CGColor(gray:0,alpha:0.012));ctx.fill(dirtyRect)}
+        if snapshot.interactive {ctx.setFillColor(CGColor(gray:0,alpha:0.012));ctx.fill(dirtyRect)}
         ctx.saveGState()
         ctx.translateBy(x:-origin.x,y:-origin.y)
         ctx.setShouldAntialias(true);ctx.setLineCap(.round);ctx.setLineJoin(.round)
         let area=dirtyRect.offsetBy(dx:origin.x,dy:origin.y)
-        func render(_ stroke:InkStroke){
-            guard area.intersects(stroke.extent) else{return}
-            ctx.saveGState()
-            if !stroke.marker {
-                ctx.setShadow(offset:CGSize(width:0,height:-1),blur:2,color:CGColor(gray:0,alpha:0.24))
-            }
-            ctx.setStrokeColor(stroke.color.color.withAlphaComponent(stroke.marker ? 0.38:1).cgColor)
+        for item in snapshot.layers {
+            let stroke=item.stroke
+            guard area.intersects(stroke.extent) else{continue}
+            ctx.setStrokeColor(stroke.color.color.withAlphaComponent(item.opacity*(stroke.marker ? 0.38:1)).cgColor)
             ctx.setLineWidth(stroke.width)
-            ctx.addPath(stroke.path);ctx.strokePath()
-            ctx.restoreGState()
+            ctx.addPath(item.partial ?? stroke.path);ctx.strokePath()
         }
-        ink.strokes.forEach(render)
-        ink.guides.forEach(render)
-        if let preview=ink.preview {render(preview)}
+        if let tip=snapshot.tip {
+            for (r,c) in [(6.0,InkColor.white),(4.0,tip.color)] {
+                ctx.setFillColor(c.color.withAlphaComponent(tip.opacity).cgColor)
+                ctx.fillEllipse(in:CGRect(x:tip.point.x-r,y:tip.point.y-r,width:r*2,height:r*2))
+            }
+        }
         ctx.restoreGState()
     }
 }
@@ -137,7 +165,15 @@ struct InkStroke:Identifiable {
     @Published var width:CGFloat=4
     @Published private(set) var revision=0
     private(set) var strokes=[InkStroke]()
-    private(set) var guides=[InkStroke]()
+    var onReset:(()->Void)?
+    var onHandBegin:((CGPoint)->Void)?
+    var onHandChange:(([InkStroke])->Void)?
+    private var playback=InkPlayback()
+    private var anchor:DiveSurface?
+    private var link:CADisplayLink?
+    var guides:[InkStroke] {playback.strokes}
+    var isAnimating:Bool {playback.active(at:CACurrentMediaTime())}
+    var usesMetal:Bool {!boards.isEmpty && boards.allSatisfy(\.usesMetal)}
     private(set) var preview:InkStroke?
     private var points=[CGPoint]()
     private var past=[[InkStroke]](),future=[[InkStroke]]()
@@ -146,43 +182,66 @@ struct InkStroke:Identifiable {
     private var monitor:Any?
     private weak var bar:NSWindow?
     private var restoreBar=false
+    private var originalLevel=NSWindow.Level.floating
     private var surfaces=[NSPanel]()
     private var palette:NSPanel?
+    var isStroking:Bool {!points.isEmpty}
     var canUndo:Bool {!past.isEmpty}
     var canRedo:Bool {!future.isEmpty}
     var isClickThrough:Bool {surfaces.allSatisfy(\.ignoresMouseEvents)}
     var boards:[InkSurface] {surfaces.compactMap{$0.contentView as? InkSurface}}
     var toolbar:NSPanel? {palette}
 
-    private func redraw(_ rect:CGRect?=nil){
-        for view in boards {
-            if let rect,let origin=view.window?.frame.origin {
-                view.setNeedsDisplay(rect.offsetBy(dx:-origin.x,dy:-origin.y))
-            }else{view.needsDisplay=true}
-        }
+    private func redraw(_ rect:CGRect?=nil,at time:TimeInterval=CACurrentMediaTime()){
+        var frame=InkFrame(layers:strokes.map{.init(stroke:$0)},interactive:drawing)
+        playback.render(into:&frame,at:time)
+        if let preview {frame.layers.append(.init(stroke:preview))}
+        for view in boards {view.paint(frame,dirty:rect)}
     }
-    private func changed(){
+    private func syncAnimation(at time:TimeInterval=CACurrentMediaTime()){
+        guard playback.active(at:time) else{link?.invalidate();link=nil;return}
+        guard link==nil,let window=surfaces.first else{return}
+        let display=window.displayLink(target:self,selector:#selector(animate(_:)))
+        display.preferredFrameRateRange=CAFrameRateRange(minimum:30,maximum:60,preferred:60)
+        display.add(to:.main,forMode:.common)
+        link=display
+    }
+    @objc private func animate(_ sender:CADisplayLink) {
+        // Decide whether to park the display link at the exact timestamp
+        // rendered. Sampling after GPU submission can miss the final frame.
+        let now=CACurrentMediaTime()
+        redraw(at:now)
+        syncAnimation(at:now)
+    }
+    private func changed(hand:Bool=false){
         revision+=1
-        hasInk = !strokes.isEmpty || !guides.isEmpty
-        redraw()
+        hasInk = !strokes.isEmpty || !playback.isEmpty
+        if hand {onHandChange?(strokes)}
+        let now=CACurrentMediaTime()
+        redraw(at:now)
+        syncAnimation(at:now)
     }
     func begin(_ p:CGPoint) {
         guard drawing else{return}
         end()
+        if tool != .eraser {onHandBegin?(p)}
+        playback.hold(true,at:CACurrentMediaTime());syncAnimation()
         points=[p]
-        if tool == .eraser {beforeErase=strokes;erase(p);return}
+        if tool == .eraser {beforeErase=strokes;erase(p);redraw();return}
         preview=InkStroke(tool,color,width,points)
         redraw(preview?.extent)
     }
     func extend(_ p:CGPoint) {
         guard drawing,let last=points.last,hypot(p.x-last.x,p.y-last.y)>0.5 else{return}
         if beforeErase != nil {
+            let count=strokes.count
             let distance=hypot(p.x-last.x,p.y-last.y)
             let steps=min(256,Int(distance/7)+1)
             for i in 1...steps {
                 let f=CGFloat(i)/CGFloat(steps)
                 erase(CGPoint(x:last.x+(p.x-last.x)*f,y:last.y+(p.y-last.y)*f))
             }
+            if count != strokes.count {redraw()}
             points=[p];return
         }
         let old=preview?.extent ?? .null
@@ -194,20 +253,21 @@ struct InkStroke:Identifiable {
         redraw(old.union(preview?.extent ?? .null))
     }
     private func erase(_ point:CGPoint){
-        let count=strokes.count
         strokes.removeAll{$0.touches(point)}
-        if count != strokes.count {redraw()}
     }
     func end(){
         guard !points.isEmpty else{return}
-        defer{points=[];preview=nil;beforeErase=nil;redraw()}
+        defer {
+            points=[];preview=nil;beforeErase=nil
+            playback.hold(false,at:CACurrentMediaTime())
+            changed(hand:true)
+        }
         if let old=beforeErase {
-            if old.count != strokes.count {checkpoint(old);changed()}
+            if old.count != strokes.count {checkpoint(old)}
         }else if let preview,!preview.path.boundingBoxOfPath.isNull {
             checkpoint(strokes)
             strokes.append(preview)
             if strokes.count>400 {strokes.removeFirst()}
-            changed()
         }
     }
     private func checkpoint(_ previous:[InkStroke]){
@@ -215,20 +275,22 @@ struct InkStroke:Identifiable {
         if past.count>60 {past.removeFirst()}
         future.removeAll()
     }
-    func undo(){end();guard let old=past.popLast() else{return};future.append(strokes);strokes=old;changed()}
-    func redo(){end();guard let next=future.popLast() else{return};past.append(strokes);strokes=next;changed()}
+    func undo(){end();guard let old=past.popLast() else{return};future.append(strokes);strokes=old;changed(hand:true)}
+    func redo(){end();guard let next=future.popLast() else{return};past.append(strokes);strokes=next;changed(hand:true)}
     func clear(){
         end()
         if !strokes.isEmpty {checkpoint(strokes)}
-        strokes=[];clearGuides()
+        strokes=[];onHandChange?([]);onReset?();clearGuides()
     }
     func clearGuides(){
-        expiry?.cancel();expiry=nil;guides=[];changed()
+        expiry?.cancel();expiry=nil;anchor=nil
+        playback=InkPlayback()
+        changed()
         if !drawing && !hasInk {removePanels()}
     }
     func reset(){
         points=[];preview=nil;beforeErase=nil
-        past=[];future=[];strokes=[]
+        past=[];future=[];strokes=[];onHandChange?([]);onReset?()
         clearGuides()
         if drawing {finish()}
     }
@@ -240,7 +302,7 @@ struct InkStroke:Identifiable {
             panel.ignoresMouseEvents=true;panel.level = .statusBar
             panel.hidesOnDeactivate=false;panel.isReleasedWhenClosed=false
             panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.stationary,.ignoresCycle]
-            let view=InkSurface(frame:CGRect(origin:.zero,size:screen.frame.size));view.ink=self
+            let view=InkSurface(frame:CGRect(origin:.zero,size:screen.frame.size));view.ink=self;view.installRenderer()
             panel.contentView=view;panel.orderFrontRegardless();surfaces.append(panel)
         }
         monitor=NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
@@ -256,8 +318,7 @@ struct InkStroke:Identifiable {
     func start(_ window:NSWindow){
         guard !drawing,let display=window.screen ?? NSScreen.main else{return}
         bar=window;restoreBar=window.isVisible
-        window.orderOut(nil)
-        clearGuides()
+        originalLevel=window.level
         drawing=true;prepare()
         NSApp.activate(ignoringOtherApps:true)
         for panel in surfaces {
@@ -269,15 +330,20 @@ struct InkStroke:Identifiable {
         redraw()
         let focus=surfaces.first{$0.screen==display} ?? surfaces.first
         focus?.makeKeyAndOrderFront(nil);focus?.makeFirstResponder(focus?.contentView)
+        window.level = NSWindow.Level(rawValue:NSWindow.Level.screenSaver.rawValue+1)
+        window.orderFrontRegardless()
         let tools=NSHostingView(rootView:InkToolbar(ink:self))
         let size=tools.fittingSize
         let area=display.visibleFrame
-        let frame=CGRect(x:round(area.midX-size.width/2),y:area.maxY-size.height-24,width:size.width,height:size.height)
+        var frame=CGRect(x:round(area.midX-size.width/2),y:area.maxY-size.height-24,width:size.width,height:size.height)
+        if window.frame.insetBy(dx:-12,dy:-12).intersects(frame) {
+            frame.origin.y=max(area.minY+8,window.frame.minY-size.height-16)
+        }
         let panel=NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.backgroundColor = .clear;panel.isOpaque=false;panel.hasShadow=true;panel.hidesOnDeactivate=false
         panel.isReleasedWhenClosed=false;panel.isMovableByWindowBackground=true
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-        panel.level=NSWindow.Level(rawValue:NSWindow.Level.screenSaver.rawValue+1)
+        panel.level=NSWindow.Level(rawValue:NSWindow.Level.screenSaver.rawValue+2)
         panel.contentView=tools;panel.orderFrontRegardless();palette=panel
     }
     func finish(){
@@ -289,18 +355,38 @@ struct InkStroke:Identifiable {
             panel.contentView.map{panel.invalidateCursorRects(for:$0)}
         }
         if !hasInk {removePanels()}else{redraw()}
-        if restoreBar {bar?.makeKeyAndOrderFront(nil)}
-        restoreBar=false
+        bar?.level=originalLevel
+        if !restoreBar {bar?.orderOut(nil)}
+        else if NSApp.isActive {bar?.makeKeyAndOrderFront(nil)}
+        restoreBar=false;bar=nil
     }
     func show(_ annotations:[InkStroke],surface:DiveSurface){
-        guard !drawing,!annotations.isEmpty else{return}
-        expiry?.cancel();prepare();guides=annotations;changed()
-        expiry=Task { [weak self] in
-            for _ in 0..<40 {
-                do{try await Task.sleep(for:.milliseconds(300))}catch{return}
-                if InkRequest.front() != surface {break}
+        clearGuides()
+        for stroke in annotations {append(stroke,surface:surface)}
+    }
+
+    func append(_ stroke:InkStroke,surface:DiveSurface,ttl:Double=12) {
+        if let anchor,anchor != surface {clearGuides()}
+        guard guides.count<128 else{return}
+        prepare()
+        anchor=surface
+        let now=CACurrentMediaTime()
+        if !points.isEmpty {playback.hold(true,at:now)}
+        playback.append(stroke,ttl:ttl,at:now,reduceMotion:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        changed()
+        if expiry==nil {
+            expiry=Task { [weak self] in
+                while !Task.isCancelled {
+                    do{try await Task.sleep(for:.milliseconds(180))}catch{return}
+                    guard let self,!Task.isCancelled else{return}
+                    guard InkRequest.front()==self.anchor else{self.clearGuides();return}
+                    let oldCount=self.guides.count
+                    self.playback.prune(at:CACurrentMediaTime())
+                    if self.playback.isEmpty {self.clearGuides();return}
+                    if oldCount != self.guides.count {self.changed()}
+                    else {self.syncAnimation()}
+                }
             }
-            self?.clearGuides()
         }
     }
 }
@@ -310,7 +396,6 @@ extension Session {
         if inkPad.drawing {inkPad.finish();return}
         guard simpleHome,!running,areaPicker==nil,let window,window.attachedSheet==nil,
               (window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
-        liveSpeech.stop()
         overlay.clear()
         inkPad.start(window)
     }

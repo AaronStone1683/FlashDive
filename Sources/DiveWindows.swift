@@ -61,8 +61,12 @@ struct DiveObservation {
         }
         guard !IsSecureEventInputEnabled() else{throw Problem("系统已启用安全输入，已停止。")}
     }
-    init(_ app:NSRunningApplication)throws {
-        try Self.foreground(app)
+    let readOnlySurface:DiveSurface?
+    init(_ app:NSRunningApplication,readOnly:DiveSurface?=nil)throws {
+        readOnlySurface=readOnly
+        if let readOnly {
+            guard readOnly.pid==app.processIdentifier,InkRequest.front()==readOnly,!IsSecureEventInputEnabled() else {throw VisualMiss.changed}
+        }else{try Self.foreground(app)}
         let all=DiveSurface.visible(app)
         guard let first=all.first else{throw Problem("没有可采集的目标窗口。")}
         self.app=app;current=first;known=Set(all.map(\.id));stack=[first.id]
@@ -74,6 +78,11 @@ struct DiveObservation {
     func disarm(){deadline=0}
     func stop(){feed?.stop();feed=nil;inspectedSerial=0}
     @discardableResult func sync()throws->Bool {
+        if let pinned=readOnlySurface {
+            try Task.checkCancellation()
+            guard current==pinned,InkRequest.front()==pinned,!IsSecureEventInputEnabled() else{throw VisualMiss.changed}
+            return false
+        }
         try Self.foreground(app)
         // Track floating menus only if a dispatched action just opened them
         // above the current surface. Existing utility panels are never targets.
@@ -157,7 +166,7 @@ struct DiveObservation {
         _=try await feed.frame(after:0,timeout:2.5)
         guard try !sync(),current==target else{throw VisualMiss.changed}
         guard feed.error==nil,let shot=feed.current,
-              let image=GuideArtwork.render(shot.image,point:point?.surface==target ? point?.endpoint:nil,selection:selection?.surface==target ? selection?.region:nil),
+              let image=GuideArtwork.render(shot.image,point:point?.surface==target ? point?.endpoint:nil,reference:selection?.surface==target ? selection:nil),
               let data=NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.82]) else{throw Problem("目标窗口画面不可用。")}
         inspectedSerial=shot.serial
         return DiveObservation(surface:target,shot:shot,image:data)
