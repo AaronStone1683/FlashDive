@@ -138,6 +138,7 @@ extension Delegate {
             s.showHome(true)
             guard s.simpleHome,w.frame.size==homeSize else{throw Problem("Bar size mismatch.")}
             guard s.homeDraft=="再打开第一个结果" else{throw Problem("Console lost follow-up.")}
+            try await checkInk(dir)
             print("TEXT HOME PASS · floating bar / Esc / console / restore")
             exit(0)
         }catch{print("TEXT HOME FAIL",error.localizedDescription);exit(1)}
@@ -179,5 +180,74 @@ extension Delegate {
             }
             print("VOICE PASS",locale)
         }
+    }
+}
+
+extension Delegate {
+    // Route synthetic events to Glide's own views only. No physical mouse
+    // input, other apps, desktop images, keys or model calls are needed.
+    func checkInk(_ dir:URL)async throws {
+        func bad(_ line:Int = #line)->Problem {Problem("Screen pen regression at "+String(line))}
+        let ink=session.inkPad
+        let draft=session.homeDraft
+        defer{ink.reset()}
+        guard InkRequest.intent("清除屏幕标注。") == .clear,
+              InkRequest.intent("圈出当前窗口的搜索框") == .annotate,
+              InkRequest.intent("Open screen pen") == .draw,
+              InkRequest.intent("在绘图软件里画圈")==nil,InkRequest.intent("Draw a circle in Freeform")==nil,
+              InkRequest.intent("打开 Circle")==nil,InkRequest.intent("不要圈出标题")==nil,InkRequest.intent("搜索画圈软件")==nil else{throw bad()}
+        let rect=CGRect(x:-500,y:120,width:500,height:300)
+        let examples=try InkRequest.parse("box,blue,20,40,140,240\narrow,coral,60,700,300,40",rect:rect,top:1000)
+        guard examples.count==2,examples[0].path.boundingBoxOfPath==CGRect(x:-490,y:808,width:60,height:60) else{throw bad()}
+        let rings=try InkRequest.parse("ellipse,blue,100,300,900,400\nellipse,green,100,300,160,400",rect:rect,top:1000)
+        for (ring,x) in zip(rings,[-50,-420]) {
+            guard ring.path.contains(CGPoint(x:-450,y:790)),ring.path.contains(CGPoint(x:x,y:760)) else{throw bad()}
+        }
+        for line in ["click,100,200","marker,red,0,0,2,2","pen,blue,0,0,1001,1","box,white,20,20,20,300","arrow,amber,20,20,200,90\npress,enter"] {
+            guard (try? InkRequest.parse(line,rect:rect,top:1000))==nil else{throw bad()}
+        }
+        print("INK START · toolbar")
+        session.toggleInk()
+        try await Task.sleep(for:.milliseconds(280))
+        guard ink.drawing,!ink.isClickThrough,!w.isVisible,let view=ink.boards.first,
+              let panel=view.window,let tools=ink.toolbar,let root=tools.contentView,
+              tools.isVisible,tools.frame.width>400 else{throw Problem("Missing toolbar or transparent drawing surface.")}
+        if let rep=root.bitmapImageRepForCachingDisplay(in:root.bounds){
+            root.cacheDisplay(in:root.bounds,to:rep)
+            try rep.representation(using:.png,properties:[:])?.write(to:dir.appendingPathComponent("ink-toolbar.png"))
+        }
+        func mouse(_ type:NSEvent.EventType,_ x:CGFloat,_ y:CGFloat)throws{
+            guard let event=NSEvent.mouseEvent(with:type,location:CGPoint(x:x,y:y),modifierFlags:[],timestamp:timeNow(),
+                windowNumber:panel.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1) else{throw bad()}
+            switch type {
+            case .leftMouseDown:view.mouseDown(with:event)
+            case .leftMouseDragged:view.mouseDragged(with:event)
+            default:view.mouseUp(with:event)
+            }
+        }
+        for (i,tool) in [InkTool.pen,.marker,.arrow,.ellipse,.box].enumerated() {
+            ink.tool=tool
+            let x=CGFloat(i)*90+40
+            try mouse(.leftMouseDown,x,80)
+            try mouse(.leftMouseDragged,x+40,130)
+            try mouse(.leftMouseUp,x+60,180)
+        }
+        guard ink.strokes.count==5,ink.hasInk,ink.strokes[1].marker else{throw bad()}
+        ink.tool = .eraser
+        try mouse(.leftMouseDown,40,80)
+        try mouse(.leftMouseUp,40,80)
+        guard ink.strokes.count==4 else{throw Problem("Eraser failed.")}
+        ink.undo();guard ink.strokes.count==5 else{throw bad()}
+        ink.redo();guard ink.strokes.count==4 else{throw bad()}
+        ink.clear();guard !ink.hasInk,ink.drawing else{throw bad()}
+        ink.undo();ink.finish()
+        guard !ink.drawing,ink.isClickThrough,w.isVisible,ink.hasInk,ink.toolbar==nil,
+              session.homeDraft==draft else{throw Problem("Done failed to release pointer or preserve draft.")}
+        session.toggleInk()
+        guard let esc=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:timeNow(),
+            windowNumber:panel.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53) else{throw bad()}
+        NSApp.sendEvent(esc)
+        guard !ink.drawing,ink.boards.isEmpty,!ink.hasInk,w.isVisible else{throw Problem("Esc left an overlay.")}
+        print("INK PASS · coordinates / tools / erase / undo / clear / click-through / Esc / draft")
     }
 }

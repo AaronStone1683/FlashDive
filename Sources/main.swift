@@ -108,6 +108,22 @@ import AppKit
         NSApp.activate(ignoringOtherApps:true)
         monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ [weak self] event in
             if let s=self?.session,s.simpleHome {
+                let modifiers=event.modifierFlags.intersection([.command,.option,.control,.shift])
+                if event.keyCode==2,modifiers == [.option],!VoiceHotkeys.shared.enabled,
+                   (s.inkPad.drawing || event.window==s.window) {
+                    if !event.isARepeat {s.toggleInk()}
+                    return nil
+                }
+                if s.inkPad.drawing {
+                    if event.keyCode==53 {s.inkPad.reset();return nil}
+                    if event.keyCode==6,modifiers == [.command] {s.inkPad.undo();return nil}
+                    if event.keyCode==6,modifiers == [.command,.shift] {s.inkPad.redo();return nil}
+                    if event.keyCode==36 {s.inkPad.finish();return nil}
+                    if !modifiers.contains(.command) {return nil}
+                }
+                if event.keyCode==53,s.inkPad.hasInk,!s.running,!s.liveSpeech.enabled {
+                    s.inkPad.reset();return nil
+                }
                 if event.keyCode==53,let picker=s.areaPicker {picker.finish();return nil}
                 if event.keyCode==53,s.areaSelection != nil,!s.liveSpeech.enabled {
                     s.areaSelection=nil;return nil
@@ -286,8 +302,13 @@ import AppKit
         }
         session.refresh()
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ n:Notification){VoiceHotkeys.shared.uninstall();session.liveSpeech.stop();session.cancel();Terra.shared.stop()}
+    func applicationDidResignActive(_ n:Notification){
+        if session.inkPad.drawing {session.inkPad.finish()}
+    }
+    // The floating bar can be ordered out while the pen or area picker is
+    // active. Its utility panels do not count as normal document windows.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{!session.simpleHome}
+    func applicationWillTerminate(_ n:Notification){VoiceHotkeys.shared.uninstall();session.inkPad.reset();session.liveSpeech.stop();session.cancel();Terra.shared.stop()}
     func snapshot(_ dest:URL)throws ->CGImage{
         guard let v=w.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw Problem("view missing")}
         v.cacheDisplay(in:v.bounds,to:rep)

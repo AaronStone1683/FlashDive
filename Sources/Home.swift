@@ -20,7 +20,7 @@ final class DiveWindow:NSWindow {
         let visible=editor.flatMap{$0.hasMarkedText() ? $0.string:nil} ?? draft
         let measured=ceil((visible as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
         // Match the insets, settings, activity and submit controls in Home.
-        let controls:CGFloat=65 + (running ? 0 : 38) + (activity ? 32 : 0) + (selection ? 32:0)
+        let controls:CGFloat=65 + (running ? 0 : 70) + (activity ? 32 : 0) + (selection ? 32:0)
         let natural=max(homeSize.width+measured*0.48,controls+measured+46)
         let width=min(820,bounds.width,ceil(natural/2)*2)
         let editorHeight=CommandEditor.height(visible,width:width-controls-2)
@@ -92,10 +92,12 @@ extension Session {
         guard !homeDraft.clean.isEmpty else{return}
         liveSpeech.stop()
         dispatchCommand(homeDraft)
-        if running {homeDraft=""}
+        if running || (InkRequest.intent(homeDraft) != nil && !alert) {homeDraft=""}
     }
     func dispatchCommand(_ goal:String,launchOnly:Bool=false,voice:SpokenCommand?=nil){
         if running {cancel(reason:"Updated instruction.")}
+        if handleInk(goal,voice:voice) {return}
+        inkPad.clearGuides()
         let manual=selected
         text=goal
         selected=manual
@@ -255,6 +257,7 @@ struct Home:View {
                 }.buttonStyle(CircleButton()).accessibilityLabel("Activity")
             }
             if !active {
+                InkBarButton(ink:s.inkPad,tint:muted){s.toggleInk()}
                 Button{live.stop();settings=true}label:{Adjustments().foregroundStyle(muted)}
                     .buttonStyle(CircleButton()).help("Settings").accessibilityLabel("Settings")
                     .popover(isPresented:$settings,arrowEdge:.bottom){HomeSettings(s:s,isPresented:$settings,history:$history)}
@@ -293,8 +296,9 @@ struct Home:View {
         .onChange(of:s.areaSelection != nil){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
         .onChange(of:active){_,_ in fit()}
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop()}
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop()}
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop();s.inkPad.reset()}
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop();s.inkPad.reset()}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)){_ in s.inkPad.reset()}
     }
     private func fit(_ draft:String?=nil){
         (s.window as? DiveWindow)?.fitCommand(live.enabled ? live.caption:(draft ?? s.homeDraft),activity:activity,running:active,selection:s.areaSelection != nil)

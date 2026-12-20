@@ -23,6 +23,7 @@ struct Entry:Identifiable {
     @Published var astraKey=""
     @Published var pointer:DivePointer = .system
     let overlay=DiveOverlay()
+    let inkPad=ScreenInk()
     var documentRoot:URL?
     @Published var secondPID:pid_t=0
     var chromeEvidence:((Data,String)->Void)?

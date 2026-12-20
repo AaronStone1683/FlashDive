@@ -2,16 +2,16 @@ import AppKit
 import Carbon
 import SwiftUI
 
-// Register only these two chords. The shortcut handler never reads other keys.
+// Register only these three chords. The shortcut handler never reads other keys.
 // Keep installation separate from registration so test/CLI builds stay inert.
 @MainActor final class VoiceHotkeys: ObservableObject {
     static let shared = VoiceHotkeys()
     private static let preference = "glide.globalShortcuts"
     private static let signature: OSType = 0x474C5643 // GLVC
     enum Kind: UInt32, CaseIterable {
-        case voice = 1, bar
-        var key: UInt32 { UInt32(self == .voice ? kVK_ANSI_V : kVK_ANSI_G) }
-        var label: String { self == .voice ? "⌃⇧⌘V" : "⌃⇧⌘G" }
+        case voice = 1, bar, draw
+        var key: UInt32 { UInt32(self == .voice ? kVK_ANSI_V : self == .draw ? kVK_ANSI_D:kVK_ANSI_G) }
+        var label: String { self == .voice ? "⌃⇧⌘V" : self == .draw ? "⌥D":"⌃⇧⌘G" }
     }
     @Published private(set) var enabled = false
     @Published private(set) var issue: String?
@@ -64,7 +64,7 @@ import SwiftUI
         }
         for kind in Kind.allCases {
             var key: EventHotKeyRef?
-            let status = RegisterEventHotKey(kind.key, UInt32(controlKey | shiftKey | cmdKey),
+            let status = RegisterEventHotKey(kind.key, UInt32(kind == .draw ? optionKey:controlKey | shiftKey | cmdKey),
                 EventHotKeyID(signature: Self.signature, id: kind.rawValue), target, 0, &key)
             guard status == noErr, let key else {
                 issue = "\(kind.label) unavailable. Check keyboard shortcuts and try again."
@@ -97,6 +97,8 @@ import SwiftUI
         let voice = s.liveSpeech
         if kind == .voice && voice.enabled { voice.stop(); return }
         guard s.areaPicker == nil, NSApp.modalWindow == nil, window.attachedSheet == nil else { return }
+        if kind == .draw {s.toggleInk();return}
+        if s.inkPad.drawing {s.inkPad.finish();return}
         let visible = window.isVisible && !window.isMiniaturized && !NSApp.isHidden
         if kind == .bar && visible {
             voice.stop()
@@ -126,7 +128,7 @@ struct VoiceShortcutSettings: View {
     var body: some View {
         Toggle(isOn: Binding(get: { shortcuts.enabled }, set: { shortcuts.setEnabled($0) })) {
             Text("Global shortcuts")
-            Text(shortcuts.issue ?? "⌃⇧⌘V Live Voice   ·   ⌃⇧⌘G Show / hide bar")
+            Text(shortcuts.issue ?? "⌃⇧⌘V Live Voice   ·   ⌃⇧⌘G Bar   ·   ⌥D Draw")
                 .font(.caption).foregroundStyle(shortcuts.issue == nil ? Color.secondary : Color.orange)
                 .fixedSize(horizontal: false, vertical: true)
         }.toggleStyle(.switch)
