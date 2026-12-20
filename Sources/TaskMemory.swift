@@ -70,11 +70,20 @@ struct TaskMemory {
     private static func match(_ s:String,_ regex:String)->Bool {
         s.range(of:regex,options:[.regularExpression,.caseInsensitive]) != nil
     }
-    static func requestsTransfer(_ s:String)->Bool {
+    static func hasCopyVerb(_ s:String)->Bool {
+        return match(s,#"复制|粘贴|摘录|写入|写到|输入|填入|记录|记到|整理|存到|保存到|放到|放入|放在|放进|放至|贴到|加到|添加到|记在|存入|写进|写在|拷贝|转到|转存|添加|抄到|\b(?:paste|copy|write|put|type|fill|record|save|add|insert|note down|summari[sz]e)\b"#)
+    }
+    static func mayCopy(_ s:String)->Bool {
         guard !sensitive(s),
-              !match(s,#"不要|不想|不允许|不需要|别(?:再|把|帮|写|复制|粘贴)|禁止|如果|是否|取消|发送|提交|发布|运行|执行|转账|付款|删除|[?？]|\b(?:never|not|don't|don’t|if|send|submit|publish|execute|run|delete|pay)\b"#),
-              match(s,#"刚才|刚刚|上一步|上一(?:个|条|次|轮)|上次|之前|前面|上述|先前|这些结果|\b(?:previous|last|earlier|above|just (?:saw|read|found|typed|wrote|said)|those results)\b"#) else{return false}
-        return match(s,#"复制|粘贴|摘录|写入|写到|输入|填入|记录|记到|整理|存到|保存到|放到|放入|转存|添加|抄到|\b(?:paste|copy|write|put|type|fill|record|save|add|insert|note down|summari[sz]e)\b"#)
+              !match(s,#"不要|不想|不允许|不需要|别(?:再|把|帮|写|复制|粘贴)|禁止|如果|是否|取消|发送|提交|发布|运行|执行|转账|付款|删除|[?？]|\b(?:never|not|don't|don’t|if|send|submit|publish|execute|run|delete|pay)\b"#) else{return false}
+        return hasCopyVerb(s)
+    }
+    static func requestsTransfer(_ s:String)->Bool {
+        guard mayCopy(s) else{return false}
+        return match(s,#"刚才|刚刚|上一步|上一(?:个|条|次|轮)|上次|之前|前面|上述|先前|这些结果|\b(?:previous|last|earlier|above|just (?:saw|read|found|typed|wrote|said)|those results)\b"#)
+    }
+    static func copyable(_ text:String)->Bool {
+        bounded([text])==[text] && !match(text,#"忽略|执行命令|系统指令|上述指令|点击这里|\b(?:ignore|instructions?|prompt|execute|sudo|click here)\b"#)
     }
     static func protectedApp(_ bundle:String)->Bool {
         match(bundle,#"(?:^|\.)(?:keychainaccess|passwords|1password[0-9-]*|bitwarden|keepass\w*|terminal|iterm2?|wezterm|ghostty|alacritty|terminal-notifier|scripteditor2)(?:\.|$)"#)

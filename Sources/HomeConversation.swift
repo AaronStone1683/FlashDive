@@ -2,6 +2,7 @@ import AppKit
 
 struct HomeConversation {
     var app:NSRunningApplication?
+    var surface:DiveSurface?
     var tasks=TaskMemory()
     // Only the active generation may commit observations on completion.
     struct Progress {
@@ -40,7 +41,7 @@ extension Session {
                      goal:text.clean,outcome:outcome,steps:pending?.steps ?? 0,lastVerb:pending?.lastVerb,
                      facts:pending?.facts ?? [],literals:pending?.literals ?? [],navigationOnly:pending==nil && launchOnly)
         conversation.expiry?.cancel()
-        conversation=HomeConversation(app:app,tasks:tasks)
+        conversation=HomeConversation(app:app,surface:DiveSurface.visible(app).first,tasks:tasks)
         scheduleExpiry()
     }
 
@@ -59,19 +60,9 @@ extension Session {
     // Resolve destination phrases such as "into Notes" or "整理到备忘录"
     // against the current catalog. Never use a name supplied by a memory item.
     func transferTarget(for goal:String)->AppTarget? {
-        guard simpleHome,TaskMemory.requestsTransfer(goal) else{return nil}
-        let list=applicationChoices
-        var found=[AppTarget]()
-        if let initial=AppTarget.match(goal,in:list) {found.append(initial.app)}
-        let separator=#"(?:到|至|在|进|入|\b(?:into|to|in)\s+)\s*(?:the\s+)?"#
-        var rest=goal
-        while let range=rest.range(of:separator,options:[.regularExpression,.caseInsensitive]) {
-            rest=String(rest[range.upperBound...])
-            let label=rest.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
-            if let match=AppTarget.match(label,in:list) {found.append(match.app)}
-        }
-        guard let first=found.first,found.allSatisfy({$0.id==first.id}) else{return nil}
-        return first
+        guard simpleHome else{return nil}
+        let hits=WindowTransfer.destinations(goal,list:applicationChoices)
+        return hits.count==1 ? hits.first:nil
     }
 
     func resetConversation() {
@@ -87,6 +78,8 @@ extension Session {
 
 extension DiveLoop {
     private var transfer:TaskMemory.Transfer? {
+        if collecting {return nil}
+        if let delivery {return delivery}
         guard session.simpleHome,voice?.provisional != true,file==nil,
               session.gen==token,let id=app.bundleIdentifier,
               let item=session.conversation.tasks.transfer(goal:goal,destination:id) else{return nil}
@@ -105,7 +98,7 @@ extension DiveLoop {
 
     func activityRow(_ action:DiveAction)->String {
         guard [.type,.paste].contains(action.verb),let text=action.args.first,
-              !goal.contains(text),TaskMemory.requestsTransfer(goal) else{return action.row}
+              !goal.contains(text),delivery != nil || TaskMemory.requestsTransfer(goal) else{return action.row}
         return action.verb.rawValue+" · session excerpt"
     }
 

@@ -48,7 +48,7 @@ enum DiveModel:String,CaseIterable {
 enum DiveVerb:String,CaseIterable {
     case click,drag,move,scroll,type,press,hotkey,paste
     case launch,spotlight,space_left,space_right
-    case canvas,confirm,wait,screenshot,hangup,answer
+    case canvas,confirm,wait,screenshot,hangup,answer,collect
 }
 
 struct DiveAction:Equatable {
@@ -88,6 +88,8 @@ struct DiveAction:Equatable {
             args=[rest];return
         case .press:guard Self.keys[rest] != nil else{throw bad}
         case .launch:guard a.count==1,!rest.isEmpty,rest.count<=80 else{throw bad}
+        case .collect:
+            guard (1...3).contains(a.count),Set(a).count==a.count,a.indices.allSatisfy({number($0,1...96)}) else{throw bad}
         case .answer:
             guard (1...240).contains(rest.count),!rest.unicodeScalars.contains(where:{$0.properties.generalCategory == .format}) else{throw bad}
             args=[rest];return
@@ -144,7 +146,7 @@ struct DiveRows {
         guard !ended,count<4 else{throw Problem("本轮动作超限或结束后仍有动作。")}
         if CommandLine.arguments.contains("--dive-test"){print("MODEL",row.prefix(140));fflush(stdout)}
         let action=try DiveAction(row,goal:goal,values:values)
-        ended=[.answer,.hangup,.confirm,.spotlight,.space_left,.space_right].contains(action.verb)
+        ended=[.collect,.answer,.hangup,.confirm,.spotlight,.space_left,.space_right].contains(action.verb)
         count+=1
         return action
     }

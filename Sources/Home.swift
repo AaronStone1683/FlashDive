@@ -304,7 +304,7 @@ struct Home:View {
 @MainActor private enum HomeEnglish {
     static func status(_ text:String)->String {
         if text==Session.prompt {return "Ready"}
-        if text.hasPrefix("Answer · ") {return text}
+        if ["Answer · ","Read · ","Write · ","Transfer verified · "].contains(where:{text.hasPrefix($0)}) {return text}
         if text.hasPrefix(DiveReview.prefix) {return text}
         if text.contains("缩短指令") {return "Keep your command within 1,000 characters."}
         guard text.range(of:"[\\p{Han}]",options:.regularExpression) != nil else{return text}
@@ -463,6 +463,7 @@ private struct HomeAccess:View {
 }
 
 private struct HomeSettings:View {
+    @State private var contentHeight:CGFloat=460
     @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
     @ObservedObject var s:Session
     @AppStorage("dictationLocale") private var language="zh-CN"
@@ -536,8 +537,12 @@ private struct HomeSettings:View {
                         access("ScreenCapture","Screen Recording",s.capture)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
+                 .fixedSize(horizontal:false,vertical:true)
+                 .onGeometryChange(for:CGFloat.self,of:{ceil($0.size.height)}){height in
+                    if height>0 {contentHeight=height}
+                 }
             }.scrollBounceBehavior(.basedOnSize)
-             .frame(height:max(100,min(540,(s.window?.screen?.visibleFrame.height ?? 810)-240)))
+             .frame(height:min(contentHeight,max(100,min(540,(s.window?.screen?.visibleFrame.height ?? 810)-240))))
             Divider()
             HStack{
                 Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)

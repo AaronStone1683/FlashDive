@@ -95,6 +95,12 @@ struct DocumentProgress {
     var history=[String]()
     var completedFile:URL?
     var answer:String?
+    var collecting=false,allowSourceNavigation=false
+    var collected=[String]()
+    var delivery:TaskMemory.Transfer?
+    private var written=0
+    private var pendingVerification:String?
+    private var verificationMisses=0
     var reference:AreaReference?
     private var timings=TaskTimings()
     private(set) var receipt:VisualReceipt?
@@ -149,18 +155,26 @@ struct DocumentProgress {
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
         if let reference,reference.surface==state.surface {info["selectedArea"]=reference.coordinates}
+        if collecting {
+            info["sourceLines"]=WindowTransfer.labels(labels)
+        }
+        if delivery != nil {
+            info["goal"]=WindowTransfer.writeGoal(goal)
+            info["insertedCount"]=written
+            info["history"]=history.map{$0.hasPrefix("paste,") ? "paste,excerpt":$0}
+        }
         attachMemory(to:&info)
         if let receipt,receipt.surface==state.surface,let p=receipt.endpoint {
             info["lastPointer"]=[Int(p.x),Int(p.y)]
         }
         if !dates.isEmpty {info["dates"]=dates.map(\.fields)}
-        if !labels.isEmpty {
+        if !collecting && !labels.isEmpty {
             info["landmarks"]=labels.filter{(1...36).contains($0.text.count)}.prefix(64).map{ w in
                 [w.text,String(Int(w.box.midX*1000)),String(Int(w.box.midY*1000))]
             }
         }
         let context=session.contextFor(app)
-        if !context.isEmpty {info["previousTurns"]=context}
+        if delivery==nil && !context.isEmpty {info["previousTurns"]=context}
         if let file {
             info["fileName"]=file.url.lastPathComponent
             info["documentPhase"]=document.phase
@@ -249,8 +263,24 @@ struct DocumentProgress {
                     try await diagnose(state)
                     continue
                 }
-                let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
-                let policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
+                if let pending=pendingVerification,let delivery {
+                    if WindowTransfer.visible(pending,in:try await words(in:state)) {
+                        written+=1;pendingVerification=nil;verificationMisses=0
+                        report("Verified · "+String(written)+" / "+String(delivery.values.count))
+                        if written==delivery.values.count {return}
+                        reason="已验证写入，下一条请另起一行。"
+                    }else{
+                        verificationMisses+=1
+                        guard verificationMisses<3 else{throw Problem("Could not verify the inserted text. Stopped without typing it twice.")}
+                        windows.stop()
+                        try await Task.sleep(for:.milliseconds(180))
+                        continue
+                    }
+                }
+                let labels = collecting || !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
+                var policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
+                if collecting {policy+="\n"+WindowTransfer.readPolicy}
+                if delivery != nil {policy=DiveAction.rules+"\n"+WindowTransfer.writePolicy}
                 let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 modelStarted=timeNow()
@@ -294,7 +324,9 @@ struct DocumentProgress {
     }
     func consume(_ request:URLRequest,_ state:DiveObservation)async throws->Result {
         let permitted=goal+(file.map{"\n"+$0.url.lastPathComponent} ?? "")
-        let stream=DiveStream(request,model:model,goal:permitted,values:Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}).union(memoryTypeValues))
+        var values=Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}).union(memoryTypeValues)
+        if delivery != nil {values.insert("@"+String(written+1))}
+        let stream=DiveStream(request,model:model,goal:permitted,values:values)
         defer{stream.cancel()}
         return try await consume(events:stream.events,state)
     }
@@ -324,6 +356,49 @@ struct DocumentProgress {
                     return try replan("第一步已经执行，请根据新画面选择下一步。")
                 }
                 var action=suggested
+                if suggested.verb == .collect {
+                    session.endVisualWait(token:token)
+                    guard collecting else{throw Problem("No source was requested.")}
+                    let lines=WindowTransfer.candidates(try await words(in:state))
+                    let values=suggested.args.compactMap { index -> String? in
+                        guard let i=Int(index),lines.indices.contains(i-1) else{return nil}
+                        return lines[i-1].text
+                    }
+                    guard values.count==suggested.args.count,Set(values).count==values.count else{
+                        return try replan("请只选当前 sourceLines 中存在的编号。")
+                    }
+                    try check();try windows.validate(state)
+                    collected=values
+                    report("Read · "+String(values.count)+" excerpt(s)")
+                    return .finished
+                }
+                if collecting && ![.wait,.screenshot,.confirm].contains(action.verb) {
+                    let browse=allowSourceNavigation && ([.click,.scroll,.type].contains(action.verb) ||
+                        ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f","press,enter"].contains(action.row))
+                    guard browse else{
+                        session.endVisualWait(token:token)
+                        return try replan("请只从当前 sourceLines 选择原文，输出 collect,编号。")
+                    }
+                }
+                if let delivery {
+                    guard written<delivery.values.count else{throw Problem("Transfer already completed.")}
+                    if [.type,.paste].contains(action.verb) {
+                        let text=delivery.values[written]
+                        guard action.args.first=="@"+String(written+1) || action.args.first==text else {
+                            session.endVisualWait(token:token)
+                            return try replan("只允许按顺序输入指定摘录。")
+                        }
+                        action=try DiveAction("paste,"+text,goal:"",values:[text])
+                        if WindowTransfer.visible(text,in:try await words(in:state)) {
+                            session.endVisualWait(token:token)
+                            throw Problem("Text is already visible in the destination. Stopped to avoid a duplicate.")
+                        }
+                    }else if ![.click,.scroll,.wait,.screenshot,.confirm].contains(action.verb) &&
+                            !["hotkey,cmd+n","hotkey,cmd+shift+n","press,tab"].contains(action.row) {
+                        session.endVisualWait(token:token)
+                        return try replan("在空白编辑区输入指定摘录，禁止提交。")
+                    }
+                }
                 var clickLabel:String?
                 if suggested.verb == .click,suggested.args.count==1 {
                     session.endVisualWait(token:token)
@@ -380,6 +455,7 @@ struct DocumentProgress {
                 let began=timeNow()
                 let terminal=try await perform(action,state,label:clickLabel)
                 timings.dispatch+=timeNow()-began;timings.actions+=1
+                if delivery != nil && action.verb == .paste {pendingVerification=action.args.first}
                 progress.record(proposed)
                 receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
@@ -507,6 +583,15 @@ extension Session {
                 }
                 if voice?.provisional != true,let intent=closeRequest {
                     try await closeEntry(intent,token:token)
+                    return
+                }
+                if voice?.provisional==true,WindowTransfer.requested(goal) {return}
+                if let writer=try await transferRunner(goal,token:token,reference:reference,voice:voice) {
+                    try await writer.run()
+                    try writer.check()
+                    writer.rememberProgress()
+                    let message="Transfer verified · "+(writer.app.localizedName ?? "Destination")
+                    status(message);log(Entry(title:message,detail:diveModel.rawValue))
                     return
                 }
                 let app:NSRunningApplication

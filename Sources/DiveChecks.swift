@@ -67,7 +67,7 @@ extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,Glide"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明"]
+        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明","collect,1,3"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
@@ -180,7 +180,7 @@ extension SchedulerChecks {
         guard clock["tomorrow"]?.hasPrefix("2025-01-01")==true else{throw bad}
         print("FORM PASS · text content / exact bytes / temporal context / unique screenshot labels")
         print("DOCUMENT PASS · exact extension / move / premature typing / new window / nearby clicks")
-        print("DIVE PROTOCOL PASS · 18 个视觉原语、拒绝控件编号、流分片和模型隔离")
+        print("DIVE PROTOCOL PASS · 19 个视觉原语、拒绝控件编号、流分片和模型隔离")
     }
 }
 

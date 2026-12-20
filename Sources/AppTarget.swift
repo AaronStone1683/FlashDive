@@ -135,16 +135,16 @@ extension Session {
         return chromeRoute ? "Google Chrome":axMode ? "自动识别应用":"选择应用"
     }
 
-    func prepareTarget(_ goal:String,token:Int,planner:DiveModel?=nil)async throws->NSRunningApplication? {
+    func prepareTarget(_ goal:String,token:Int,planner:DiveModel?=nil,pinned:AppTarget?=nil)async throws->NSRunningApplication? {
         func checkIntent()throws {
             try Task.checkCancellation()
             guard gen==token,axMode,text.clean==goal else{throw CancellationError()}
         }
         try checkIntent()
-        var only=launchOnly
-        var active=target
-        var choice=selected==0 ? automatic?.app:nil
-        if selected != 0 && active==nil {throw Problem("手动选择的应用已退出，请清除选择后重试。")}
+        var only=pinned==nil && launchOnly
+        var active=pinned==nil ? target:nil
+        var choice=pinned ?? (selected==0 ? automatic?.app:nil)
+        if pinned==nil && selected != 0 && active==nil {throw Problem("手动选择的应用已退出，请清除选择后重试。")}
         if selected==0,choice==nil,planner != nil,let destination=transferTarget(for:goal) {
             choice=destination;active=nil;only=false
         }
@@ -209,10 +209,16 @@ extension Session {
         let label=choice?.name ?? active?.localizedName ?? "应用"
         status("正在打开 \(label)…")
         let needsWindow=choice != nil && active.map({planner != nil ? DiveSurface.visible($0).isEmpty : (AXIsProcessTrusted() && DesktopAX($0).window==nil)})==true
-        if active==nil || needsWindow {
+        // When focus was handed to the reader, Glide is now in the background.
+        // Use the workspace to raise the explicitly chosen destination and
+        // re-check the running instance instead of assuming activate() won.
+        let raiseWindow=pinned != nil && active?.isActive==false
+        if active==nil || needsWindow || raiseWindow {
+            let previousPID=active?.processIdentifier
             guard let choice,Bundle(url:choice.url)?.bundleIdentifier==choice.id else{throw Problem("未找到 \(label)，请检查安装位置。")}
             let configuration=NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance=false
+            configuration.activates=true
             active=try await withCheckedThrowingContinuation { result in
                 NSWorkspace.shared.openApplication(at:choice.url,configuration:configuration){app,error in
                     if let app {result.resume(returning:app)}
@@ -220,6 +226,9 @@ extension Session {
                 }
             }
             try checkIntent()
+            if pinned != nil,let previousPID,active?.processIdentifier != previousPID {
+                throw Problem("The selected app restarted. Please retry.")
+            }
         }
         guard let app=active,!app.isTerminated,app.processIdentifier != getpid(),
               choice==nil || app.bundleIdentifier==choice?.id else{throw Problem("无法核对目标应用。")}
