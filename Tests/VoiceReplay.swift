@@ -102,6 +102,7 @@ struct Runner {
             print("HANDOFF PASS · typing cancels pending voice decisions and clearing text stays idle")
             print("ENDPOINT PASS · single retry, incomplete request, negation and reported speech")
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
+            try await checkTransitions(s)
             return
         }
         let form=args.count==3 && args[1]=="--form"
@@ -155,5 +156,105 @@ struct Runner {
         }
         guard commands.count==args.count-1,commands[0].contains("浏览器"),commands[1].contains("天气"),!s.running,v.enabled else{throw Problem("Bad live voice sequence")}
         print("SPEECH PASS · local recognition, real Jev, continuous commands, still listening")
+    }
+}
+
+extension Runner {
+    @MainActor static func checkTransitions(_ s:Session)async throws {
+        let v=s.liveSpeech
+        var receipts=[String]()
+        v.receipt={receipts.append($0)}
+        v.simulateStreaming=true
+        defer{v.stop();v.simulateStreaming=false;v.previewReceipt=nil}
+        guard VoiceTurn.suffix("Open Mailbox",after:"Open Mail")==nil,
+              VoiceTurn.suffix("查找编号12345",after:"查找编号123")==nil,
+              VoiceTurn.suffix("Open Safari.",after:"Open Safari")=="",
+              VoiceTurn.suffix("打开Safari然后搜索",after:"打开Safari")=="然后搜索" else{throw Problem("Incomplete token was committed.")}
+        for line in ["click,@确认","click,@Share","click,@Sign Out","click,@Join","click,@Enable","click,123,456","press,enter"] {
+            guard !SpokenCommand.allows(try DiveAction(line,goal:"")) else{throw Problem("Unsafe preview.")}
+        }
+
+        // A revised Latin name cancels a delayed decision, even when the
+        // earlier spelling looks like a valid app by itself.
+        try v.replay(s,key:"fixture")
+        v.testGate={_,phase in
+            if phase == .preview {try? await Task.sleep(for:.milliseconds(450))}
+            return true
+        }
+        var previews=[SpokenCommand]()
+        v.previewReceipt={_,command in previews.append(command)}
+        v.inject("Open Mail")
+        try await Task.sleep(for:.milliseconds(290))
+        v.inject("Open Mailbox")
+        v.injectFinal("Open Mailbox")
+        try await Task.sleep(for:.milliseconds(580))
+        guard previews.isEmpty,receipts==["Open Mailbox"] else{throw Problem("A revised app name triggered a stale preview.")}
+        v.stop()
+
+        try v.replay(s,key:"fixture")
+        v.testGate={_,_ in true}
+        v.inject("查看年度总结")
+        try await Task.sleep(for:.milliseconds(400))
+        v.inject("查看年度总结里面所有项目")
+        try await Task.sleep(for:.milliseconds(550))
+        guard previews.count==1 else{throw Problem("A preview ran without a prior receipt.")}
+        previews[0].action="click,@概览"
+        try await Task.sleep(for:.milliseconds(550))
+        guard previews.count==2,previews.last?.prior?.action=="click,@概览" else{
+            throw Problem("Did not carry a successful preview forward.")
+        }
+        previews[1].action="click,@项目"
+        v.inject("查看年度总结里面所有项目按照日期排序")
+        try await Task.sleep(for:.milliseconds(570))
+        guard previews.count==2,previews[1].executedActions==["click,@概览","click,@项目"] else{throw Problem("Preview limit failed.")}
+        v.injectFinal("查看年度总结里面所有项目按照日期排序")
+        try await Task.sleep(for:.milliseconds(150))
+        guard receipts.count==2,receipts.last=="查看年度总结里面所有项目按照日期排序" else{throw Problem("Final speech was lost after previews.")}
+        v.stop()
+        print("PREVIEW PASS · token revisions, reversible actions, bounded receipts, final speech")
+
+        try v.replay(s,key:"fixture")
+        var attempts=0
+        v.testGate={_,_ in
+            attempts+=1
+            if attempts==1 {throw URLError(.networkConnectionLost)}
+            return true
+        }
+        v.injectFinal("查看下周的安排")
+        try await Task.sleep(for:.milliseconds(500))
+        guard v.enabled,attempts==2,receipts.count==3 else{throw Problem("Voice retry failed.")}
+        v.stop()
+        try v.replay(s,key:"fixture")
+        v.testGate={phrase,_ in
+            if phrase.hasPrefix("查看") {try? await Task.sleep(for:.milliseconds(500))}
+            return true
+        }
+        v.injectFinal("查看下周的安排")
+        try await Task.sleep(for:.milliseconds(90))
+        v.injectFinal("改成后天的安排")
+        try await Task.sleep(for:.milliseconds(560))
+        guard receipts.count==4,receipts.last=="改成后天的安排" else{throw Problem("Delayed result beat correction.")}
+        s.running=true
+        v.inject("请帮我打开，暂停")
+        guard !s.running,v.enabled else{throw Problem("Spoken pause was queued behind work.")}
+        v.stop()
+        print("VOICE GATE PASS · one retry, new-segment correction, immediate pause")
+
+        let window=NSWindow(contentRect:NSRect(x:100,y:100,width:1,height:1),styleMask:.borderless,backing:.buffered,defer:true)
+        window.alphaValue=0
+        window.isReleasedWhenClosed=false
+        defer{window.close();s.window=nil}
+        s.window=window
+        s.homeDraft="未发送"
+        VoiceHotkeys.perform(.voice,session:s)
+        guard !v.enabled,s.homeDraft=="未发送",window.isVisible else{throw Problem("Voice hotkey discarded the draft.")}
+        s.homeDraft=""
+        try v.replay(s,key:"fixture")
+        VoiceHotkeys.perform(.voice,session:s)
+        guard !v.enabled else{throw Problem("Voice shortcut did not stop.")}
+        try v.replay(s,key:"fixture")
+        VoiceHotkeys.perform(.bar,session:s)
+        guard !v.enabled,!window.isVisible else{throw Problem("Hidden voice session stayed live.")}
+        print("SHORTCUT PASS · preserve draft, stop, hide stops listening")
     }
 }

@@ -94,10 +94,20 @@ struct DocumentProgress {
     var voice:SpokenCommand?
     var history=[String]()
     var completedFile:URL?
+    var answer:String?
+    var reference:AreaReference?
+    private var timings=TaskTimings()
+    private(set) var receipt:VisualReceipt?
+    private var progress=ProgressWatch()
+    private var blockCount=0
+    private var pendingDiagnosis=false
+    private var modelStarted:Double?
     private var scrollSource:CGImage?
     private var textFrame:(id:CGWindowID,image:CGImage,words:[Word])?
     private func words(in state:DiveObservation)async throws->[Word] {
         if let last=textFrame,last.id==state.surface.id,last.image===state.shot.image {return last.words}
+        let began=timeNow()
+        defer{timings.ocr+=timeNow()-began}
         let words=try await recognize(state.shot.image)
         try check()
         try windows.validate(state)
@@ -138,6 +148,11 @@ struct DocumentProgress {
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
+        if let reference,reference.surface==state.surface {info["selectedArea"]=reference.coordinates}
+        attachMemory(to:&info)
+        if let receipt,receipt.surface==state.surface,let p=receipt.endpoint {
+            info["lastPointer"]=[Int(p.x),Int(p.y)]
+        }
         if !dates.isEmpty {info["dates"]=dates.map(\.fields)}
         if !labels.isEmpty {
             info["landmarks"]=labels.filter{(1...36).contains($0.text.count)}.prefix(64).map{ w in
@@ -174,33 +189,85 @@ struct DocumentProgress {
         let point=CGRect(x:x/1000-0.06,y:y/1000-0.04,width:0.12,height:0.08)
         return !regionChanged(old.image,state.shot.image,point.intersection(CGRect(x:0,y:0,width:1,height:1)))
     }
+    private func blocked(_ message:String)throws->Result {
+        guard voice?.provisional != true else{return .finished}
+        blockCount+=1
+        guard blockCount<=2 else{throw Problem("Stopped after two unsuccessful recovery attempts. "+message)}
+        pendingDiagnosis=blockCount==2
+        reason="已拦截，未执行。"+message+" 请核对已有操作的效果，换一种路径，不要重复提交。"
+        report(reason)
+        windows.stop()
+        return .observe
+    }
+    private func diagnose(_ state:DiveObservation)async throws {
+        pendingDiagnosis=false
+        var request=try model.request(policy:RecoveryHint.policy,input:payload(state),jpeg:state.image,key:secret)
+        request.timeoutInterval=10
+        session.beginVisualWait(frame:revision,model:"Diagnosis",token:token)
+        modelStarted=timeNow()
+        let (raw,_)=try await Ark.streamPlan(request,expected:model.id,progress:{_ in})
+        finishPlanning()
+        session.endVisualWait(token:token)
+        try check()
+        try windows.validate(state)
+        guard let hint=RecoveryHint(rawValue:raw.clean.lowercased()),hint != .stop else{
+            throw DiveReview(message:RecoveryHint.stop.advice)
+        }
+        reason+=" "+hint.advice
+        report("Recovery · "+hint.rawValue)
+        if hint == .wait {try await windows.waitForChange(state,milliseconds:650)}
+    }
+    private func finishPlanning() {
+        guard let start=modelStarted else{return}
+        modelStarted=nil
+        timings.planning+=timeNow()-start;timings.decisions+=1
+    }
     func run()async throws {
-        defer{windows.stop()}
+        defer {
+            finishPlanning();windows.stop()
+            if session.gen==token {session.log(Entry(title:timings.label,detail:"Timing"))}
+        }
         var retries=0
         for _ in 0..<28 {
             try check()
             let previous=steps
             do {
-                let state=try await windows.observe()
+                let began=timeNow(),refreshes=windows.refreshCount
+                if let receipt {try await windows.settle(after:receipt)}
+                let state=try await windows.observe(point:receipt,selection:reference)
+                if let reference,reference.surface != state.surface {
+                    if steps==0 {throw Problem("The selected window changed. Select the area again.")}
+                    self.reference=nil
+                }
+                timings.capture+=timeNow()-began;timings.frames+=1
+                timings.recaptures+=windows.refreshCount-refreshes
+                if windows.refreshCount>refreshes {reason+=" 已按需重新采集，注意核实上一步，不能重复提交。"}
                 try check()
                 if try verifiedFile(){return}
                 revision+=1
+                if pendingDiagnosis {
+                    try await diagnose(state)
+                    continue
+                }
                 let labels = !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
                 let policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
                 let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
+                modelStarted=timeNow()
                 if try await consume(request,state) == .finished{return}
                 retries=0
-                try await Task.sleep(for:.milliseconds(220))
+                if steps==previous {receipt=nil}
                 try check()
                 if try verifiedFile(){return}
             } catch let review as DiveReview {
                 // A model handoff is terminal, even if its reason mentions HTTP 5xx.
                 throw review
             } catch let miss as VisualMiss {
+                finishPlanning();receipt=nil
                 session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
                 try await recover(miss)
             } catch {
+                finishPlanning()
                 let timeout=(error as? URLError)?.code == .timedOut
                 session.endVisualWait(token:token,timeout ? "模型响应超时":"本轮请求已中断",interrupted:true)
                 try check()
@@ -227,7 +294,7 @@ struct DocumentProgress {
     }
     func consume(_ request:URLRequest,_ state:DiveObservation)async throws->Result {
         let permitted=goal+(file.map{"\n"+$0.url.lastPathComponent} ?? "")
-        let stream=DiveStream(request,model:model,goal:permitted,values:Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}))
+        let stream=DiveStream(request,model:model,goal:permitted,values:Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}).union(memoryTypeValues))
         defer{stream.cancel()}
         return try await consume(events:stream.events,state)
     }
@@ -240,16 +307,19 @@ struct DocumentProgress {
             case .tick:
                 session.updateVisualWait(token:token)
             case .end:
+                finishPlanning()
                 session.endVisualWait(token:token)
                 guard finish,!history.isEmpty else{throw Problem("没有可核实的已执行动作。")}
                 if file != nil,try !verifiedFile(){return try replan("尚未验证目标文件，请核实保存目录和完整文件名。")}
+                if voice?.provisional != true {await rememberVisibleFacts(state);try check()}
                 return .finished
             case .line(let suggested):
+                finishPlanning()
                 if voice?.provisional==true && !SpokenCommand.allows(suggested) {
                     session.endVisualWait(token:token)
                     return .finished
                 }
-                if steps==1,suggested.verb == .click,suggested.row==voice?.prior?.action {
+                if let prior=voice?.prior,steps==prior.executedActions.count,suggested.verb == .click,prior.executedActions.contains(suggested.row) {
                     session.endVisualWait(token:token)
                     return try replan("第一步已经执行，请根据新画面选择下一步。")
                 }
@@ -267,11 +337,21 @@ struct DocumentProgress {
                     }
                     action=click;clickLabel=label
                 }
+                if action.verb == .answer {
+                    session.endVisualWait(token:token)
+                    guard reference?.surface==state.surface,steps==0,file==nil,
+                          let explanation=action.args.first,!TaskMemory.sensitive(explanation) else{
+                        throw Problem("A visual answer needs a current selection and non-sensitive text.")
+                    }
+                    answer=explanation
+                    return .finished
+                }
                 if action.verb == .hangup {finish=true;continue}
                 session.endVisualWait(token:token)
                 if action.verb == .confirm {throw DiveReview(message:action.args.joined(separator:","))}
                 if action.verb == .wait || action.verb == .screenshot {
-                    try await Task.sleep(for:.milliseconds(Int(action.args.first ?? "") ?? 350))
+                    if action.verb == .screenshot {windows.stop()}
+                    else {try await windows.waitForChange(state,milliseconds:Int(action.args.first ?? "") ?? 350)}
                     reason="模型请求新截图";return .observe
                 }
                 guard steps<20 else{throw Problem("达到 20 步上限。")}
@@ -279,27 +359,36 @@ struct DocumentProgress {
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
                     return try replan(fix)
                 }
-                if steps==1,let prior=voice?.prior,prior.clickWindow==state.surface.id,
+                if let prior=voice?.prior,steps==prior.executedActions.count,prior.clickWindow==state.surface.id,
                    let click=prior.click,click.isNearbyClick(action) {
                     return try replan("此前已经点击该位置，请检查界面变化。")
                 }
                 if repeatedClick(action,state) {
-                    return try replan("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
+                    return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
                 }
                 var count=history.last==action.row && action.verb != .click ? repeats+1:0
                 if action.verb == .scroll,let old=scrollSource,
                    regionChanged(old,state.shot.image,CGRect(x:0,y:0,width:1,height:1)) {count=0}
                 if count>=3 || (count>0 && (![.scroll,.press].contains(action.verb) || action.row=="press,enter")){
-                    throw Problem("阻止连续重复动作 · "+action.verb.rawValue)
+                    if [.type,.paste,.hotkey,.press].contains(action.verb) {throw Problem("阻止连续重复动作 · "+action.verb.rawValue)}
+                    return try blocked("Repeated "+action.verb.rawValue+" without progress.")
                 }
+                let proposed=ProgressWatch.Entry(action,state)
+                if let cycle=progress.cycle(before:proposed) {
+                    return try blocked("Detected a "+String(cycle)+"-step loop on unchanged screens.")
+                }
+                let began=timeNow()
                 let terminal=try await perform(action,state,label:clickLabel)
+                timings.dispatch+=timeNow()-began;timings.actions+=1
+                progress.record(proposed)
+                receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
                 if file != nil {document.dispatched(action,window:state.surface.id)}
                 if action.verb == .click {lastClick=(action,state.surface,state.shot.image)}
                 else if ![.move,.canvas].contains(action.verb) {lastClick=nil}
                 corrections=0
                 steps+=1;misses=0;repeats=count;history.append(suggested.row)
-                report("执行 \(steps) · "+action.row)
+                report("执行 \(steps) · "+activityRow(action))
                 if let voice,voice.provisional {
                     voice.action=suggested.row
                     if action.verb == .click {voice.click=action;voice.clickWindow=state.surface.id}
@@ -392,6 +481,11 @@ extension Session {
         guard launchOnly || (CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess()) else{
             recordIssue("请检查辅助功能和屏幕录制权限。",source:"Settings");return
         }
+        let reference=areaSelection
+        if reference != nil && (closeRequest != nil || [.spotlight,.space_left,.space_right].contains(where:{DiveAction.explicitSystemAction($0,goal:goal)})) {
+            recordIssue("Clear the selected area before using a system command.",source:"Area");return
+        }
+        areaSelection=nil
         pendingRequest=nil
         running=true;alert=false;gen+=1
         let token=gen
@@ -417,7 +511,17 @@ extension Session {
                 }
                 let app:NSRunningApplication
                 let implicit=selected==0 && automatic==nil && followUpApp==nil && EntryIntent.parse(goal)==nil
-                if let voice,voice.provisional || voice.prior?.action != nil || (implicit && voice.surface != nil) {
+                if let reference {
+                    guard timeNow()-reference.created<120,
+                          let selectedApp=NSRunningApplication(processIdentifier:reference.surface.pid),
+                          DiveSurface.visible(selectedApp).first==reference.surface else{
+                        throw Problem("Selection expired or the window changed. Select again.")
+                    }
+                    try await activate(selectedApp,visual:true)
+                    try Task.checkCancellation()
+                    guard gen==token,DiveSurface.visible(selectedApp).first==reference.surface else{throw VisualMiss.changed}
+                    boundTarget=selectedApp;app=selectedApp
+                }else if let voice,voice.provisional || voice.prior?.action != nil || (implicit && voice.surface != nil) {
                     guard let surface=voice.surface,let focused=NSRunningApplication(processIdentifier:surface.pid),
                           DiveSurface.visible(focused).first?.id==surface.id else{throw VisualMiss.changed}
                     if voice.provisional,let match=automatic,match.app.id != focused.bundleIdentifier {return}
@@ -431,14 +535,21 @@ extension Session {
                 }
                 let runner=try DiveLoop(self,app:app,token:token)
                 runner.voice=voice
-                if let first=voice?.prior?.action {
-                    runner.history=[first];runner.steps=1
-                    runner.reason="history 中第一步在说话时已执行。请核对画面，继续未完成的部分，禁止重复操作。"
+                runner.reference=reference
+                if let actions=voice?.prior?.executedActions,!actions.isEmpty {
+                    runner.history=actions;runner.steps=actions.count
+                    runner.reason="history 中是说话时已执行的步骤。请核对画面，勿重复。"
                 }
                 try await runner.run()
                 guard gen==token else{return}
+                if voice?.provisional != true {runner.rememberProgress()}
                 let summary=runner.completedFile.map{"已保存并验证 · "+$0.path} ?? "模型结束 · \(runner.steps) 步 · \(runner.revision) 轮观察"
-                status(summary);log(Entry(title:summary,detail:diveModel.rawValue))
+                if let reply=runner.answer {
+                    status("Answer · "+reply)
+                    log(Entry(title:"Answer · "+reply,detail:diveModel.rawValue))
+                }else{
+                    status(summary);log(Entry(title:summary,detail:diveModel.rawValue))
+                }
             }catch let handoff as DiveReview {
                 guard gen==token else{return}
                 if simpleHome {pendingRequest=goal}

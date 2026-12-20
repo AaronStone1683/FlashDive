@@ -47,6 +47,8 @@ struct Entry:Identifiable {
             status(Session.prompt)
         }
     }
+    @Published var areaSelection:AreaReference?
+    var areaPicker:AreaPicker?
     let liveSpeech=LiveSpeech()
     @Published var voiceGate=VoiceGate.jev
     @Published var jevKey=""

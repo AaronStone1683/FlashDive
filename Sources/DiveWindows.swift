@@ -110,7 +110,36 @@ struct DiveObservation {
         current=top;known=ids;revision+=1;deadline=0;stop()
         return true
     }
-    func observe()async throws->DiveObservation {
+    private(set) var refreshCount=0
+    // Wait on the pinned stream, allowing a newly opened sheet to take over.
+    // Restart the stream on a static window instead of trusting a cached frame.
+    func settle(after receipt:VisualReceipt)async throws {
+        guard receipt.surface==current,let feed else{return}
+        var gate=FrameGate(serial:receipt.serial,after:receipt.time,limit:0.48)
+        var last:Shot?
+        while true {
+            guard try !sync(),current==receipt.surface else{return}
+            guard feed.error==nil,let shot=feed.current else{throw Problem("Window stream stopped.")}
+            let changed=last.map{shot.serial != $0.serial && regionChanged($0.image,shot.image,CGRect(x:0,y:0,width:1,height:1))} ?? false
+            last=shot
+            switch gate.sample(shot,now:CaptureClock.now,changed:changed) {
+            case .waiting:try await Task.sleep(for:.milliseconds(32))
+            case .stable:return
+            case .recapture:refreshCount+=1;stop();return
+            }
+        }
+    }
+    func waitForChange(_ state:DiveObservation,milliseconds:Int)async throws {
+        let end=timeNow()+Double(milliseconds)/1000
+        while timeNow()<end {
+            try await Task.sleep(for:.milliseconds(35))
+            if try sync() {return}
+            if let next=feed?.current,next.serial>state.shot.serial,
+               regionChanged(state.shot.image,next.image,CGRect(x:0,y:0,width:1,height:1)){return}
+        }
+        if feed?.current?.serial==state.shot.serial {refreshCount+=1;stop()}
+    }
+    func observe(point:VisualReceipt?=nil,selection:AreaReference?=nil)async throws->DiveObservation {
         try sync()
         let target=current
         if feed==nil {
@@ -126,10 +155,10 @@ struct DiveObservation {
         guard let feed else{throw Problem("无法采集目标窗口。")}
         // A static window need not produce another frame. Reuse only this pinned stream.
         _=try await feed.frame(after:0,timeout:2.5)
-        try await Task.sleep(for:.milliseconds(105))
         guard try !sync(),current==target else{throw VisualMiss.changed}
         guard feed.error==nil,let shot=feed.current,
-              let data=NSBitmapImageRep(cgImage:shot.image).representation(using:.jpeg,properties:[.compressionFactor:0.82]) else{throw Problem("目标窗口画面不可用。")}
+              let image=GuideArtwork.render(shot.image,point:point?.surface==target ? point?.endpoint:nil,selection:selection?.surface==target ? selection?.region:nil),
+              let data=NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.82]) else{throw Problem("目标窗口画面不可用。")}
         inspectedSerial=shot.serial
         return DiveObservation(surface:target,shot:shot,image:data)
     }

@@ -48,6 +48,20 @@ enum DivePointer:String,CaseIterable {
         }
     }
     func mouse(_ kind:CGEventType,_ point:CGPoint,right:Bool=false,count:Int=1) {
+        if let pid {
+            // Direct AppKit delivery needs the receiving window number and
+            // a window-relative top-left point. NSEvent takes bottom-left
+            // screen coordinates and flips Y when creating its CGEvent.
+            guard let primary=NSScreen.screens.first,
+                  let type=NSEvent.EventType(rawValue:UInt(kind.rawValue)) else{return}
+            let local=CGPoint(x:point.x-surface.rect.minX,y:primary.frame.maxY-(point.y-surface.rect.minY))
+            let up=kind == .leftMouseUp || kind == .rightMouseUp
+            let event=NSEvent.mouseEvent(with:type,location:local,modifierFlags:[],timestamp:timeNow(),
+                                         windowNumber:Int(surface.id),context:nil,eventNumber:count,
+                                         clickCount:count,pressure:up ? 0:1)
+            Driver.post(event?.cgEvent,to:pid)
+            return
+        }
         let event=CGEvent(mouseEventSource:nil,mouseType:kind,mouseCursorPosition:point,mouseButton:right ? .right:.left)
         event?.setIntegerValueField(.mouseEventClickState,value:Int64(count))
         Driver.post(event)

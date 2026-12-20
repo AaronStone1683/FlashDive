@@ -66,6 +66,8 @@ final class LiveAudio {
     private var strength=0.0
     var meter:Double {lock.lock();defer{lock.unlock()};return strength}
     private var lastSound=0.0
+    private var onset=0.0
+    var speechOnset:Double {lock.lock();defer{lock.unlock()};return onset}
     private var levels=SpeechLevel()
     var lastVoice:Double {lock.lock();defer{lock.unlock()};return lastSound}
     func replace(_ next:LiveSpeechStream?) {
@@ -88,7 +90,9 @@ final class LiveAudio {
         let power=min(1,sqrt(Double(max(0,level-levels.floor*2))*12))
         strength=0.68*strength+0.32*power
         if levels.voiced(level,duration:Double(buffer.frameLength)/buffer.format.sampleRate) {
-            lastSound=timeNow()
+            let now=timeNow()
+            if now-lastSound>0.55 {onset=now}
+            lastSound=now
         }
         if draining,handoff.count<96,let copy=buffer.copy() as? AVAudioPCMBuffer {handoff.append(copy)}
         else {stream?.append(buffer)}
@@ -108,13 +112,15 @@ final class LiveAudio {
     private var renewal:Task<Void,Never>?
     private var decision:Task<Void,Never>?
     private var judging:VoiceTurn.Piece?
-    private var preview:(piece:VoiceTurn.Piece,command:SpokenCommand)?
+    private var previews=[(piece:VoiceTurn.Piece,command:SpokenCommand)]()
+    private var preview:(piece:VoiceTurn.Piece,command:SpokenCommand)? {previews.last}
     private var gateSerial=0
     private var decisionAudioTime=0.0
     private var escape:Any?
     private var hints=[String]()
     private var generation=0,segment=0
     private var segmentStarted=0.0
+    private var firstTranscript:Double?
     private var transcript=""
     private var turn=VoiceTurn()
     private var failures=0
@@ -123,7 +129,7 @@ final class LiveAudio {
     private var secret=""
 
     func start(_ s:Session,language:String){
-        guard !enabled,!s.running,s.simpleHome else{return}
+        guard !enabled,!s.running,s.simpleHome,s.areaPicker==nil else{return}
         guard s.homeDraft.clean.isEmpty,(s.window as? DiveWindow)?.editor?.hasMarkedText() != true else{
             s.recordIssue("Finish your draft before starting Live Voice.",source:"Voice");return
         }
@@ -207,7 +213,7 @@ final class LiveAudio {
         let token=segment
         let old=recognition
         let input=LiveSpeechStream(hints:hints)
-        finishing=nil;turn.boundary();transcript="";segmentStarted=timeNow()
+        finishing=nil;turn.boundary();transcript="";segmentStarted=timeNow();firstTranscript=nil
         audio.replace(input)
         old?.cancel()
         recognition=recognizer.recognitionTask(with:input.request){[weak self] result,error in
@@ -252,7 +258,7 @@ final class LiveAudio {
     }
     private func dropPending(_ message:String){
         if let s=session,preview != nil,s.running,s.gen==previewGeneration {s.cancel(reason:message)}
-        cancelDecision();preview=nil
+        cancelDecision();previews.removeAll()
         turn.discard(transcript)
         caption="Listening…"
         session?.log(Entry(title:message,detail:"Voice"))
@@ -261,6 +267,13 @@ final class LiveAudio {
         guard enabled,let s=session else{return}
         let now=timeNow()
         transcript=phrase.clean
+        if firstTranscript==nil,recognizer != nil,!transcript.isEmpty {
+            firstTranscript=now
+            let onset=audio.speechOnset
+            let detail=onset>0 && onset>=segmentStarted-1.25 && onset<=now
+                ? "Speech onset · \(Int((now-onset)*1000)) ms":"Local ASR"
+            s.log(Entry(title:final ? "First transcript (final)":"First partial transcript",detail:detail))
+        }
         switch turn.hear(transcript,now:now,final:final,pauses:pauses){
         case .stop:
             if s.running {s.cancel(reason:"Paused by voice.")}
@@ -272,7 +285,15 @@ final class LiveAudio {
             dropPending("Earlier words changed. Please repeat the correction.")
             rotate()
             return
+        case .corrected:
+            cancelDecision()
+            previews.removeAll()
+            if s.running {s.cancel(reason:"Voice correction.")}
         case .unchanged,.changed:break
+        }
+        if let preview,!turn.contains(preview.piece) {
+            if s.running && s.gen==previewGeneration {s.cancel(reason:"Speech revised.")}
+            previews.removeAll{!turn.contains($0.piece)}
         }
         if VoiceTurn.nonRequest(turn.pending) {
             if s.running && VoiceTurn.correction(turn.pending) {s.cancel(reason:"Voice correction.")}
@@ -280,12 +301,8 @@ final class LiveAudio {
             else {cancelDecision();caption=turn.pending}
             return
         }
-        if let active=judging,!turn.contains(active) || (final && active.tentative) {
+        if let active=judging,!turn.contains(active) || (active.tentative && (final || turn.hasBoundary(active))) {
             cancelDecision()
-        }
-        if let preview,!turn.contains(preview.piece) {
-            if s.running && s.gen==previewGeneration {s.cancel(reason:"Speech revised.")}
-            self.preview=nil
         }
         if s.running && VoiceTurn.correction(turn.pending) {s.cancel(reason:"Voice correction.")}
         guard turn.pending.count<=1000 else{dropPending("Voice command too long.");return}
@@ -293,23 +310,52 @@ final class LiveAudio {
         offer(now:now,quiet:0)
     }
     private var previewGeneration = -1
+    private var streaming:Bool {
+        #if GLIDE_LIVE_TEST
+        if simulateStreaming {return true}
+        #endif
+        return recognizer != nil
+    }
 
     // Single-flight decisions, coalesced ASR updates. WAIT retains the entire
     // uncommitted buffer. Only a successful handoff consumes its exact prefix.
     private func offer(now:Double,quiet:Double){
-        guard enabled,decision==nil,!turn.pending.isEmpty,!VoiceTurn.nonRequest(turn.pending),let s=session,
-              let piece=turn.next(now:now,quiet:quiet,allowProbe:preview==nil && !s.running,streaming:recognizer != nil),
+        guard enabled,decision==nil,!turn.pending.isEmpty,!VoiceTurn.nonRequest(turn.pending),let s=session,s.areaPicker==nil,
+              let piece=turn.next(now:now,quiet:quiet,
+                  allowProbe:s.areaSelection==nil && !s.running && previews.count<2 && (preview==nil || preview?.command.action != nil),
+                  streaming:streaming,previewBase:preview?.piece.text),
               turn.contains(piece) else{return}
+        if recognizer != nil {
+            s.log(Entry(title:"Speech · "+piece.phase.rawValue,detail:"Since ASR update · \(Int(max(0,now-turn.changed)*1000)) ms"))
+        }
         gateSerial+=1
         let id=gateSerial
         judging=piece
         decisionAudioTime=audio.lastVoice
         decision=Task { [weak self] in
             guard let self else{return}
-            defer{if self.gateSerial==id {self.decision=nil;self.judging=nil}}
+            defer {
+                if self.gateSerial==id {
+                    self.decision=nil;self.judging=nil
+                    // Updates that arrived while judging share one pending buffer.
+                    // Drain the latest valid phrase immediately, without a FIFO of stale partials.
+                    let now=timeNow()
+                    self.offer(now:now,quiet:now-(self.recognizer==nil ? self.turn.changed:self.audio.lastVoice))
+                }
+            }
             do {
                 let start=timeNow()
-                let ready=try await self.judge(piece,previous:self.turn.previous)
+                let ready:Bool
+                do {ready=try await self.judge(piece,previous:self.turn.previous)}
+                catch let transient as URLError where [.timedOut,.networkConnectionLost,.cannotConnectToHost].contains(transient.code) {
+                    guard self.current(id,piece) else{return}
+                    // A preview is optional. Keep listening for the real endpoint.
+                    if piece.tentative {return}
+                    try await Task.sleep(for:.milliseconds(160))
+                    guard self.current(id,piece) else{return}
+                    s.log(Entry(title:"Retrying voice decision",detail:self.provider.rawValue))
+                    ready=try await self.judge(piece,previous:self.turn.previous)
+                }
                 guard self.current(id,piece) else{return}
                 let elapsed=Int((timeNow()-start)*1000)
                 s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(self.provider.rawValue) · \(piece.phase.rawValue) · \(elapsed) ms"))
@@ -320,7 +366,8 @@ final class LiveAudio {
                     try await Task.sleep(for:.milliseconds(50))
                     guard self.current(id,piece) else{return}
                 }
-                guard self.current(id,piece),s.simpleHome,s.homeDraft.isEmpty else{return}
+                guard self.current(id,piece),s.simpleHome,s.homeDraft.clean.isEmpty,s.areaPicker==nil,
+                      (s.window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
                 self.submit(piece,session:s)
             }catch {
                 if self.current(id,piece){self.fail(error.localizedDescription)}
@@ -345,22 +392,26 @@ final class LiveAudio {
             caption=turn.pending.isEmpty ? "Listening…":turn.pending
             return
         }
-        let launch=s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
+        guard !piece.tentative || s.areaSelection==nil else{return}
+        let launch=s.areaSelection==nil && s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
             AppTarget.match(input,in:s.applicationChoices)?.openOnly==true
+        if piece.tentative && launch && turn.pending != input && !turn.hasBoundary(piece) {return}
         // A close request cannot use the speculative navigation executor.
         if piece.tentative,let intent=EntryIntent.parse(input),intent.kind != .open {return}
         let tentative=piece.tentative && !launch
-        let command=SpokenCommand(provisional:tentative,prior:preview?.command,session:s)
+        let prior=previews.last(where:{$0.command.action != nil})?.command
+        let command=SpokenCommand(provisional:tentative,prior:prior,session:s)
         if tentative {
             // Keep an unpunctuated prefix until the next actual boundary.
             // The final turn receives the performed action and a new frame.
-            preview=(piece,command)
+            previews.append((piece,command))
         }else{
-            preview=nil
+            previews.removeAll()
             turn.commit(input,now:now)
             caption=turn.pending.isEmpty ? "Listening…":turn.pending
         }
         #if GLIDE_LIVE_TEST
+        if tentative {previewReceipt?(input,command)}
         if let receipt {
             if !tentative {receipt(input)}
             if !tentative || !allowPreview {return}
@@ -377,7 +428,7 @@ final class LiveAudio {
     func stop(){
         guard enabled else{return}
         enabled=false;generation+=1;segment+=1
-        cancelDecision();preview=nil;previewGeneration = -1;finishing=nil
+        cancelDecision();previews.removeAll();previewGeneration = -1;finishing=nil;firstTranscript=nil
         renewal?.cancel();renewal=nil
         if let escape {NSEvent.removeMonitor(escape);self.escape=nil}
         engine?.inputNode.removeTap(onBus:0);engine?.stop();engine=nil
@@ -388,14 +439,17 @@ final class LiveAudio {
         session=nil;secret="";hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
     }
     #if GLIDE_LIVE_TEST
+    var simulateStreaming=false
     var allowPreview=false
     var receipt:((String)->Void)?
+    var previewReceipt:((String,SpokenCommand)->Void)?
     var testGate:((String,VoiceGate.Phase) async throws->Bool)?
     func replay(_ s:Session,key:String,withAudio:Bool=false)throws {
         provider = .jev;secret=key;session=s;enabled=true;generation+=1
         if withAudio {try connect(language:"zh-CN",hints:s.apps.compactMap(\.localizedName))}else{startClock()}
     }
     func inject(_ phrase:String){hear(phrase)}
+    func injectFinal(_ phrase:String){hear(phrase,final:true);turn.boundary();transcript=""}
     func inject(_ buffer:AVAudioPCMBuffer){audio.append(buffer)}
     #endif
 }

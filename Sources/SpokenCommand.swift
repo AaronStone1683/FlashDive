@@ -7,6 +7,9 @@ import AppKit
     let prior:SpokenCommand?
     let surface:DiveSurface?
     var action:String?
+    var executedActions:[String] {
+        (prior?.executedActions ?? []) + [action].compactMap{$0}
+    }
     var click:DiveAction?
     var clickWindow:CGWindowID?
     init(provisional:Bool,prior:SpokenCommand?=nil,session:Session) {
@@ -36,7 +39,8 @@ import AppKit
     static func allows(_ proposal:DiveAction)->Bool {
         if proposal.verb == .scroll {return true}
         guard proposal.verb == .click,proposal.args.count==1,proposal.args[0].hasPrefix("@") else{return false}
-        let text=proposal.args[0].folded
-        return text.range(of:#"发送|提交|删除|付款|支付|购买|下单|发布|保存|确认|关闭|退出|授权|允许|安装|转账|清空|send|submit|delete|remove|purchase|pay|save|post|publish|confirm|close|quit|authorize|allow|install"#,options:.regularExpression)==nil
+        let text=String(proposal.args[0].dropFirst()).folded
+        guard !text.isEmpty else{return false}
+        return text.range(of:#"发送|提交|删除|付款|支付|购买|下单|发布|保存|确认|关闭|退出|授权|允许|安装|转账|清空|确定|同意|接受|加入|分享|共享|上传|下载|覆盖|替换|订阅|申请|启用|禁用|立即|完成|移除|取消|清除|重置|撤销|send|submit|delete|remove|purchase|pay|save|post|publish|confirm|close|quit|authorize|allow|install|accept|agree|approve|join|share|upload|download|replace|subscribe|enable|disable|apply|finish|discard|cancel|clear|reset|signout|logoff|logout|checkout|buy|^(ok|yes|done|run|go)$"#,options:.regularExpression)==nil
     }
 }

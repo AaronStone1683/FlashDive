@@ -156,7 +156,9 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         guard type == .screen, let attachments=CMSampleBufferGetSampleAttachmentsArray(buffer,createIfNecessary:false) as? [[SCStreamFrameInfo:Any]], let status=attachments.first?[.status] as? Int, status==SCFrameStatus.complete.rawValue, let pb=buffer.imageBuffer else{return}
         let frame=CIImage(cvPixelBuffer:pb)
         guard let cg=ci.createCGImage(frame,from:frame.extent) else{return}
-        count+=1;last=Shot(image:cg,serial:count,stamp:timeNow())
+        // Missing timestamps cannot establish that a frame postdates an input.
+        let ticks=(attachments.first?[.displayTime] as? NSNumber)?.uint64Value ?? 0
+        count+=1;last=Shot(image:cg,serial:count,stamp:CaptureClock.displayed(ticks))
         signals.continuation.yield(count)
     }
 }

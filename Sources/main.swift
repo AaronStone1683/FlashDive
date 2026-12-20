@@ -76,6 +76,7 @@ import AppKit
         host.sizingOptions=[]
         w.contentView=host;w.setContentSize(launchSize)
         session.window=w;session.refresh()
+        if mode==nil {VoiceHotkeys.shared.install(session)}
         if mode=="--astra-key-stdin" {
             session.astraKey=(readLine() ?? "").clean
             session.diveModel = .astra
@@ -106,6 +107,17 @@ import AppKit
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ [weak self] event in
+            if let s=self?.session,s.simpleHome {
+                if event.keyCode==53,let picker=s.areaPicker {picker.finish();return nil}
+                if event.keyCode==53,s.areaSelection != nil,!s.liveSpeech.enabled {
+                    s.areaSelection=nil;return nil
+                }
+                if event.keyCode==15,event.window==s.window,
+                   event.modifierFlags.intersection([.command,.control,.shift,.option])==[.command,.shift] {
+                    if !event.isARepeat {s.selectArea()}
+                    return nil
+                }
+            }
             if event.keyCode==53,let s=self?.session,s.liveSpeech.enabled {s.liveSpeech.stop();return nil}
             if event.keyCode==36,event.modifierFlags.intersection(.deviceIndependentFlagsMask)==[.command],
                let s=self?.session,s.simpleHome,event.window==s.window {
@@ -275,7 +287,7 @@ import AppKit
         session.refresh()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
-    func applicationWillTerminate(_ n:Notification){session.liveSpeech.stop();session.cancel();Terra.shared.stop()}
+    func applicationWillTerminate(_ n:Notification){VoiceHotkeys.shared.uninstall();session.liveSpeech.stop();session.cancel();Terra.shared.stop()}
     func snapshot(_ dest:URL)throws ->CGImage{
         guard let v=w.contentView,let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw Problem("view missing")}
         v.cacheDisplay(in:v.bounds,to:rep)
@@ -455,6 +467,7 @@ import AppKit
 MainActor.assumeIsolated {Runner.main()}
 #else
 MainActor.assumeIsolated {
+if CommandLine.arguments.dropFirst().first == "--mcp" { GlideMCP.run() }
 let application=NSApplication.shared
 let delegate=Delegate()
 application.delegate=delegate

@@ -128,7 +128,7 @@ extension Session {
         guard axMode,!text.clean.isEmpty else{automatic=nil;return}
         automatic=AppTarget.match(text,in:applicationChoices)
     }
-    var launchOnly:Bool {axMode && selected==0 && automatic?.openOnly==true && secondPID==0}
+    var launchOnly:Bool {areaSelection==nil && axMode && selected==0 && automatic?.openOnly==true && secondPID==0}
     var targetLabel:String {
         if let name=target?.localizedName {return name}
         if axMode,selected==0,let name=automatic?.app.name {return name}
@@ -145,6 +145,9 @@ extension Session {
         var active=target
         var choice=selected==0 ? automatic?.app:nil
         if selected != 0 && active==nil {throw Problem("手动选择的应用已退出，请清除选择后重试。")}
+        if selected==0,choice==nil,planner != nil,let destination=transferTarget(for:goal) {
+            choice=destination;active=nil;only=false
+        }
         if active==nil,choice==nil,planner != nil,selected==0,
            let intent=EntryIntent.parse(goal),intent.kind == .open {
             let matches=AppTarget.named(intent.name,in:applicationChoices)

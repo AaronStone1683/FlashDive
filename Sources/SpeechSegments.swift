@@ -3,7 +3,7 @@ import Foundation
 /// A prefix stays valid while later words arrive. Rewrites invalidate only
 /// decisions that depend on the edited part. No applications or UI labels here.
 struct VoiceTurn {
-    enum Update {case unchanged,changed,stop,revised}
+    enum Update {case unchanged,changed,stop,revised,corrected}
     struct Piece:Equatable {
         let text:String
         // An unbroken utterance may have a stable prefix without an endpoint.
@@ -49,12 +49,22 @@ struct VoiceTurn {
             guard let first=rest.first,first.lowercased()==String(c) else{return nil}
             rest=rest.dropFirst()
         }
+        // A partial token is not a complete app name, URL or number.
+        // Keep CJK verb boundaries (for example a Chinese verb after a Latin name).
+        if let last=prefix.last,let first=rest.first,last.isASCII,first.isASCII,
+           last.isLetter || last.isNumber,
+           first.isLetter || first.isNumber || "@_-".contains(first) ||
+           (first == "." && rest.dropFirst().first?.isWhitespace == false) {return nil}
+        if rest=="." {return ""}
         return String(rest).trimmingCharacters(in:separators)
     }
     func contains(_ piece:Piece)->Bool {
         if piece.phase == .settled {return pending==piece.text}
         guard let tail=Self.suffix(pending,after:piece.text) else{return false}
-        return !Self.correction(tail) && !Self.control(tail)
+        return !Self.correction(tail) && !Self.control(tail) && !Self.nonRequest(tail)
+    }
+    func hasBoundary(_ piece:Piece)->Bool {
+        breaks.contains(piece.text)
     }
     private mutating func mark(_ value:String) {
         let prefix=value.trimmingCharacters(in:Self.separators)
@@ -63,6 +73,10 @@ struct VoiceTurn {
     mutating func hear(_ words:String,now:Double,final:Bool=false,pauses:[String]=[])->Update {
         guard let tail=Self.suffix(words,after:consumed) else{return .revised}
         if Self.control(tail) {return .stop}
+        // A correction starting a fresh ASR segment supersedes pending work.
+        // Don't let a slow gate commit the earlier target after the correction.
+        let corrected = !carry.isEmpty && (Self.correction(tail) || Self.nonRequest(tail))
+        if corrected {carry="";stable="";breaks=[];tried=[];recheck=nil}
         let next=[carry,tail].filter{!$0.isEmpty}.joined(separator:" ").trimmingCharacters(in:Self.separators)
         for pause in pauses {
             if let part=Self.suffix(pause,after:consumed),!part.isEmpty {
@@ -71,11 +85,11 @@ struct VoiceTurn {
             }
         }
         spoken=words
-        if next==pending {
+        if next==pending && !corrected {
             if final {mark(next)}
             return .unchanged
         }
-        let old=pending
+        let old=corrected ? "":pending
         if !old.isEmpty,let diff=Self.suffix(next,after:old) {
             if Self.control(diff) {return .stop}
             if now-changed>=0.14 {stable=old}
@@ -87,15 +101,16 @@ struct VoiceTurn {
         breaks.removeAll{Self.suffix(next,after:$0)==nil}
         let ns=next as NSString
         for match in Self.clauses.matches(in:next,range:NSRange(location:0,length:ns.length)) where match.range.location>0 {
+            if Self.control(ns.substring(from:NSMaxRange(match.range))) {return .stop}
             mark(ns.substring(to:match.range.location))
         }
         if final {mark(next)}
-        return .changed
+        return corrected ? .corrected:.changed
     }
     mutating func boundary(){
         carry=pending;spoken="";consumed=""
     }
-    mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false)->Piece? {
+    mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false,previewBase:String?=nil)->Piece? {
         let pause=quiet>=0.32 && now-changed>=0.18
         // A microphone pause may precede the final recognition callback.
         // Probe it early, but only commit at a known transcript boundary.
@@ -113,6 +128,9 @@ struct VoiceTurn {
         }
         guard allowProbe,now-lastProbe >= (pause ? 0.32:0.85) else{return nil}
         let sample=now-changed>=0.18 ? pending:stable
+        if let previewBase {
+            guard let added=Self.suffix(sample,after:previewBase),added.folded.count>=4 else{return nil}
+        }
         guard sample.count>=4,!tried.contains(sample),!tried.contains("~"+sample),
               pending.hasPrefix(sample),!VoiceRecognition.incompleteAddress(sample),contains(Piece(text:sample,phase:.preview)) else{return nil}
         lastProbe=now;tried.insert("~"+sample)

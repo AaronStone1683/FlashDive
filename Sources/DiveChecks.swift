@@ -67,7 +67,7 @@ extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,Glide"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup"]
+        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
@@ -180,14 +180,14 @@ extension SchedulerChecks {
         guard clock["tomorrow"]?.hasPrefix("2025-01-01")==true else{throw bad}
         print("FORM PASS · text content / exact bytes / temporal context / unique screenshot labels")
         print("DOCUMENT PASS · exact extension / move / premature typing / new window / nearby clicks")
-        print("DIVE PROTOCOL PASS · 17 个视觉原语、拒绝控件编号、流分片和模型隔离")
+        print("DIVE PROTOCOL PASS · 18 个视觉原语、拒绝控件编号、流分片和模型隔离")
     }
 }
 
 extension Delegate {
     private func fixtureRunner(_ app:NSRunningApplication,virtual:Bool=false)async throws->DiveLoop {
-        session.axMode=true;session.appVision=true;session.apps=[app];session.selected=app.processIdentifier
-        session.text="测试 Glide";session.running=true
+        session.axMode=true;session.appVision=true;session.text="测试 Glide"
+        session.apps=[app];session.selected=app.processIdentifier;session.boundTarget=app;session.running=true
         session.pointer=virtual ? .virtual:.system
         try await session.activate(app,visual:true)
         session.watchOperator(token:session.gen)
@@ -197,15 +197,19 @@ extension Delegate {
         let (events,channel)=AsyncThrowingStream<DivePacket,Error>.makeStream()
         for row in commands {channel.yield(.line(try DiveAction(row,goal:runner.goal)))}
         channel.finish()
+        let steps=runner.steps
         _=try await runner.consume(events:events,frame)
-        try await Task.sleep(for:.milliseconds(225))
+        if steps != runner.steps,let receipt=runner.receipt {try await runner.windows.settle(after:receipt)}
     }
     private func checkDropWindow()async throws {
         let demo=DemoWindow()
         defer{demo.close()}
         let app=try await demo.open(mode:"--ax-drag")
         let runner=try await fixtureRunner(app)
-        defer{runner.windows.stop();session.cancel()}
+        defer{
+            if !session.running {print("Fixture interrupted",session.note)}
+            runner.windows.stop();session.cancel()
+        }
         let source=try await runner.windows.observe()
         try await replay(["drag,832,490,862,550","click,493,715"],runner:runner,frame:source)
         guard runner.steps==1 else{throw Problem("Incorrect drag dispatch count.")}
@@ -228,6 +232,19 @@ extension Delegate {
             let runner=try await fixtureRunner(app)
             defer{runner.windows.stop();demo.close()}
             let first=try await runner.windows.observe()
+            runner.reference=AreaReference(surface:first.surface,region:CGRect(x:20,y:30,width:240,height:150),name:"Fixture",created:timeNow())
+            let area=try runner.payload(first)
+            guard area.contains("selectedArea") else{throw Problem("Missing selection.")}
+            try await replay(["answer,Fixture text","click,193,715"],runner:runner,frame:first)
+            guard runner.answer=="Fixture text",runner.steps==0 else{throw Problem("Unexpected answer action.")}
+            runner.reference=nil
+            do {
+                try await replay(["answer,Outside selection"],runner:runner,frame:first)
+                throw Problem("Unscoped answer accepted.")
+            } catch let issue as Problem {
+                guard issue.localizedDescription.contains("current selection") else{throw issue}
+            }
+            print("AREA PASS · selected answer, no trailing click, unscoped answer rejected")
             let json=try runner.payload(first)
             guard !json.contains("recovery"),!json.contains("controls"),!json.contains("focus"),!json.contains("title"),
                   !first.image.isEmpty else{throw Problem("多余的窗口信息。")}
@@ -297,6 +314,7 @@ extension Delegate {
             let raw=try demo.received()
             guard raw.contains("HIT 目录"),raw.contains("HIT 附录"),raw.split(separator:"\n").count==2 else{throw Problem("窗口回执错误。")}
             print("FOLLOW-UP PASS · same process / new frame / history isolation / interruption / reset")
+            runner.windows.stop();demo.close()
             print("DIVE WINDOW PASS · 纯截图 / 旧帧与余行撤销 / 跟随窗口 / 两次命中");exit(0)
         }catch{demo.close();print("DIVE WINDOW FAIL",error.localizedDescription);exit(1)}
     }
@@ -316,6 +334,7 @@ extension Delegate {
             print("cursor stationary",before==NSEvent.mouseLocation)
             guard raw=="RETURN Glide\nACCEPT Glide\n",!virtual || before==NSEvent.mouseLocation else{throw Problem("输入或确认回执不符。")}
             session.cancel()
+            runner.windows.stop();demo.close()
             print("DIVE POINTER PASS",virtual ? "virtual":"system","· 纯坐标 / 输入 / 回车 / 动态按钮");exit(0)
         }catch{demo.close();print("DIVE POINTER FAIL",error.localizedDescription);exit(1)}
     }

@@ -12,7 +12,7 @@ final class DiveWindow:NSWindow {
     private var started:CFTimeInterval=0
     weak var editor:CommandTextView?
 
-    func fitCommand(_ draft:String,activity:Bool,running:Bool) {
+    func fitCommand(_ draft:String,activity:Bool,running:Bool,selection:Bool=false) {
         guard !styleMask.contains(.titled),let screen else{return}
         let bounds=screen.visibleFrame.insetBy(dx:10,dy:10)
         if anchor==nil || lastLayout != frame {resetAnchor()}
@@ -20,7 +20,7 @@ final class DiveWindow:NSWindow {
         let visible=editor.flatMap{$0.hasMarkedText() ? $0.string:nil} ?? draft
         let measured=ceil((visible as NSString).size(withAttributes:[.font:CommandEditor.font]).width)
         // Match the insets, settings, activity and submit controls in Home.
-        let controls:CGFloat=65 + (running ? 0 : 38) + (activity ? 32 : 0)
+        let controls:CGFloat=65 + (running ? 0 : 38) + (activity ? 32 : 0) + (selection ? 32:0)
         let natural=max(homeSize.width+measured*0.48,controls+measured+46)
         let width=min(820,bounds.width,ceil(natural/2)*2)
         let editorHeight=CommandEditor.height(visible,width:width-controls-2)
@@ -214,6 +214,7 @@ struct Home:View {
     private var activity:Bool {!active && s.note != Session.prompt}
     private var placeholder:String {
         if live.enabled {return live.caption}
+        if let area=s.areaSelection {return "Ask about "+area.name+"…"}
         if active {return "Add a follow-up…"}
         if s.selected==0,let name=s.followUpApp?.localizedName {return "Continue in "+name+"…"}
         return "What can I do?"
@@ -243,6 +244,11 @@ struct Home:View {
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 9:0)
+            if let area=s.areaSelection,!active {
+                Button{s.areaSelection=nil}label:{Image(systemName:"xmark.viewfinder").foregroundStyle(.orange)}
+                    .buttonStyle(CircleButton()).help("Clear selection · "+area.name)
+                    .accessibilityLabel("Clear selected area")
+            }
             if activity {
                 Button{history=true}label:{
                     Image(systemName:"clock.arrow.circlepath").foregroundStyle(ink.opacity(0.55))
@@ -284,19 +290,21 @@ struct Home:View {
         .popover(isPresented:$history,arrowEdge:.bottom){HomeHistory(s:s)}
         .onChange(of:s.homeDraft,initial:true){_,_ in fit()}
         .onChange(of:live.caption){_,_ in fit()}
+        .onChange(of:s.areaSelection != nil){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
         .onChange(of:active){_,_ in fit()}
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop()}
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop()}
     }
     private func fit(_ draft:String?=nil){
-        (s.window as? DiveWindow)?.fitCommand(live.enabled ? live.caption:(draft ?? s.homeDraft),activity:activity,running:active)
+        (s.window as? DiveWindow)?.fitCommand(live.enabled ? live.caption:(draft ?? s.homeDraft),activity:activity,running:active,selection:s.areaSelection != nil)
     }
 }
 
 @MainActor private enum HomeEnglish {
     static func status(_ text:String)->String {
         if text==Session.prompt {return "Ready"}
+        if text.hasPrefix("Answer · ") {return text}
         if text.hasPrefix(DiveReview.prefix) {return text}
         if text.contains("缩短指令") {return "Keep your command within 1,000 characters."}
         guard text.range(of:"[\\p{Han}]",options:.regularExpression) != nil else{return text}
@@ -366,7 +374,7 @@ private struct HomeHistory:View {
                             HStack(spacing:8){
                                 Image(systemName:r.bad ? "exclamationmark.circle":"checkmark.circle").foregroundColor(r.bad ? .orange:.green)
                                 Text(r.bad ? r.title:HomeEnglish.status(r.title))
-                                    .lineLimit(r.bad ? nil:2).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                                    .lineLimit(r.bad || r.detail=="Timing" || r.title.hasPrefix("Answer · ") ? nil:2).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                                 Spacer()
                                 Text(r.detail.replacingOccurrences(of:"本轮 ",with:"").replacingOccurrences(of:"本地 GPT",with:"Local GPT").replacingOccurrences(of:"本机启动",with:"Local").replacingOccurrences(of:"停止",with:"Stop")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }.frame(minHeight:34).padding(.vertical,r.bad ? 4:0)
@@ -478,46 +486,58 @@ private struct HomeSettings:View {
                 Button{s.dark.toggle()}label:{Image(systemName:s.dark ? "sun.max":"moon")}.help("Change appearance")
                 Button{isPresented=false}label:{Image(systemName:"xmark")}.help("Close")
             }.buttonStyle(CircleButton())
-            HomeAccess(s:s,live:s.liveSpeech)
-            Text("Visual tasks share commands, recent context and window images with DeepSeek via Ark.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Divider()
-            Text("Live Voice").font(.subheadline.weight(.semibold))
-            Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Picker("Start decision",selection:$s.voiceGate){
-                ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
-            }
-            Text("Audio stays on your Mac. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Picker("Language",selection:$language){
-                Text("中文（普通话）").tag("zh-CN")
-                Text("English (US)").tag("en-US")
-            }
-            TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
-                .textFieldStyle(.roundedBorder)
-                .help("Up to 24 comma-separated terms, stored locally. Applied next time you start the mic.")
-            Picker("Target",selection:$s.selected){
-                Text("Automatic").tag(pid_t(0))
-                ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}
-            }
-            if let app=s.followUpApp {
-                HStack {
-                    Text("Continuing in "+(app.localizedName ?? "app")).lineLimit(1).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("New session"){s.resetConversation();isPresented=false}
-                }.font(.callout)
-            }
-            Picker("Pointer",selection:$s.pointer){
-                Text("System").tag(DivePointer.system)
-                Text("Virtual").tag(DivePointer.virtual)
-                Text("HID").tag(DivePointer.hid)
-            }
-            Divider()
-            HStack(spacing:20){
-                access("Accessibility","Accessibility",s.assist)
-                access("ScreenCapture","Screen Recording",s.capture)
-            }
+            ScrollView {
+                VStack(alignment:.leading,spacing:10){
+                    HomeAccess(s:s,live:s.liveSpeech)
+                    Text("Visual tasks send the selected window, commands and recent context to DeepSeek via Ark. Explicit transfers may include matching text from another app.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Divider()
+                    Text("Live Voice").font(.subheadline.weight(.semibold))
+                    Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Picker("Start decision",selection:$s.voiceGate){
+                        ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
+                    }
+                    Text("Audio stays on your Mac. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Picker("Language",selection:$language){
+                        Text("中文（普通话）").tag("zh-CN")
+                        Text("English (US)").tag("en-US")
+                    }
+                    TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
+                        .textFieldStyle(.roundedBorder)
+                        .help("Up to 24 comma-separated terms, stored locally. Applied next time you start the mic.")
+                    VoiceShortcutSettings()
+                    Button {
+                        isPresented=false
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.18){s.selectArea()}
+                    } label:{Label("Select area…    ⇧⌘R",systemImage:"viewfinder")}
+                        .help("Drag inside one window. The model receives that window with a blue outline.")
+                    Picker("Target",selection:$s.selected){
+                        Text("Automatic").tag(pid_t(0))
+                        ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}
+                    }
+                    .onChange(of:s.selected){_,pid in if pid != 0 {s.areaSelection=nil}}
+                    if s.hasTaskMemory {
+                        HStack {
+                            Text("Session · "+String(s.taskMemoryCount)+" / 8").lineLimit(1).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("New session"){s.areaSelection=nil;s.resetConversation();isPresented=false}
+                        }.font(.callout)
+                    }
+                    Picker("Pointer",selection:$s.pointer){
+                        Text("System").tag(DivePointer.system)
+                        Text("Virtual").tag(DivePointer.virtual)
+                        Text("HID").tag(DivePointer.hid)
+                    }
+                    Divider()
+                    HStack(spacing:20){
+                        access("Accessibility","Accessibility",s.assist)
+                        access("ScreenCapture","Screen Recording",s.capture)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }.scrollBounceBehavior(.basedOnSize)
+             .frame(height:max(100,min(540,(s.window?.screen?.visibleFrame.height ?? 810)-240)))
             Divider()
             HStack{
                 Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)

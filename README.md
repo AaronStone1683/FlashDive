@@ -158,6 +158,15 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
+### 4. Try the features in v0.30
+
+- **Speak in stages.** Say “Open my browser”, then “Search for tomorrow’s weather in Shanghai”. Glide checks meaningful breaks and short pauses. While you finish a thought, it can take up to two navigation steps in the current window, such as opening a menu or scrolling. Corrections cannot undo actions already taken.
+- **Global shortcuts** are off by default. Enable them in **Settings → Global shortcuts**. Press **⌃⇧⌘V** to toggle Live Voice and **⌃⇧⌘G** to show or hide the bar.
+- **Ask about an area.** Focus the bar and press **⇧⌘R**, or choose **Settings → Select area**. Drag inside one window, ask “What does this button do?” and open **Activity** to see the answer. The selection applies to the next command. Reselect after two minutes or if the window moves. **The model sees the full target window with a blue outline.** Hide sensitive content first.
+- **Copy excerpts between apps.** Try “Search for news about DeepSeek”, then “Copy the previous results to Notes”. Glide keeps up to eight turns in memory for 15 minutes each. Explicitly reference earlier results and name a destination. Glide can copy up to three matching excerpts verbatim. If nothing matches, provide the text directly. **Settings → New session** resets task memory. Clear the separate activity log with **Activity → Clear**.
+- **Inspect progress.** Open **Activity** with the clock icon to see voice decisions, capture, OCR, model and input times. If the same actions recur on unchanged screens, Glide can try a different route and log why it stopped.
+- **MCP.** Follow the [local setup guide](docs/MCP.md) to start a separate Glide process over stdio. The normal app starts no MCP server. Approve each external task once.
+
 <a id="privacy-safety"></a>
 
 ## Privacy and safety
@@ -170,7 +179,7 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 | **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
-| **Instructions, recent context, action history, target window images & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
+| **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
 
 ### Safety controls
 
@@ -209,6 +218,9 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ./verify.sh        # Run built-in verification against build/Glide.app
 ./check-home.sh    # Offline home UI checks (add --speech for local speech fixtures)
 ./check-voice.sh   # Offline voice replay checks (no network or keys by default)
+./check-feedback.sh
+./check-memory.sh
+python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 ```
 
 <a id="faq"></a>
