@@ -163,6 +163,13 @@ extension SchedulerChecks {
               let parts=msgs.last?["content"] as? [Ark.Object],
               parts.count==2,parts.last?["type"] as? String=="image_url",
               !DiveAction.rules.contains("ax,"),!DiveAction.rules.contains("controls"),
+              try DiveAction("type,zhihu.com",goal:"打开 Chrome 然后进入知乎").row=="type,zhihu.com",
+              try DiveAction("type,https://www.zhihu.com",goal:"打开 Chrome 然后进入知乎").row=="type,https://www.zhihu.com",
+              try DiveAction("type,GitHub",goal:"搜索 github").row=="type,GitHub",
+              (try? DiveAction("type,zhihu.com,enter",goal:"打开 Chrome 然后进入知乎"))==nil,
+              (try? DiveAction("type,http://127.0.0.1:8080",goal:"打开 Chrome 然后进入知乎"))==nil,
+              (try? DiveAction("type,https://zhihu.com/login",goal:"打开 Chrome 然后进入知乎"))==nil,
+              (try? DiveAction("type,https://example.com/setup.dmg",goal:"打开 Chrome 然后进入知乎"))==nil,
               (try? DiveAction("type,baidu.com,enter",goal:"打开 baidu.com"))==nil else{throw bad}
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
