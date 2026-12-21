@@ -67,10 +67,10 @@ struct DesktopPlan {
         if case .settings=input {return "只定位页面，不改动设置。"}
         if case .recent=input {
             if outputs.contains(.notes) {return "仅提取文件名，备忘录可能同步。"}
-            return outputs.contains(.file) ? "只取文件名，在 ~/Glide 新建文件。":"仅提取文件名，不读取文件内容。"
+            return outputs.contains(.file) ? "只取文件名，在 ~/FlashDive 新建文件。":"仅提取文件名，不读取文件内容。"
         }
-        if outputs.contains(.notes){return (outputs.contains(.file) ? "~/Glide · ":"")+"备忘录使用当前文件夹，可能同步。"}
-        if outputs.contains(.file){return "仅在 ~/Glide 新建文件。"}
+        if outputs.contains(.notes){return (outputs.contains(.file) ? "~/FlashDive · ":"")+"备忘录使用当前文件夹，可能同步。"}
+        if outputs.contains(.file){return "仅在 ~/FlashDive 新建文件。"}
         return "使用本机辅助功能。"
     }
 
@@ -119,7 +119,7 @@ struct DesktopPlan {
         var destinations=[Output]()
         guard !(editor && note),!file || (!note && !editor) || nameHandoff else{throw Problem("请明确指定唯一的写入目标。")}
         if file {
-            guard !s.contains("命名"),!s.contains("取名"),!s.contains("桌面"),!s.contains("文稿"),!s.contains("下载目录"),!s.contains("下载文件夹"),!s.contains("~/"),!s.contains(".txt") else{throw Problem("目前仅支持自动命名，文件保存在 ~/Glide。")}
+            guard !s.contains("命名"),!s.contains("取名"),!s.contains("桌面"),!s.contains("文稿"),!s.contains("下载目录"),!s.contains("下载文件夹"),!s.contains("~/"),!s.contains(".txt") else{throw Problem("目前仅支持自动命名，文件保存在 ~/FlashDive。")}
             destinations.append(.file)
             if finder && (!selection || s.contains("显示") || s.contains("定位")) {destinations.append(.reveal)}
             if nameHandoff {
@@ -141,7 +141,7 @@ struct DesktopPlan {
             _=try WebPolicy(part)
             input = .web(part)
         } else if finder && !file && destinations.isEmpty {
-            let folders=[("下载", "Downloads"),("桌面","Desktop"),("文稿","Documents"),("图片","Pictures"),("影片","Movies"),("音乐","Music"),("glide","Glide")]
+            let folders=[("下载", "Downloads"),("桌面","Desktop"),("文稿","Documents"),("图片","Pictures"),("影片","Movies"),("音乐","Music"),("flashdive","FlashDive"),("glide","Glide")]
             guard let folder=folders.first(where:{s.contains($0.0)}),!s.contains("查找"),!s.contains("搜索"),!s.contains("."),!s.contains("/") else{throw bad}
             input = .folder(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder.1,isDirectory:true))
         } else {

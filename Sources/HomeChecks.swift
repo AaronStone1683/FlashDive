@@ -75,7 +75,7 @@ extension Delegate {
             guard s.homeDraft=="打开浏览器" else{throw Problem("Text entry failed.")}
             try await capture("short")
             let short=w.frame
-            editor.insertText("，搜索 Glide，然后帮我找到它的项目主页和安装说明。",replacementRange:editor.selectedRange())
+            editor.insertText("，搜索 FlashDive，然后帮我找到它的项目主页和安装说明。",replacementRange:editor.selectedRange())
             try await capture("long")
             guard short.width>homeSize.width,w.frame.width>short.width,w.frame.height==homeSize.height,
                   abs(oldFrame.midX-w.frame.midX)<=1,oldFrame.maxY==w.frame.maxY else{
@@ -184,7 +184,7 @@ extension Delegate {
 }
 
 extension Delegate {
-    // Route synthetic events to Glide's own views only. No physical mouse
+    // Route synthetic events to FlashDive's own views only. No physical mouse
     // input, other apps, desktop images, keys or model calls are needed.
     func checkInk(_ dir:URL)async throws {
         func bad(_ line:Int = #line)->Problem {Problem("Screen pen regression at "+String(line))}

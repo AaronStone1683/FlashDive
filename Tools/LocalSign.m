@@ -1,4 +1,4 @@
-// Build-time only. Security.framework's macOS signer SPI is not linked into Glide.
+// Build-time only. Security.framework's macOS signer SPI is not linked into FlashDive.
 // No trust settings or privacy permissions are changed.
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
@@ -30,7 +30,7 @@ static void signCode(NSURL *url, NSString *identifier, SecIdentityRef identity) 
 }
 
 int main(int argc,char **argv){@autoreleasepool{
-    require(argc==4,@"LocalSign keychain certificate.der init|check|Glide.app");
+    require(argc==4,@"LocalSign keychain certificate.der init|check|FlashDive.app");
     SecKeychainRef kc=NULL;
     check(SecKeychainOpen(argv[1],&kc));
     NSString *mode=@(argv[3]);
@@ -68,15 +68,15 @@ int main(int argc,char **argv){@autoreleasepool{
     NSDictionary *a=CFBridgingRelease(SecKeyCopyAttributes(key));
     require([a[(__bridge id)kSecAttrIsExtractable] isEqual:@NO],@"A non-exportable private key is required");
     if([mode isEqual:@"init"] || [mode isEqual:@"check"]){
-        puts("Glide signing identity available, private key non-exportable");
+        puts("FlashDive signing identity available, private key non-exportable");
         return 0;
     }
     NSURL *app=[NSURL fileURLWithPath:mode isDirectory:YES];
     NSString *ident=@"dev.glide.macos.local";
     NSDictionary *info=[NSDictionary dictionaryWithContentsOfURL:[app URLByAppendingPathComponent:@"Contents/Info.plist"]];
-    require([app.lastPathComponent isEqual:@"Glide.app"] &&
+    require([app.lastPathComponent isEqual:@"FlashDive.app"] &&
             [info[@"CFBundleIdentifier"] isEqual:ident] &&
-            [info[@"CFBundleExecutable"] isEqual:@"Glide"],@"Unexpected app identity");
+            [info[@"CFBundleExecutable"] isEqual:@"FlashDive"],@"Unexpected app identity");
     signCode([app URLByAppendingPathComponent:@"Contents/MacOS/DiveTarget"],[ident stringByAppendingString:@".target"],identity);
     signCode(app,ident,identity);
     return 0;

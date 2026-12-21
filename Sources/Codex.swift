@@ -18,7 +18,7 @@ import CFNetwork
     private var server:Process?
     private var folder:URL?
     private var writer:FileHandle?
-    private let writeQueue=DispatchQueue(label:"glide.codex.writer")
+    private let writeQueue=DispatchQueue(label:"flashdive.codex.writer")
     private var initialized=false
     private var nextID=0
     private var pending=[Int:String]()
@@ -88,7 +88,7 @@ import CFNetwork
     }
     private func launch() throws {
         guard let exe=Self.executable else {throw Problem("未找到 Codex。请安装并登录新版 ChatGPT 或 Codex CLI。")}
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent("Glide-"+UUID().uuidString)
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent("FlashDive-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         folder=dir
         let p=Process(),stdin=Pipe(),stdout=Pipe()
@@ -121,7 +121,7 @@ import CFNetwork
             }
         }
         let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
-        try send("initialize",["clientInfo":["name":"glide","version":version],"capabilities":["experimentalApi":true]])
+        try send("initialize",["clientInfo":["name":"flashdive","version":version],"capabilities":["experimentalApi":true]])
     }
     private func send(_ method:String,_ params:Object,notification:Bool=false,reply:Any?=nil) throws {
         guard let writer,let p=server,p.isRunning else{throw Problem("Codex 未连接。")}

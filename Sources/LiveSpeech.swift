@@ -311,7 +311,7 @@ final class LiveAudio {
     }
     private var previewGeneration = -1
     private var streaming:Bool {
-        #if GLIDE_LIVE_TEST
+        #if FLASHDIVE_LIVE_TEST
         if simulateStreaming {return true}
         #endif
         return recognizer != nil
@@ -379,7 +379,7 @@ final class LiveAudio {
             (piece.phase != .settled || audio.lastVoice==decisionAudioTime)
     }
     private func judge(_ piece:VoiceTurn.Piece,previous:String)async throws->Bool {
-        #if GLIDE_LIVE_TEST
+        #if FLASHDIVE_LIVE_TEST
         if let testGate {return try await testGate(piece.text,piece.phase)}
         #endif
         return try await provider.ready(piece.text,previous:String(previous.suffix(320)),key:secret,phase:piece.phase,selected:session?.areaSelection != nil)
@@ -412,7 +412,7 @@ final class LiveAudio {
             turn.commit(input,now:now)
             caption=turn.pending.isEmpty ? "Listening…":turn.pending
         }
-        #if GLIDE_LIVE_TEST
+        #if FLASHDIVE_LIVE_TEST
         if tentative {previewReceipt?(input,command)}
         if let receipt {
             if !tentative {receipt(input)}
@@ -440,7 +440,7 @@ final class LiveAudio {
         if let s=session {s.log(Entry(title:"Live Voice stopped",detail:provider.rawValue))}
         session=nil;secret="";hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
     }
-    #if GLIDE_LIVE_TEST
+    #if FLASHDIVE_LIVE_TEST
     var simulateStreaming=false
     var allowPreview=false
     var receipt:((String)->Void)?

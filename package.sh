@@ -5,6 +5,6 @@ command -v dmgbuild >/dev/null || { echo "Install dmgbuild 2.0.0 in your packagi
 ./build.sh
 ./compiler.sh Artwork/Installer.swift -o build/installer-art
 build/installer-art build
-dmgbuild -s Tools/dmg.py Glide build/Glide.dmg
-hdiutil verify build/Glide.dmg
-(cd build && LC_ALL=C shasum -a 256 Glide.dmg > Glide.dmg.sha256)
+dmgbuild -s Tools/dmg.py FlashDive build/FlashDive.dmg
+hdiutil verify build/FlashDive.dmg
+(cd build && LC_ALL=C shasum -a 256 FlashDive.dmg > FlashDive.dmg.sha256)

@@ -52,9 +52,9 @@ import AppKit
         func group(_ name:String)->NSMenu{
             let item=NSMenuItem();menu.addItem(item);let m=NSMenu(title:name);item.submenu=m;return m
         }
-        let a=group("Glide")
-        a.addItem(withTitle:"About Glide",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
-        a.addItem(withTitle:"Quit Glide",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let a=group("FlashDive")
+        a.addItem(withTitle:"About FlashDive",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        a.addItem(withTitle:"Quit FlashDive",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit=group("Edit")
         for (title,action,key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
             edit.addItem(withTitle:title,action:Selector(action),keyEquivalent:key)
@@ -65,7 +65,7 @@ import AppKit
         if session.simpleHome {session.axMode=true;session.appVision=true}
         let launchSize=session.simpleHome ? homeSize:fullSize
         w=DiveWindow(contentRect:NSRect(origin:.zero,size:launchSize),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
-        w.delegate=self;w.title="Glide";w.isReleasedWhenClosed=false
+        w.delegate=self;w.title="FlashDive";w.isReleasedWhenClosed=false
         w.appearance=NSAppearance(named:session.dark ? .darkAqua:.aqua)
         w.titlebarAppearsTransparent=true;w.titleVisibility = .hidden
         w.isOpaque=false;w.backgroundColor = .clear
@@ -461,8 +461,8 @@ import AppKit
             let valid=Terra.Result(steps:[.init(verb:"按",value:"地址栏"),.init(verb:"输入",value:"example.com")])
             guard (try? unsafe.commands())==nil,(try? empty.commands())==nil,
                   try valid.commands()=="按 地址栏；输入 example.com" else{throw Problem("Terra schema check")}
-            let a=Word(text:"Glide",box:.zero)
-            guard (try? Word.match("Glide",in:[a,a]))==nil,try Word.match("glide",in:[a]) != nil else{throw Problem("matcher")}
+            let a=Word(text:"FlashDive",box:.zero)
+            guard (try? Word.match("FlashDive",in:[a,a]))==nil,try Word.match("flashdive",in:[a]) != nil else{throw Problem("matcher")}
             try await Task.sleep(for:.seconds(0.6))
             let img=try snapshot(dir.appendingPathComponent("lab.png"))
             let t=session.trial
@@ -491,11 +491,11 @@ import AppKit
         }catch{print("FAIL",error);exit(1)}
     }
 }
-#if GLIDE_LIVE_TEST
+#if FLASHDIVE_LIVE_TEST
 MainActor.assumeIsolated {Runner.main()}
 #else
 MainActor.assumeIsolated {
-if CommandLine.arguments.dropFirst().first == "--mcp" { GlideMCP.run() }
+if CommandLine.arguments.dropFirst().first == "--mcp" { FlashDiveMCP.run() }
 let application=NSApplication.shared
 let delegate=Delegate()
 application.delegate=delegate

@@ -21,8 +21,8 @@ for scale in 1...2 {
     panel.fill()
     mark.draw(in:NSRect(x:53,y:289,width:48,height:48))
     let font=NSFont.systemFont(ofSize:44,weight:.bold)
-    ("Glide" as NSString).draw(at:NSPoint(x:110,y:287),withAttributes:[.font:font,.kern:-2.0,.foregroundColor:ink])
-    let instruction="Drag Glide to Applications" as NSString
+    ("FlashDive" as NSString).draw(at:NSPoint(x:110,y:287),withAttributes:[.font:font,.kern:-2.0,.foregroundColor:ink])
+    let instruction="Drag FlashDive to Applications" as NSString
     let style:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:16,weight:.medium),.foregroundColor:ink]
     instruction.draw(at:NSPoint(x:56,y:255),withAttributes:style)
     let arrow=NSBezierPath()

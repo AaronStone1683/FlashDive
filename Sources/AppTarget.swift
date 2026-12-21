@@ -217,7 +217,7 @@ extension Session {
         let label=choice?.name ?? active?.localizedName ?? "应用"
         status("正在打开 \(label)…")
         let needsWindow=choice != nil && active.map({planner != nil ? DiveSurface.visible($0).isEmpty : (AXIsProcessTrusted() && DesktopAX($0).window==nil)})==true
-        // When focus was handed to the reader, Glide is now in the background.
+        // When focus was handed to the reader, FlashDive is now in the background.
         // Use the workspace to raise the explicitly chosen destination and
         // re-check the running instance instead of assuming activate() won.
         let raiseWindow=pinned != nil && active?.isActive==false

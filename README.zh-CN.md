@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/media/glide-night.png">
-    <img src="./docs/media/glide-day.png" width="100%" alt="Glide">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/media/flashdive-night.png">
+    <img src="./docs/media/flashdive-day.png" width="100%" alt="FlashDive">
   </picture>
 </p>
 
@@ -9,20 +9,20 @@
 
 <p align="center">
   <b>一款受 Skydive 启发的开源原生 macOS 桌面助手。</b><br>
-  用文字或语音告诉 Glide 要做什么。它会观察目标窗口，点击、输入、滚动，并在每次操作后重新核对画面。
+  用文字或语音告诉 FlashDive 要做什么。它会观察目标窗口，点击、输入、滚动，并在每次操作后重新核对画面。
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest"><img alt="最新版本" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest"><img alt="最新版本" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
   <img alt="macOS 15+ Apple silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20silicon-291F26?style=flat-square&amp;logo=apple">
   <img alt="Swift 原生" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
   <a href="./LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ 下载 Glide.dmg</b></a>
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg"><b>↓ 下载 FlashDive.dmg</b></a>
   &nbsp; · &nbsp; <a href="#first-open">首次打开被拦截？</a>
-  &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">申请邀请码</a>
+  &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=FlashDive%20invite">申请邀请码</a>
   &nbsp; · &nbsp; <a href="#source">源码安装</a><br>
   <sub>
     <a href="#demo">演示</a> &nbsp;·&nbsp;
@@ -43,17 +43,17 @@
 ## 演示
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">
     <picture>
-      <source type="image/avif" srcset="./docs/media/glide-demo.avif">
-      <img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · 玩2048小游戏 · 逛知乎帖子">
+      <source type="image/avif" srcset="./docs/media/flashdive-demo.avif">
+      <img width="100%" src="./docs/media/flashdive-demo.webp" alt="FlashDive · 玩2048小游戏 · 逛知乎帖子">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <b>玩2048小游戏 · 逛知乎帖子</b><br>
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
 </p>
 
 <a id="features"></a>
@@ -62,7 +62,7 @@
 
 - **纯 Swift 原生轻量**：基于 AppKit 与 SwiftUI 直接构建，不依赖 Python、Node 或 Electron 运行时，安装包不足 10 MB。
 - **观察–执行–复核闭环**：每一步操作前先查看目标窗口画面，逐步执行单个明确动作，并在界面更新后重新核对结果。
-- **连续语音（Live Voice）** 在 Mac 上转写普通话或美式英语。点击声波按钮后，Glide 会判断何时开始执行，并接收后续指令。
+- **连续语音（Live Voice）** 在 Mac 上转写普通话或美式英语。点击声波按钮后，FlashDive 会判断何时开始执行，并接收后续指令。
 - **轻量语音启动判断**：将「这句话是否已完整可执行」交给 **Jev**（TypeSafe）或 **DeepSeek** 快速判断，视觉规划模型只处理明确指令。
 - **邀请码免配或自带 Key**：发布版支持离线激活邀请码，也可在 **Developer** 中填入个人 Ark / TypeSafe API Key，统一存入 macOS 登录钥匙串。
 - **随时接管**：按 **Esc**、说「暂停」，或直接移动鼠标、敲击键盘，均可立即中止执行。
@@ -71,7 +71,7 @@
 
 ## 工作原理
 
-Glide 将「语音启动判断」与「视觉动作规划」拆分协作。原始音频全程在 Mac 本机转写；当指令确认可执行后，Glide 捕获目标窗口画面与可见文字，交由 DeepSeek 规划下一步操作并执行，再重新观察窗口变化，直到任务完成或由你主动接管。
+FlashDive 将「语音启动判断」与「视觉动作规划」拆分协作。原始音频全程在 Mac 本机转写；当指令确认可执行后，FlashDive 捕获目标窗口画面与可见文字，交由 DeepSeek 规划下一步操作并执行，再重新观察窗口变化，直到任务完成或由你主动接管。
 
 ```mermaid
 flowchart LR
@@ -90,30 +90,32 @@ flowchart LR
 
 > 需要搭载 **Apple 芯片**、运行 **macOS 15 或更高版本**的 Mac。
 
-1. [下载最新版 Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg)（独立安装包，无需 Xcode 或额外运行环境）。
-2. 打开 DMG，将 **Glide** 拖到 **Applications（应用程序）**，推出磁盘映像，然后从「应用程序」启动 Glide。
+**旧版升级**　先退出旧版，在原安装目录将旧应用重命名为 `FlashDive.app`，再按原安装方式更新。请勿同时保留两份应用。原邀请码仍然有效，macOS 可能要求重新授权。使用 MCP 的用户请同步修改[启动路径](./docs/MCP.md)。
+
+1. [下载最新版 FlashDive.dmg](https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg)（独立安装包，无需 Xcode 或额外运行环境）。
+2. 打开 DMG，将 **FlashDive** 拖到 **Applications（应用程序）**，推出磁盘映像，然后从「应用程序」启动 FlashDive。
 
 如果 Settings 中已显示 **Local signature（本机签名）**，请沿用下方[源码更新流程](#source)，以保留原有签名身份与系统权限。
 
 <a id="first-open"></a>
 
-### 首次启动被拦截（“Glide” Not Opened）
+### 首次启动被拦截（“FlashDive” Not Opened）
 
-当前版本使用临时签名，尚未经过 Apple 公证。如果 macOS 提示 Apple 无法验证 Glide 是否包含恶意软件，请先点 **完成（Done）**。
+当前版本使用临时签名，尚未经过 Apple 公证。如果 macOS 提示 Apple 无法验证 FlashDive 是否包含恶意软件，请先点 **完成（Done）**。
 
-1. 确认 DMG 来自本项目的 [GitHub Releases](https://github.com/AaronStone1683/Glide/releases)，并核对同一版本的 [`Glide.dmg.sha256`](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256)。仅在来源可信且校验值一致时继续。
-2. 打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到 **安全性**，找到提到 Glide 的提示。
+1. 确认 DMG 来自本项目的 [GitHub Releases](https://github.com/AaronStone1683/FlashDive/releases)，并核对同一版本的 [`FlashDive.dmg.sha256`](https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg.sha256)。仅在来源可信且校验值一致时继续。
+2. 打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到 **安全性**，找到提到 FlashDive 的提示。
 3. 点击 **仍要打开（Open Anyway）**，按 macOS 提示确认打开。如需密码，请在系统对话框中输入 Mac 登录密码。
 
-没看到按钮？它通常只在尝试打开后约一小时内出现。请从「应用程序」再次打开 Glide，然后回到上述位置。若系统提示应用已损坏或将损坏电脑，请停止安装。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
+没看到按钮？它通常只在尝试打开后约一小时内出现。请从「应用程序」再次打开 FlashDive，然后回到上述位置。若系统提示应用已损坏或将损坏电脑，请停止安装。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
 
 <details>
 <summary>如何核对下载文件？</summary>
 
-如果 DMG 保存在默认的「下载」文件夹，请在「终端」中运行以下命令，将输出的 64 位十六进制字符串与[对应版本](https://github.com/AaronStone1683/Glide/releases)的 `Glide.dmg.sha256` 文件中的值进行对比。
+如果 DMG 保存在默认的「下载」文件夹，请在「终端」中运行以下命令，将输出的 64 位十六进制字符串与[对应版本](https://github.com/AaronStone1683/FlashDive/releases)的 `FlashDive.dmg.sha256` 文件中的值进行对比。
 
 ```sh
-shasum -a 256 ~/Downloads/Glide.dmg
+shasum -a 256 ~/Downloads/FlashDive.dmg
 ```
 
 </details>
@@ -124,7 +126,7 @@ shasum -a 256 ~/Downloads/Glide.dmg
 
 ### 1. 开启权限
 
-点击悬浮框右侧的滑杆图标打开 **Settings**，点击下方对应权限即可跳转至「系统设置 → 隐私与安全性」为 **Glide** 开启开关。
+点击悬浮框右侧的滑杆图标打开 **Settings**，点击下方对应权限即可跳转至「系统设置 → 隐私与安全性」为 **FlashDive** 开启开关。
 
 | 权限 | 用途 |
 | --- | --- |
@@ -132,13 +134,13 @@ shasum -a 256 ~/Downloads/Glide.dmg
 | **Screen Recording · 屏幕录制** *（部分系统显示为「屏幕与系统音频录制」）* | 每次操作前查看目标窗口画面 |
 | **Microphone · 麦克风、Speech Recognition · 语音识别** | 在 Mac 本机转写语音（首次使用语音时请求；纯文字操作无需开启） |
 
-如果权限列表中没有 Glide，请先从「应用程序」启动它，再点击 Settings 中的对应权限。若系统提供 **＋** 按钮，可手动添加 `/Applications/Glide.app`，并按提示退出后重新打开 Glide。
+如果权限列表中没有 FlashDive，请先从「应用程序」启动它，再点击 Settings 中的对应权限。若系统提供 **＋** 按钮，可手动添加 `/Applications/FlashDive.app`，并按提示退出后重新打开 FlashDive。
 
 ### 2. 选择接入方式
 
 **方式 A — 使用邀请码（免配 API）**
 
-发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) 申请 Glide 邀请码。收到后，在发布版中打开 **Settings**，将邀请码粘贴到 **Invite code** 并点击 **Activate**。看到 **Invite active** 后即可使用 DeepSeek 与 Jev。邀请码在本机离线验证，模型调用需要联网。请勿公开分享邀请码。
+发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) 申请 FlashDive 邀请码。收到后，在发布版中打开 **Settings**，将邀请码粘贴到 **Invite code** 并点击 **Activate**。看到 **Invite active** 后即可使用 DeepSeek 与 Jev。邀请码在本机离线验证，模型调用需要联网。请勿公开分享邀请码。
 
 **方式 B — 使用自己的 API Key**
 
@@ -147,29 +149,29 @@ shasum -a 256 ~/Downloads/Glide.dmg
 | 输入框 | 密钥来源与用途 |
 | --- | --- |
 | **Ark API key** | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥，需具备 `deepseek-v4-1-flash-1214-261214` 权限，用于 DeepSeek 视觉规划。 |
-| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于判断语音指令是否已说完整。留空时，Glide 默认使用 DeepSeek 进行判断。 |
+| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于判断语音指令是否已说完整。留空时，FlashDive 默认使用 DeepSeek 进行判断。 |
 
 邀请码或个人密钥均保存在这台 Mac 的登录钥匙串中。切换接入方式会替换已保存凭据；点击 **Forget** 可立即清除。使用个人密钥将消耗对应账户的额度。
 
 ### 3. 文字与语音操作
 
 - **文字输入**　直接输入「打开浏览器」，按 **Return** 或点发送箭头。打开后可以继续输入「搜索知乎」。在 **Settings** 中把 **Target** 设为 **Automatic** 可自动选择应用，点时钟图标可查看 **Activity**。
-- **连续语音**　在 **Settings → Language** 选择普通话或美式英语。输入框为空时，点击声波按钮启动 **Live Voice**，说「打开浏览器」，稍作停顿后继续说「搜索明天上海的天气」。Glide 会自动判断何时执行，任务运行时也能继续说。可在 **Start decision** 选择 Jev 或 DeepSeek。
+- **连续语音**　在 **Settings → Language** 选择普通话或美式英语。输入框为空时，点击声波按钮启动 **Live Voice**，说「打开浏览器」，稍作停顿后继续说「搜索明天上海的天气」。FlashDive 会自动判断何时执行，任务运行时也能继续说。可在 **Start decision** 选择 Jev 或 DeepSeek。
 - **从语音切回文字**　开始打字会停止监听并中止当前语音任务。手动输入的内容会保留，等你发送。清空输入框后需再次点击声波按钮才会开始监听。
 - **暂停、停止与自定义词表**：说「暂停」可中断当前任务并保持监听；按 **Esc** 或再点一次声波按钮可同时停止监听与执行。常用人名、应用名和术语可填入 **Voice vocabulary**（逗号分隔）以提升识别准确度。
 
 ### 4. 使用 v0.35 的画笔和语音
 
-- **边说边操作**　说「打开浏览器」，等窗口出现后接着说「搜索明天上海的天气」。听到清晰的分句或短暂停顿时，Glide 会判断是否开始。在当前窗口里，一句话说完前最多可先做两次导航，例如点开菜单或滚动。已经发生的操作无法由语音改口自动撤销。
+- **边说边操作**　说「打开浏览器」，等窗口出现后接着说「搜索明天上海的天气」。听到清晰的分句或短暂停顿时，FlashDive 会判断是否开始。在当前窗口里，一句话说完前最多可先做两次导航，例如点开菜单或滚动。已经发生的操作无法由语音改口自动撤销。
 - **屏幕画笔**　点击悬浮框的画笔或在输入框聚焦时按 **⌥D**，悬浮框和已开启的 Live Voice 仍可使用。可用画笔、荧光笔、箭头、椭圆、矩形和橡皮擦，点色块换色，点小圆点切换粗细。在画布上用 **⌘Z** 撤销、**⇧⌘Z** 重做。点 **Done** 保留笔迹并操作下方应用。按 **Esc** 或右键画笔选择 **Clear ink** 清空。
 - **用笔迹提问**　在同一窗口圈出文字或用箭头指向目标，看到选区按钮后输入或说「翻译这里」「这个控件有什么用」或「把选中的标题复制到备忘录」。画笔会在提交时退出。**下一条视觉任务会将手绘笔迹合成到整个目标窗口截图，并附上标记位置发给模型。** 点选区按钮可取消引用并保留笔迹。选区只用一次，两分钟后过期。页面滚动、内容变化或切换窗口后，请清除并重新标记。
-- **让 Glide 边画边讲**　把目标窗口放在前台，输入或说「圈出主标题，标出下一步在哪里，配一句字幕」。语音指令稳定后，Glide 会先检查整组标注，再逐笔绘制曲线、高亮、旋转椭圆和箭头，添加文字标签和底部字幕。系统支持时用 Metal 播放笔迹动画，开启“减少动态效果”后直接显示。文字标注可按截图识别出的文字边界定位，标签会用短线指向目标。滚动、切换窗口或约 12 秒后，AI 标注消失。标注不会编辑下层文档。普通操作仍然每次只执行一步。
+- **让 FlashDive 边画边讲**　把目标窗口放在前台，输入或说「圈出主标题，标出下一步在哪里，配一句字幕」。语音指令稳定后，FlashDive 会先检查整组标注，再逐笔绘制曲线、高亮、旋转椭圆和箭头，添加文字标签和底部字幕。系统支持时用 Metal 播放笔迹动画，开启“减少动态效果”后直接显示。文字标注可按截图识别出的文字边界定位，标签会用短线指向目标。滚动、切换窗口或约 12 秒后，AI 标注消失。标注不会编辑下层文档。普通操作仍然每次只执行一步。
 - **桌面插画**　试着说「在右边画一艘火箭」。常见物体由模型选择本地矢量图，按轮廓描线、上色。抽象图形可用曲线绘制。图库采用 [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) 的扁平化图形，随应用附带 [MIT 许可](Assets/FluentEmoji-LICENSE.txt)。
 - **快捷键**　在 **Settings → Global shortcuts** 开启。按 **⌃⇧⌘V** 切换语音，按 **⌃⇧⌘G** 显示或隐藏输入框，按 **⌥D** 在其他应用中呼出画笔。默认关闭。
 - **框选提问**　输入框获得焦点后按 **⇧⌘R**，或点 **Settings → Select area**，在同一应用窗口内拖出一个矩形。输入「这个按钮是做什么的？」后在 **Activity** 查看答案。选区供下一条指令使用，等待超过两分钟或窗口位置变化时请重选。**模型收到的是带蓝框的完整目标窗口**，请先隐藏敏感内容。
-- **跨应用摘录**　先说「搜索 DeepSeek 最近的新闻」，完成后再说「把刚才的搜索结果复制到备忘录」。Glide 最多保留 8 轮任务，每轮 15 分钟。也可以说「把当前页面第一篇文章的标题加到备忘录里」。Glide 会先从来源窗口选取原文，再切换到指定应用，写入后通过截图核对。一次最多摘录 3 条。若页面要求登录，请先完成登录再重试。若没有匹配内容，请直接提供文字。**Settings → New session** 清空任务记忆，**Activity → Clear** 单独清空日志。
-- **查看执行情况**　时钟图标打开 **Activity**。可查看语音判定、截图、文字识别、模型和输入耗时。画面未变且动作重复时，Glide 会尝试换路径，仍无法推进时写入停止原因。
-- **MCP**　按[本地配置指南](docs/MCP.md)让客户端通过标准输入输出启动独立的 Glide 进程。普通启动不运行 MCP 服务。每个外部任务都需单独允许一次。
+- **跨应用摘录**　先说「搜索 DeepSeek 最近的新闻」，完成后再说「把刚才的搜索结果复制到备忘录」。FlashDive 最多保留 8 轮任务，每轮 15 分钟。也可以说「把当前页面第一篇文章的标题加到备忘录里」。FlashDive 会先从来源窗口选取原文，再切换到指定应用，写入后通过截图核对。一次最多摘录 3 条。若页面要求登录，请先完成登录再重试。若没有匹配内容，请直接提供文字。**Settings → New session** 清空任务记忆，**Activity → Clear** 单独清空日志。
+- **查看执行情况**　时钟图标打开 **Activity**。可查看语音判定、截图、文字识别、模型和输入耗时。画面未变且动作重复时，FlashDive 会尝试换路径，仍无法推进时写入停止原因。
+- **MCP**　按[本地配置指南](docs/MCP.md)让客户端通过标准输入输出启动独立的 FlashDive 进程。普通启动不运行 MCP 服务。每个外部任务都需单独允许一次。
 
 <a id="privacy-safety"></a>
 
@@ -189,7 +191,7 @@ shasum -a 256 ~/Downloads/Glide.dmg
 
 - **随时中断与接管**：按 **Esc** 可立即停止监听与执行；在视觉任务执行过程中，移动鼠标或敲击键盘也会触发用户接管并立刻停止。
 - **敏感操作暂停确认**：遇到密码输入、支付、删除或未明确授权的对外发送时，模型会返回 `confirm` 暂停执行并将控制权交还给你。
-- **先在测试窗口试用**：Glide 会直接操作前台应用，请先在无敏感信息的窗口中熟悉使用。停止操作可阻止后续动作，但无法自动撤销已发出的消息或已保存的修改。
+- **先在测试窗口试用**：FlashDive 会直接操作前台应用，请先在无敏感信息的窗口中熟悉使用。停止操作可阻止后续动作，但无法自动撤销已发出的消息或已保存的修改。
 
 <a id="source"></a>
 
@@ -198,15 +200,15 @@ shasum -a 256 ~/Downloads/Glide.dmg
 需要 **Apple 芯片 Mac**、**macOS 15 或更高版本**，以及包含 macOS 15 或更新 SDK 的 **Xcode 或命令行工具（Command Line Tools）**。源码构建默认使用个人 API Key；如需使用邀请码，请下载上方发布版 DMG。
 
 ```sh
-git clone https://github.com/AaronStone1683/Glide.git
-cd Glide
+git clone https://github.com/AaronStone1683/FlashDive.git
+cd FlashDive
 ./build.sh
-open build/Glide.app
+open build/FlashDive.app
 ```
 
 ### 在频繁编译时保留系统权限
 
-普通 `./build.sh` 每次都会生成新的临时签名，导致 macOS 隐私权限失效。若需频繁本地更新，请先退出 Glide，再按场景执行本机固定签名脚本：
+普通 `./build.sh` 每次都会生成新的临时签名，导致 macOS 隐私权限失效。若需频繁本地更新，请先退出 FlashDive，再按场景执行本机固定签名脚本：
 
 | 场景 | 命令 |
 | --- | --- |
@@ -219,7 +221,7 @@ open build/Glide.app
 ### 本地校验与离线测试
 
 ```sh
-./verify.sh        # 对 build/Glide.app 运行内置校验套件
+./verify.sh        # 对 build/FlashDive.app 运行内置校验套件
 ./check-home.sh    # 离线首页 UI 检查（附加 --speech 可运行本地语音样本检查）
 ./check-voice.sh   # 离线语音回放检查（默认无需联网与 API Key）
 ./check-feedback.sh
@@ -227,7 +229,7 @@ open build/Glide.app
 ./check-ink-reference.sh
 ./check-ink-text.sh
 ./check-transfer.sh
-python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
+python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
 ```
 
 <a id="faq"></a>
@@ -251,14 +253,14 @@ python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 <details>
 <summary><b>支持 Intel 芯片的 Mac 或 macOS 14 吗？</b></summary>
 
-不支持。Glide 面向 Apple 芯片（`arm64`）构建，要求 macOS 15 或更高版本。
+不支持。FlashDive 面向 Apple 芯片（`arm64`）构建，要求 macOS 15 或更高版本。
 
 </details>
 
 <details>
 <summary><b>没有 Jev API Key 可以用 Live Voice 吗？</b></summary>
 
-可以。在 **Settings → Developer** 中将 **Jev API key** 留空，Glide 会自动使用 DeepSeek（复用你的 Ark API key）进行语音启动判断。若使用发布版邀请码，则默认同时配置好 DeepSeek 与 Jev。
+可以。在 **Settings → Developer** 中将 **Jev API key** 留空，FlashDive 会自动使用 DeepSeek（复用你的 Ark API key）进行语音启动判断。若使用发布版邀请码，则默认同时配置好 DeepSeek 与 Jev。
 
 </details>
 

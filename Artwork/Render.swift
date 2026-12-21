@@ -43,64 +43,58 @@ extension CGContext {
     }
 }
 
-// A forward-leaning G. The return stroke folds over the lower arc.
+// A folded lightning bolt. The two horizontal planes form an italic F.
 func mark(_ c: CGContext, in box: Box, white: Bool = false) {
     c.local {
         c.translateBy(x:box.minX,y:box.minY)
         c.scaleBy(x:box.width/1000,y:box.height/1000)
-        let path = CGMutablePath()
-        path.move(to:P(x:952,y:246))
-        path.addCurve(to:P(x:569,y:39),control1:P(x:896,y:110),control2:P(x:761,y:39))
-        path.addCurve(to:P(x:33,y:572),control1:P(x:273,y:39),control2:P(x:33,y:284))
-        path.addCurve(to:P(x:431,y:962),control1:P(x:33,y:820),control2:P(x:198,y:962))
-        path.addCurve(to:P(x:929,y:586),control1:P(x:684,y:962),control2:P(x:860,y:824))
-        path.addLine(to:P(x:968,y:443))
-        path.addQuadCurve(to:P(x:948,y:417),control:P(x:975,y:417))
-        path.addLine(to:P(x:559,y:417))
-        path.addQuadCurve(to:P(x:522,y:437),control:P(x:535,y:417))
-        path.addLine(to:P(x:413,y:586))
-        path.addQuadCurve(to:P(x:427,y:612),control:P(x:397,y:612))
-        path.addLine(to:P(x:678,y:612))
-        path.addCurve(to:P(x:449,y:751),control1:P(x:630,y:703),control2:P(x:548,y:751))
-        path.addCurve(to:P(x:274,y:571),control1:P(x:340,y:751),control2:P(x:274,y:680))
-        path.addCurve(to:P(x:558,y:252),control1:P(x:274,y:403),control2:P(x:400,y:252))
-        path.addCurve(to:P(x:715,y:332),control1:P(x:632,y:252),control2:P(x:682,y:281))
-        path.addQuadCurve(to:P(x:754,y:346),control:P(x:728,y:354))
-        path.addLine(to:P(x:940,y:279))
-        path.addQuadCurve(to:P(x:952,y:246),control:P(x:962,y:271))
-        path.closeSubpath()
-        // The open slits broaden towards the trailing edge.
-        let cuts = CGMutablePath()
-        cuts.move(to:P(x:-50,y:567))
-        cuts.addCurve(to:P(x:342,y:387),control1:P(x:118,y:556),control2:P(x:240,y:503))
-        cuts.addLine(to:P(x:335,y:454))
-        cuts.addCurve(to:P(x:-50,y:683),control1:P(x:242,y:579),control2:P(x:108,y:652))
-        cuts.closeSubpath()
-        cuts.move(to:P(x:-42,y:771))
-        cuts.addCurve(to:P(x:365,y:533),control1:P(x:95,y:746),control2:P(x:225,y:698))
-        cuts.addLine(to:P(x:369,y:591))
-        cuts.addCurve(to:P(x:-42,y:888),control1:P(x:260,y:731),control2:P(x:121,y:840))
-        cuts.closeSubpath()
-        let silhouette = path.subtracting(cuts)
+        let upper = CGMutablePath()
+        upper.move(to:P(x:78,y:287))
+        upper.addLine(to:P(x:221,y:111))
+        upper.addQuadCurve(to:P(x:316,y:65),control:P(x:255,y:65))
+        upper.addLine(to:P(x:952,y:65))
+        upper.addQuadCurve(to:P(x:966,y:94),control:P(x:985,y:65))
+        upper.addLine(to:P(x:834,y:256))
+        upper.addQuadCurve(to:P(x:743,y:302),control:P(x:798,y:302))
+        upper.addLine(to:P(x:95,y:318))
+        upper.addQuadCurve(to:P(x:78,y:287),control:P(x:56,y:319))
+        upper.closeSubpath()
+
+        let lower = CGMutablePath()
+        lower.move(to:P(x:14,y:592))
+        lower.addLine(to:P(x:145,y:431))
+        lower.addQuadCurve(to:P(x:238,y:386),control:P(x:181,y:386))
+        lower.addLine(to:P(x:730,y:373))
+        lower.addQuadCurve(to:P(x:744,y:402),control:P(x:765,y:372))
+        lower.addLine(to:P(x:621,y:553))
+        lower.addQuadCurve(to:P(x:529,y:601),control:P(x:583,y:600))
+        lower.addLine(to:P(x:31,y:623))
+        lower.addQuadCurve(to:P(x:14,y:592),control:P(x:-11,y:625))
+        lower.closeSubpath()
+
+        let tail = CGMutablePath()
+        tail.move(to:P(x:345,y:482))
+        tail.addLine(to:P(x:621,y:553))
+        tail.addLine(to:P(x:132,y:961))
+        tail.addQuadCurve(to:P(x:105,y:938),control:P(x:89,y:994))
+        tail.closeSubpath()
         if white {
+            c.setShadow(offset:CGSize(width:0,height:-19),blur:32,color:color(0x730229,0.32))
+        }
+        c.beginTransparencyLayer(auxiliaryInfo:nil)
+        func plane(_ path:CGPath,_ colors:[Int],_ a:P,_ b:P) {
             c.local {
-                c.setShadow(offset:CGSize(width:0,height:-14),blur:27,color:color(0x7b1515,0.24))
-                c.setFillColor(color(0xfff9ee))
-                c.addPath(silhouette); c.fillPath()
+                c.addPath(path); c.clip()
+                c.shade(colors.map { color($0) },a,b)
             }
         }
-        c.addPath(silhouette); c.clip()
-        c.shade(white ? [color(0xffffff),color(0xffecdc),color(0xffffff)]
-                      : [color(0xff8522),color(0xff4b17),color(0xe41b36)], P(x:280,y:40), P(x:648,y:983))
-        let turn = CGMutablePath()
-        turn.move(to:P(x:382,y:612))
-        turn.addLine(to:P(x:678,y:612))
-        turn.addCurve(to:P(x:225,y:956),control1:P(x:618,y:803),control2:P(x:429,y:958))
-        turn.addLine(to:P(x:91,y:889))
-        turn.closeSubpath()
-        c.addPath(turn); c.clip()
-        c.shade([color(white ? 0xe15819:0x861030,0.65),color(0xff5a29,0)],
-                P(x:637,y:612),P(x:457,y:814))
+        plane(tail,white ? [0xff8145,0xffd29b,0xfff7ea] : [0x9b073a,0xfa3a18,0xff9a20],
+              P(x:424,y:588),P(x:482,y:831))
+        plane(lower,white ? [0xffffff,0xfff3db] : [0xff6017,0xf0183b],
+              P(x:321,y:400),P(x:406,y:643))
+        plane(upper,white ? [0xfff4d8,0xffffff,0xffffff] : [0xffac21,0xff6715,0xf52d24],
+              P(x:154,y:37),P(x:883,y:316))
+        c.endTransparencyLayer()
     }
 }
 
@@ -111,15 +105,15 @@ func icon(_ c: CGContext) {
         c.addPath(tile); c.setFillColor(color(0xf33f18)); c.fillPath()
     }
     c.addPath(tile); c.clip()
-    c.shade([color(0xffab30),color(0xff5817),color(0xfc391f),color(0xd81143)],
+    c.shade([color(0xff9915),color(0xff5310),color(0xfa2822),color(0xc3064b)],
             P(x:275,y:70),P(x:708,y:944))
-    c.light(184,142,624,475,0xffde72,0.46)
-    c.light(800,880,580,490,0xad0035,0.34)
+    c.light(184,142,624,475,0xffde72,0.65)
+    c.light(800,880,580,490,0xad0035,0.55)
     c.local {
         c.addPath(tile); c.setLineWidth(13); c.replacePathWithStrokedPath(); c.clip()
         c.shade([color(0xfffcde,0.72),color(0xffffff,0.03),color(0x951020,0.22)],P(x:480,y:98),P(x:480,y:912))
     }
-    mark(c,in:Box(x:202,y:206,width:620,height:612),white:true)
+    mark(c,in:Box(x:223,y:211,width:604,height:624),white:true)
 }
 
 // The two edges of each ribbon are cubic Beziers. Interpolated fine
@@ -184,11 +178,11 @@ func field(_ c:CGContext, night:Bool) {
 }
 
 func wordmark(_ c:CGContext, night:Bool) {
-    let font=NSFont.systemFont(ofSize:174,weight:.bold)
-    let line=CTLineCreateWithAttributedString(NSAttributedString(string:"Glide",
-        attributes:[.font:font,.kern:-8.0,.foregroundColor:night ? NSColor.white:NSColor(srgbRed:0.12,green:0.09,blue:0.115,alpha:1)]))
+    let font=NSFont.systemFont(ofSize:141,weight:.bold)
+    let line=CTLineCreateWithAttributedString(NSAttributedString(string:"FlashDive",
+        attributes:[.font:font,.kern:-6.0,.foregroundColor:night ? NSColor.white:NSColor(srgbRed:0.12,green:0.09,blue:0.115,alpha:1)]))
     c.local {
-        c.translateBy(x:322,y:330); c.scaleBy(x:1,y:-1)
+        c.translateBy(x:279,y:320); c.scaleBy(x:1,y:-1)
         c.textMatrix = .identity
         CTLineDraw(line,c)
     }
@@ -212,11 +206,11 @@ for night in [false,true] {
         let body = night ? 0x101521:0xf6f8fc
         c.shade([color(body,0),color(body,0.72),color(body)], P(x:0,y:270), P(x:0,y:540))
     }
-    try render(media.appendingPathComponent(night ? "glide-night.png":"glide-day.png"),1600,540) { c in
+    try render(media.appendingPathComponent(night ? "flashdive-night.png":"flashdive-day.png"),1600,540) { c in
         c.addPath(CGPath(roundedRect:Box(x:0,y:0,width:1600,height:540),cornerWidth:38,cornerHeight:38,transform:nil))
         c.clip()
         field(c,night:night)
-        mark(c,in:Box(x:118,y:181,width:177,height:177))
+        mark(c,in:Box(x:95,y:188,width:164,height:164))
         wordmark(c,night:night)
     }
 }

@@ -8,7 +8,7 @@ import subprocess
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("binary", nargs="?", default="build/Glide.app/Contents/MacOS/Glide")
+    parser.add_argument("binary", nargs="?", default="build/FlashDive.app/Contents/MacOS/FlashDive")
     parser.add_argument("--prompt", action="store_true", help="Exercise native pending requests and cancel them.")
     args = parser.parse_args()
     p = subprocess.Popen([os.path.abspath(args.binary), "--mcp"], stdin=subprocess.PIPE,
@@ -45,10 +45,11 @@ def main():
                             "capabilities": {}}, "hello")
         server = recv("hello")["result"]
         assert server["protocolVersion"] == "2025-06-18" and set(server["capabilities"]) == {"tools"}
+        assert server["serverInfo"]["name"] == "flashdive"
         send("notifications/initialized")
         send("tools/list", seq=1)
         names = {t["name"] for t in recv(1)["result"]["tools"]}
-        assert names == {"glide_run", "glide_status", "glide_cancel"}
+        assert names == {"flashdive_run", "flashdive_status", "flashdive_cancel"}
         send("ping", seq=2)
         assert recv(2)["result"] == {}
         p.stdin.write(b"{bad json\n")
@@ -58,29 +59,31 @@ def main():
         for i, invalid in enumerate([{}, {"command": " "}, {"command": "x" * 301}, {"command": 7},
                                      {"command": "x\ny"}, {"command": "forged\u202etext"},
                                      {"command": "SENSITIVE_FIXTURE", "approve": True}], 3):
-            tool("glide_run", invalid, i)
+            tool("flashdive_run", invalid, i)
             assert recv(i)["error"]["code"] == -32602
-        tool("glide_status", {}, 10)
+        tool("flashdive_status", {}, 10)
         assert status(10) == {"state": "idle"}
-        tool("glide_cancel", {"taskId": "absent"}, 11)
+        tool("flashdive_cancel", {"taskId": "absent"}, 11)
         assert status(11, True)["state"] == "idle"
+        tool("glide_status", {}, 110)
+        assert status(110) == {"state": "idle"}
         if args.prompt:
-            tool("glide_run", {"command": "SENSITIVE_FIXTURE · Test only, wait for auto-cancel"}, 12)
-            tool("glide_status", {}, 13)
+            tool("flashdive_run", {"command": "SENSITIVE_FIXTURE · Test only, wait for auto-cancel"}, 12)
+            tool("flashdive_status", {}, 13)
             current = status(13)
             assert current["state"] == "awaiting_approval"
-            tool("glide_run", {"command": "SENSITIVE_FIXTURE"}, 14)
+            tool("flashdive_run", {"command": "SENSITIVE_FIXTURE"}, 14)
             assert status(14, True)["error"] == "Busy"
-            tool("glide_cancel", {"taskId": "wrong"}, 15)
+            tool("flashdive_cancel", {"taskId": "wrong"}, 15)
             assert status(15, True)["state"] == "awaiting_approval"
-            tool("glide_cancel", {"taskId": current["taskId"]}, 16)
+            tool("flashdive_cancel", {"taskId": current["taskId"]}, 16)
             assert status(12, True)["state"] == "stopped"
             assert status(16)["state"] == "stopped"
-            tool("glide_run", {"command": "SENSITIVE_FIXTURE · Cancel this request"}, 17)
+            tool("flashdive_run", {"command": "SENSITIVE_FIXTURE · Cancel this request"}, 17)
             send("notifications/cancelled", {"requestId": 17})
-            tool("glide_status", {}, 18)
+            tool("flashdive_status", {}, 18)
             assert status(18)["state"] == "stopped"
-            tool("glide_run", {"command": "SENSITIVE_FIXTURE · Disconnect now"}, 19)
+            tool("flashdive_run", {"command": "SENSITIVE_FIXTURE · Disconnect now"}, 19)
         p.stdin.close()
         assert p.wait(timeout=8) == 0 and not p.stdout.read()
         print("MCP PASS · initialize, ping, tools, bounds, privacy, EOF" +

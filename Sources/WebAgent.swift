@@ -193,7 +193,7 @@ private struct SafariTabs {
     }
     private var root:String?
     // Bind AX observations to this navigation, even if Safari still exposes a cached search tab.
-    private let searchAnchor="glide-"+UUID().uuidString.prefix(10)
+    private let searchAnchor="flashdive-"+UUID().uuidString.prefix(10)
     private var initial:Task<Void,Error>?
     private var rounds=0
     private var seen=Set<URL>()

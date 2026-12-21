@@ -8,7 +8,7 @@ final class RouteScreen:NSView {
     private let preview=NSButton(title:"预览图表",target:nil,action:nil)
     func start(){
         wantsLayer=true;layer?.backgroundColor=NSColor.windowBackgroundColor.cgColor
-        let heading=NSTextField(labelWithString:"Glide   /   窗口导航演示")
+        let heading=NSTextField(labelWithString:"FlashDive   /   窗口导航演示")
         heading.font=NSFont.systemFont(ofSize:22,weight:.semibold)
         heading.frame=NSRect(x:44,y:306,width:540,height:40);addSubview(heading)
         message.font=NSFont.systemFont(ofSize:16)
@@ -73,7 +73,7 @@ class Target:NSView {
     }
     override func draw(_ dirty:NSRect){
         NSColor.white.setFill();bounds.fill()
-        let head="Glide     /     真实窗口验证     /     \(round) of 5"
+        let head="FlashDive     /     真实窗口验证     /     \(round) of 5"
         head.draw(at:NSPoint(x:24,y:20),withAttributes:[.font:NSFont.systemFont(ofSize:20,weight:.semibold),.foregroundColor:NSColor.darkGray])
         NSColor.black.setFill()
         NSBezierPath(roundedRect:rect,xRadius:10,yRadius:10).fill()
@@ -97,7 +97,7 @@ func timeNow()->Double{ProcessInfo.processInfo.systemUptime}
 let app=NSApplication.shared
 app.setActivationPolicy(.regular)
 let w=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-w.title="Glide Target";w.center()
+w.title="FlashDive Target";w.center()
 final class EditorFixture:NSView {
     let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
     let result=NSTextField(labelWithString:"暂无预览")

@@ -106,9 +106,9 @@ struct Runner {
               s.transferTarget(for:"Copy previous results to Notes and to Other")==nil,
               s.transferTarget(for:"打开备忘录")==nil else{throw Problem("Routing")}
         s.boundTarget=NSRunningApplication.current
-        s.text="测试 Glide"
+        s.text="测试 FlashDive"
         s.rememberTurn("finished")
-        guard s.hasTaskMemory,s.contextFor(.current).first?["goal"]=="测试 Glide" else{throw Problem("Same-process continuation")}
+        guard s.hasTaskMemory,s.contextFor(.current).first?["goal"]=="测试 FlashDive" else{throw Problem("Same-process continuation")}
         s.resetConversation()
         guard !s.hasTaskMemory,s.followUpApp==nil,s.contextFor(.current).isEmpty else{throw Problem("Session reset")}
     }

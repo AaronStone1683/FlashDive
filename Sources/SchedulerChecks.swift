@@ -99,8 +99,8 @@ import AppKit
               VisionNavigation.parse("把baidu.com发给他")==nil,
               (try? WindowAction.preventDuplicate(.press("enter"),previous:.press("enter")))==nil else{throw bad}
         print("VISION NAVIGATION AND DUPLICATE GUARD PASS")
-        let text="输入「Glide, 2048」"
-        guard try WindowAction.parse("type,Glide, 2048",goal:text,count:0) == .type("Glide, 2048"),
+        let text="输入「FlashDive, 2048」"
+        guard try WindowAction.parse("type,FlashDive, 2048",goal:text,count:0) == .type("FlashDive, 2048"),
               try WindowAction.parse("ax,2",goal:text,count:2) == .control(1),
               try WindowAction.parse("click, 120, 600",goal:text,count:0) == .click(120,600),
               try WindowAction.parse("scroll,380,412,-4",goal:text,count:0) == .scroll(380,412,-4),

@@ -4,7 +4,7 @@ extension Delegate {
     /// Isolated Chrome profile for either the offline swatch test or a live search.
     func checkScroll(_ dir:URL,search:Bool)async {
         let proc=Process()
-        let root=FileManager.default.temporaryDirectory.appendingPathComponent("Glide-"+UUID().uuidString)
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("FlashDive-"+UUID().uuidString)
         var passed=false
         do {
             guard let url=appURL("Google Chrome"),let binary=Bundle(url:url)?.executableURL else{throw Problem("未找到 Chrome。")}
@@ -58,10 +58,10 @@ extension Delegate {
                 goal="先点击「本机按钮」，再依次点击「高山」「白云」，看到「星空」就停止。"
                 mode="--vision-mixed"
             case "direct":
-                goal="在关键词输入框输入「Glide」，按回车，等「确定」按钮出现后点击它。看到「预览完成」就停止。"
+                goal="在关键词输入框输入「FlashDive」，按回车，等「确定」按钮出现后点击它。看到「预览完成」就停止。"
                 mode="--vision-direct"
             case "input":
-                goal="在「关键词」输入框中输入「Glide」，然后点击「预览」，看到预览内容后结束。"
+                goal="在「关键词」输入框中输入「FlashDive」，然后点击「预览」，看到预览内容后结束。"
                 mode="--vision-input"
             default:throw Problem("测试场景无效。")
             }
@@ -85,9 +85,9 @@ extension Delegate {
             if variant=="mixed" {
                 guard raw.hasPrefix("NATIVE HIT\nCLICK 1 "),raw.contains("\nCLICK 2 "),raw.split(separator:"\n").count==3,images>=4 else{throw Problem("窗口点击回执未通过。")}
             } else if variant=="direct" {
-                guard raw=="RETURN Glide\nACCEPT Glide\n",session.rows.contains(where:{$0.title=="按回车"}) else{throw Problem("回车或按钮回执不符。")}
+                guard raw=="RETURN FlashDive\nACCEPT FlashDive\n",session.rows.contains(where:{$0.title=="按回车"}) else{throw Problem("回车或按钮回执不符。")}
             } else {
-                guard raw=="PREVIEW Glide\n" else{throw Problem("文本或按钮回执不符。")}
+                guard raw=="PREVIEW FlashDive\n" else{throw Problem("文本或按钮回执不符。")}
             }
             print("VISION PASS",variant);exit(0)
         }catch{demo.close();print("VISION FAIL",error.localizedDescription);exit(1)}

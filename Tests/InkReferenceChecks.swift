@@ -14,7 +14,7 @@ struct Runner {
         return (0..<3).contains{CFDataGetBytePtr(data)![offset+$0]>50}
     }
     @MainActor static func main(){
-        // Window above and to the left of the main monitor, under Glide's panel.
+        // Window above and to the left of the main monitor, under FlashDive's panel.
         let top:CGFloat=1000
         let target=window(1),panel=window(2,pid:getpid(),layer:20)
         let cursor=window(99,pid:42,layer:Int(CGWindowLevelForKey(.cursorWindow)))

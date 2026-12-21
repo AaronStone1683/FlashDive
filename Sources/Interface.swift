@@ -266,7 +266,7 @@ struct Console:View {
             VStack(spacing:0){
                 HStack(spacing:11) {
                     asset(s.dark ? "WhiteMark":"Mark").resizable().scaledToFit().frame(width:50,height:50)
-                    Text("Glide").font(.system(size:39,weight:.bold)).tracking(-1.6)
+                    Text("FlashDive").font(.system(size:39,weight:.bold)).tracking(-1.6)
                         .foregroundColor(s.dark ? .white:Color(rgb:0x1f171d))
                 }.frame(height:96).frame(maxWidth:.infinity).background(Grip())
                 Composer(s:s).padding(.top,14)
@@ -544,7 +544,7 @@ struct LabView:View {
         return max(4,30*trial.rows[i].delay/max(1,maxMS))
     }
     func save(){
-        let p=NSSavePanel();p.nameFieldStringValue="Glide-\(Int(Date().timeIntervalSince1970)).csv"
+        let p=NSSavePanel();p.nameFieldStringValue="FlashDive-\(Int(Date().timeIntervalSince1970)).csv"
         if p.runModal() == .OK, let u=p.url {do{try trial.export(u)}catch{failed=error.localizedDescription}}
     }
 }
@@ -678,7 +678,7 @@ extension Session {
         }
         plannedSeconds=nil
         let useArk=ark,engine=provider,secret=key
-        guard AXIsProcessTrusted() else{status("请在设置中为 Glide 开启辅助功能，再试自主浏览。",true);return}
+        guard AXIsProcessTrusted() else{status("请在设置中为 FlashDive 开启辅助功能，再试自主浏览。",true);return}
         gen+=1
         let token=gen,start=timeNow()
         running=true

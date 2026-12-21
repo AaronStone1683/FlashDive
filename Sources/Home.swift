@@ -234,7 +234,7 @@ struct Home:View {
     }
     var body:some View {
         HStack(spacing:0){
-            Grip().frame(width:19).help("Drag to move Glide")
+            Grip().frame(width:19).help("Drag to move FlashDive")
             VStack(alignment:.leading,spacing:3) {
                 GeometryReader { proxy in
                     CommandEditor(draft:$s.homeDraft,color:ink,prompt:placeholder,
@@ -457,7 +457,7 @@ private struct HomeAccess:View {
                         if s.storedKeys != nil {
                             Text("Activation replaces saved access.").foregroundStyle(.secondary).font(.caption)
                         }else{
-                            Link("Request an invite ↗",destination:URL(string:"mailto:zhiyugege@gmail.com?subject=Glide%20invite")!).font(.caption)
+                            Link("Request an invite ↗",destination:URL(string:"mailto:zhiyugege@gmail.com?subject=FlashDive%20invite")!).font(.caption)
                         }
                     }else if s.storedKeys==nil {
                         Text("Add your API keys in Developer. Invite codes work in the release DMG.").font(.caption).foregroundStyle(.secondary)
@@ -496,7 +496,7 @@ private struct HomeSettings:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12){
             HStack {
-                Text("Glide").font(.headline)
+                Text("FlashDive").font(.headline)
                 Spacer()
                 Button{isPresented=false;DispatchQueue.main.async{history=true}}label:{Image(systemName:"clock.arrow.circlepath")}.help("Activity")
                 Button{s.dark.toggle()}label:{Image(systemName:s.dark ? "sun.max":"moon")}.help("Change appearance")
@@ -566,7 +566,7 @@ private struct HomeSettings:View {
                         .help("Use install-local.sh for updates to keep this app identity.")
                 }
                 Spacer()
-                Button("Quit Glide"){NSApp.terminate(nil)}
+                Button("Quit FlashDive"){NSApp.terminate(nil)}
             }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
         }.padding(18).frame(width:354).onAppear{s.refresh()}
         .onChange(of:s.voiceGate){_,value in

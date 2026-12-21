@@ -1,6 +1,6 @@
 import AppKit
 
-// Build with -D GLIDE_LIVE_TEST and Sources/*.swift. Windows are created
+// Build with -D FLASHDIVE_LIVE_TEST and Sources/*.swift. Windows are created
 // offscreen and inspected without ever being ordered in or taking focus.
 struct Runner {
     @MainActor static func main() {

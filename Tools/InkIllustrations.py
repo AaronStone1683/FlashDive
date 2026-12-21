@@ -1,4 +1,4 @@
-"""Build Glide's offline vector catalog. python3 -m pip install fonttools
+"""Build FlashDive's offline vector catalog. python3 -m pip install fonttools
 Pass the @iconify-json/fluent-emoji-flat 1.2.6 .tgz from npm. No runtime dependency.
 Only simple paths are included. Never execute scripts or load external SVG assets.
 """

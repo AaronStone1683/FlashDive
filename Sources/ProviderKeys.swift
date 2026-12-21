@@ -14,13 +14,13 @@ struct ProviderKeys:Codable,Equatable {
     private static var query:[String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
          kSecAttrService as String:local ? "dev.glide.macos.local.providers":"dev.glide.macos.providers",
-         kSecAttrAccount as String:"Glide"]
+         kSecAttrAccount as String:"Glide"] // Stable lookup for existing installs
     }
     private static func checked(_ status:OSStatus)throws {
         guard status==errSecSuccess else{throw Problem("Keychain unavailable (\(status)).")}
     }
     static func read()throws->Self? {
-        guard supported else{throw Problem("Open Glide from Applications to use Keychain.")}
+        guard supported else{throw Problem("Open FlashDive from Applications to use Keychain.")}
         var request=query
         request[kSecReturnData as String]=true
         request[kSecMatchLimit as String]=kSecMatchLimitOne
@@ -29,7 +29,7 @@ struct ProviderKeys:Codable,Equatable {
         if status==errSecItemNotFound {return nil}
         try checked(status)
         guard let data=result as? Data,let saved=try? JSONDecoder().decode(Self.self,from:data) else{
-            throw Problem("Cannot read saved Glide keys.")
+            throw Problem("Cannot read saved FlashDive keys.")
         }
         return saved
     }
@@ -37,7 +37,7 @@ struct ProviderKeys:Codable,Equatable {
         guard Self.supported,!empty else{throw Problem("Cannot save keys in this session.")}
         let data=try JSONEncoder().encode(self)
         var item=Self.query
-        item[kSecAttrLabel as String]="Glide – Access"
+        item[kSecAttrLabel as String]="FlashDive – Access"
         item[kSecValueData as String]=data
         let status=SecItemAdd(item as CFDictionary,nil)
         if status==errSecDuplicateItem && replace {
@@ -45,7 +45,7 @@ struct ProviderKeys:Codable,Equatable {
         }else{try Self.checked(status)}
     }
     static func forget()throws {
-        guard supported else{throw Problem("Open Glide from Applications to use Keychain.")}
+        guard supported else{throw Problem("Open FlashDive from Applications to use Keychain.")}
         let status=SecItemDelete(query as CFDictionary)
         if status != errSecItemNotFound {try checked(status)}
     }
@@ -62,7 +62,7 @@ extension Session {
         if let code=entry.invite {
             guard let url=InvitePack.resource else{throw Problem("Install the release DMG to use an invite.")}
             guard let pack=try? InvitePack.read(url),let credentials=pack.unlock(code) else{
-                throw Problem("Check your code and the Glide release it came with.")
+                throw Problem("Check your code and the FlashDive release it came with.")
             }
             unlocked=credentials
         }

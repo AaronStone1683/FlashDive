@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-app="$PWD/build/Glide.app"
+app="$PWD/build/FlashDive.app"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 case "$#" in
@@ -11,4 +11,4 @@ case "$#" in
        say -v Samantha -o "$out/english.aiff" "Please open the calendar and show my next meeting." ;;
     *) exit 2 ;;
 esac
-"$app/Contents/MacOS/Glide" --home-check "$out"
+"$app/Contents/MacOS/FlashDive" --home-check "$out"

@@ -95,7 +95,7 @@ import AppKit
     }
     init(folder:URL?=nil,home:URL=FileManager.default.homeDirectoryForCurrentUser,report:@escaping (String,Bool)->Void) {
         self.home=home
-        self.folder=(folder ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Glide",isDirectory:true)).standardizedFileURL
+        self.folder=(folder ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("FlashDive",isDirectory:true)).standardizedFileURL
         self.report=report
     }
     private func wait<T>(_ message:String,timeout:Double=3,_ read:()throws->T?)async throws->T {
@@ -242,7 +242,7 @@ import AppKit
         let manager=FileManager.default
         try manager.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         guard try folder.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else{throw Problem("输出目录是符号链接，已停止。")}
-        let url=folder.appendingPathComponent("Glide-"+UUID().uuidString.prefix(8)+".txt")
+        let url=folder.appendingPathComponent("FlashDive-"+UUID().uuidString.prefix(8)+".txt")
         let bytes=Data((text+"\n").utf8)
         try bytes.write(to:url,options:.withoutOverwriting)
         guard try Data(contentsOf:url)==bytes else{throw Problem("文件回读失败。")}

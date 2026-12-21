@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/media/glide-night.png">
-    <img src="./docs/media/glide-day.png" width="100%" alt="Glide">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/media/flashdive-night.png">
+    <img src="./docs/media/flashdive-day.png" width="100%" alt="FlashDive">
   </picture>
 </p>
 
@@ -9,20 +9,20 @@
 
 <p align="center">
   <b>An open-source, native macOS desktop assistant inspired by Skydive.</b><br>
-  Type or speak a request. Glide looks at the target window, clicks, types, or scrolls, then checks the screen again.
+  Type or speak a request. FlashDive looks at the target window, clicks, types, or scrolls, then checks the screen again.
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest"><img alt="Latest release" src="https://img.shields.io/badge/release-latest-AE2741?style=flat-square&amp;logo=github"></a>
   <img alt="macOS 15+ Apple silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20silicon-291F26?style=flat-square&amp;logo=apple">
   <img alt="Swift native" src="https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-D9421E?style=flat-square&amp;logo=swift&amp;logoColor=white">
   <a href="./LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-47343B?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg"><b>↓ Download Glide.dmg</b></a>
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg"><b>↓ Download FlashDive.dmg</b></a>
   &nbsp; · &nbsp; <a href="#first-open">First launch blocked?</a>
-  &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=Glide%20invite">Request an invite</a>
+  &nbsp; · &nbsp; <a href="mailto:zhiyugege@gmail.com?subject=FlashDive%20invite">Request an invite</a>
   &nbsp; · &nbsp; <a href="#source">Build from source</a><br>
   <sub>
     <a href="#demo">Demo</a> &nbsp;·&nbsp;
@@ -43,17 +43,17 @@
 ## Demo
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">
     <picture>
-      <source type="image/avif" srcset="./docs/media/glide-demo.avif">
-      <img width="100%" src="./docs/media/glide-demo.webp" alt="Glide · Play 2048 and browse posts on Zhihu">
+      <source type="image/avif" srcset="./docs/media/flashdive-demo.avif">
+      <img width="100%" src="./docs/media/flashdive-demo.webp" alt="FlashDive · Play 2048 and browse posts on Zhihu">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <b>Play 2048 and browse posts on Zhihu</b><br>
-  <a href="https://github.com/AaronStone1683/Glide/releases/latest/download/Glide-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
+  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
 </p>
 
 <a id="features"></a>
@@ -62,7 +62,7 @@
 
 - **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
 - **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
-- **Live Voice** transcribes Mandarin or US English on your Mac. Click the waveform to start listening. Glide decides when to act and queues follow-up requests as you speak.
+- **Live Voice** transcribes Mandarin or US English on your Mac. Click the waveform to start listening. FlashDive decides when to act and queues follow-up requests as you speak.
 - **Fast voice start gate.** Delegates “is this spoken request ready to act on?” to **Jev** (TypeSafe) or **DeepSeek** so the visual planner only runs on actionable commands.
 - **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
 - **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
@@ -71,7 +71,7 @@
 
 ## How it works
 
-Glide separates speech readiness from visual action planning. Audio is transcribed on your Mac; once a request is ready, Glide captures the target window, asks DeepSeek for the next concrete action, executes it, and re-observes the window until the task finishes or you take over.
+FlashDive separates speech readiness from visual action planning. Audio is transcribed on your Mac; once a request is ready, FlashDive captures the target window, asks DeepSeek for the next concrete action, executes it, and re-observes the window until the task finishes or you take over.
 
 ```mermaid
 flowchart LR
@@ -90,30 +90,32 @@ flowchart LR
 
 > Requires an **Apple silicon Mac** running **macOS 15 or later**.
 
-1. [Download the latest Glide.dmg](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg) (self-contained; no Xcode or runtime setup needed).
-2. Open the disk image, drag **Glide** into **Applications**, eject the disk image, and launch Glide from Applications.
+**Upgrading from an earlier release?** Quit the old app and rename it to `FlashDive.app` in place before updating through the same installation channel. Keep only one copy. Existing invite codes still work. macOS may ask for permissions again. MCP users should update the [executable path](./docs/MCP.md).
+
+1. [Download the latest FlashDive.dmg](https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg) (self-contained; no Xcode or runtime setup needed).
+2. Open the disk image, drag **FlashDive** into **Applications**, eject the disk image, and launch FlashDive from Applications.
 
 If Settings already shows **Local signature**, use the [source update instructions](#source) instead so your local signing identity and permissions stay intact.
 
 <a id="first-open"></a>
 
-### Seeing “Glide” Not Opened on first launch?
+### Seeing “FlashDive” Not Opened on first launch?
 
-This release uses an ad hoc signature and has not been notarized by Apple. If macOS says Apple could not verify that Glide is free of malware, click **Done**.
+This release uses an ad hoc signature and has not been notarized by Apple. If macOS says Apple could not verify that FlashDive is free of malware, click **Done**.
 
-1. Confirm the DMG came from this project’s [GitHub Releases](https://github.com/AaronStone1683/Glide/releases). Only continue if you trust the source and the checksum matches [`Glide.dmg.sha256`](https://github.com/AaronStone1683/Glide/releases/latest/download/Glide.dmg.sha256) from the same release.
-2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about Glide.
+1. Confirm the DMG came from this project’s [GitHub Releases](https://github.com/AaronStone1683/FlashDive/releases). Only continue if you trust the source and the checksum matches [`FlashDive.dmg.sha256`](https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive.dmg.sha256) from the same release.
+2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security** and find the message about FlashDive.
 3. Click **Open Anyway** and confirm when prompted. If macOS asks for a password, enter your Mac login password in the system dialog.
 
-Missing the button? It usually appears for about an hour after a launch attempt. Open Glide from Applications again, then return to Privacy & Security. If macOS says the app is damaged or will harm your Mac, stop the installation. [Apple’s guide](https://support.apple.com/en-us/102445)
+Missing the button? It usually appears for about an hour after a launch attempt. Open FlashDive from Applications again, then return to Privacy & Security. If macOS says the app is damaged or will harm your Mac, stop the installation. [Apple’s guide](https://support.apple.com/en-us/102445)
 
 <details>
 <summary>How do I verify the download?</summary>
 
-If you saved the DMG in Downloads, run this command in Terminal. Compare the 64 hexadecimal characters in the output with the value in `Glide.dmg.sha256` from the [same release](https://github.com/AaronStone1683/Glide/releases).
+If you saved the DMG in Downloads, run this command in Terminal. Compare the 64 hexadecimal characters in the output with the value in `FlashDive.dmg.sha256` from the [same release](https://github.com/AaronStone1683/FlashDive/releases).
 
 ```sh
-shasum -a 256 ~/Downloads/Glide.dmg
+shasum -a 256 ~/Downloads/FlashDive.dmg
 ```
 
 </details>
@@ -124,7 +126,7 @@ shasum -a 256 ~/Downloads/Glide.dmg
 
 ### 1. Grant permissions
 
-Click the sliders icon on the floating bar to open **Settings**. Click each permission row to jump to **System Settings → Privacy & Security** and enable **Glide**.
+Click the sliders icon on the floating bar to open **Settings**. Click each permission row to jump to **System Settings → Privacy & Security** and enable **FlashDive**.
 
 | Permission | What it allows |
 | --- | --- |
@@ -132,13 +134,13 @@ Click the sliders icon on the floating bar to open **Settings**. Click each perm
 | **Screen Recording** *(Screen & System Audio Recording on some versions)* | Inspect the target window before each action |
 | **Microphone & Speech Recognition** | Transcribe speech on your Mac (requested on first voice use; optional for typing) |
 
-If Glide does not appear in a list, launch it from **Applications** and click the permission in Glide Settings again. Where available, use the **＋** button to add `/Applications/Glide.app`, then quit and reopen Glide if macOS prompts you.
+If FlashDive does not appear in a list, launch it from **Applications** and click the permission in FlashDive Settings again. Where available, use the **＋** button to add `/Applications/FlashDive.app`, then quit and reopen FlashDive if macOS prompts you.
 
 ### 2. Choose how to connect
 
 **Option A — Use an invite code (no API setup)**
 
-Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=Glide%20invite) to request a Glide invite. In the release build, open **Settings**, paste the code into **Invite code**, and click **Activate**. Once you see **Invite active**, DeepSeek and Jev are ready. Activation works offline; model requests require an internet connection. Keep your code private.
+Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) to request a FlashDive invite. In the release build, open **Settings**, paste the code into **Invite code**, and click **Activate**. Once you see **Invite active**, DeepSeek and Jev are ready. Activation works offline; model requests require an internet connection. Keep your code private.
 
 **Option B — Use your own API keys**
 
@@ -149,27 +151,27 @@ Open **Settings → Developer**, fill in the fields below, and click **Save in K
 | **Ark API key** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
 | **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used to decide when spoken requests are actionable. Leave empty to use DeepSeek for that decision. |
 
-Glide saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
+FlashDive saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
 
 ### 3. Type or speak
 
-- **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let Glide choose the app. Open the clock in Settings to review **Activity**.
-- **Live Voice.** Choose Mandarin or US English under **Settings → Language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” Glide decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
+- **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let FlashDive choose the app. Open the clock in Settings to review **Activity**.
+- **Live Voice.** Choose Mandarin or US English under **Settings → Language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
 ### 4. Try drawing and voice in v0.35
 
-- **Speak in stages.** Say “Open my browser”, then “Search for tomorrow’s weather in Shanghai”. Glide checks meaningful breaks and short pauses. While you finish a thought, it can take up to two navigation steps in the current window, such as opening a menu or scrolling. Corrections cannot undo actions already taken.
+- **Speak in stages.** Say “Open my browser”, then “Search for tomorrow’s weather in Shanghai”. FlashDive checks meaningful breaks and short pauses. While you finish a thought, it can take up to two navigation steps in the current window, such as opening a menu or scrolling. Corrections cannot undo actions already taken.
 - **Draw on screen.** Click the brush or focus the bar and press **⌥D**. The bar stays visible and Live Voice can keep listening. Choose a pen, marker, arrow, oval, rectangle or eraser. Tap a color or the width dot. Use **⌘Z** and **⇧⌘Z** on the canvas. Click **Done** to keep the ink and interact with the app underneath. Press **Esc** or right-click the brush and choose **Clear ink** to erase it.
 - **Point with ink.** Circle text or point an arrow inside one window. When the selection button appears, type or say “Translate this” or “Copy the marked title to Notes”. **The next visual request sends the entire target window image with your marks and their positions to the model.** Click the selection button to detach the reference and keep the drawing. It is single-use and expires after two minutes. Clear and redraw if you scroll, the content changes, or you switch windows.
-- **Ask for a walkthrough.** Bring a window forward and say “Circle the title, point to the next step and explain it in a caption.” Once your phrase is stable, Glide checks the drawing before playing back curves, highlights, rotated ovals, arrows, labels and captions. Strokes animate with Metal when available and appear immediately with Reduce Motion. Labels can point to text detected in the current screenshot. AI marks clear on scroll, when you change windows or after about 12 seconds.
-- **Draw an illustration.** Try “Draw a rocket on the right.” Glide traces and colors a vector chosen by the model for familiar objects. It can draw custom curves for abstract shapes. The offline catalog uses [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) flat vectors under the [MIT license](Assets/FluentEmoji-LICENSE.txt). An annotation leaves the underlying document unchanged. Regular UI actions still run one step at a time.
+- **Ask for a walkthrough.** Bring a window forward and say “Circle the title, point to the next step and explain it in a caption.” Once your phrase is stable, FlashDive checks the drawing before playing back curves, highlights, rotated ovals, arrows, labels and captions. Strokes animate with Metal when available and appear immediately with Reduce Motion. Labels can point to text detected in the current screenshot. AI marks clear on scroll, when you change windows or after about 12 seconds.
+- **Draw an illustration.** Try “Draw a rocket on the right.” FlashDive traces and colors a vector chosen by the model for familiar objects. It can draw custom curves for abstract shapes. The offline catalog uses [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) flat vectors under the [MIT license](Assets/FluentEmoji-LICENSE.txt). An annotation leaves the underlying document unchanged. Regular UI actions still run one step at a time.
 - **Global shortcuts** are off by default. Enable them in **Settings → Global shortcuts**. Press **⌃⇧⌘V** to toggle Live Voice and **⌃⇧⌘G** to show or hide the bar. With global shortcuts enabled, **⌥D** also works from other apps.
 - **Ask about an area.** Focus the bar and press **⇧⌘R**, or choose **Settings → Select area**. Drag inside one window, ask “What does this button do?” and open **Activity** to see the answer. The selection applies to the next command. Reselect after two minutes or if the window moves. **The model sees the full target window with a blue outline.** Hide sensitive content first.
-- **Copy excerpts between apps.** Try “Search for news about DeepSeek”, then “Copy the previous results to Notes”. Glide keeps up to eight turns in memory for 15 minutes each. You can also say “Copy the first article title on this page to Notes”. Glide reads the source window, switches to the named app and checks the inserted text against the new screenshot. If the page requires sign-in, open it yourself and retry. Glide can copy up to three matching excerpts verbatim. If nothing matches, provide the text directly. **Settings → New session** resets task memory. Clear the separate activity log with **Activity → Clear**.
-- **Inspect progress.** Open **Activity** with the clock icon to see voice decisions, capture, OCR, model and input times. If the same actions recur on unchanged screens, Glide can try a different route and log why it stopped.
-- **MCP.** Follow the [local setup guide](docs/MCP.md) to start a separate Glide process over stdio. The normal app starts no MCP server. Approve each external task once.
+- **Copy excerpts between apps.** Try “Search for news about DeepSeek”, then “Copy the previous results to Notes”. FlashDive keeps up to eight turns in memory for 15 minutes each. You can also say “Copy the first article title on this page to Notes”. FlashDive reads the source window, switches to the named app and checks the inserted text against the new screenshot. If the page requires sign-in, open it yourself and retry. FlashDive can copy up to three matching excerpts verbatim. If nothing matches, provide the text directly. **Settings → New session** resets task memory. Clear the separate activity log with **Activity → Clear**.
+- **Inspect progress.** Open **Activity** with the clock icon to see voice decisions, capture, OCR, model and input times. If the same actions recur on unchanged screens, FlashDive can try a different route and log why it stopped.
+- **MCP.** Follow the [local setup guide](docs/MCP.md) to start a separate FlashDive process over stdio. The normal app starts no MCP server. Approve each external task once.
 
 <a id="privacy-safety"></a>
 
@@ -188,8 +190,8 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 ### Safety controls
 
 - **Immediate interrupt.** Press **Esc** to stop both listening and execution. During active visual runs, moving the mouse or pressing keys triggers operator takeover and halts the task immediately.
-- **Sensitive actions pause for review.** Glide is instructed to stop and hand control back (`confirm`) on passwords, payments, deletions, or unconfirmed external sends.
-- **Test safely first.** Glide acts directly in the foreground app. Try it in a test window without sensitive data first — stopping prevents future actions, but cannot undo an already-sent message or saved change.
+- **Sensitive actions pause for review.** FlashDive is instructed to stop and hand control back (`confirm`) on passwords, payments, deletions, or unconfirmed external sends.
+- **Test safely first.** FlashDive acts directly in the foreground app. Try it in a test window without sensitive data first — stopping prevents future actions, but cannot undo an already-sent message or saved change.
 
 <a id="source"></a>
 
@@ -198,15 +200,15 @@ Glide saves your invite code or personal keys in the Mac login Keychain. Switchi
 Requires an **Apple silicon Mac**, **macOS 15 or later**, and **Xcode or Command Line Tools** with the macOS 15 SDK or newer. Source builds use your own API keys by default; for invite access, download the release DMG above.
 
 ```sh
-git clone https://github.com/AaronStone1683/Glide.git
-cd Glide
+git clone https://github.com/AaronStone1683/FlashDive.git
+cd FlashDive
 ./build.sh
-open build/Glide.app
+open build/FlashDive.app
 ```
 
 ### Keep permissions across local rebuilds
 
-Ad hoc builds get a new signature on each rebuild, which resets macOS privacy permissions. For regular local updates, quit Glide and install a consistent local signing identity:
+Ad hoc builds get a new signature on each rebuild, which resets macOS privacy permissions. For regular local updates, quit FlashDive and install a consistent local signing identity:
 
 | Scenario | Command |
 | --- | --- |
@@ -219,7 +221,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ### Verification and local checks
 
 ```sh
-./verify.sh        # Run built-in verification against build/Glide.app
+./verify.sh        # Run built-in verification against build/FlashDive.app
 ./check-home.sh    # Offline home UI checks (add --speech for local speech fixtures)
 ./check-voice.sh   # Offline voice replay checks (no network or keys by default)
 ./check-feedback.sh
@@ -227,7 +229,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ./check-ink-reference.sh
 ./check-ink-text.sh
 ./check-transfer.sh
-python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
+python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
 ```
 
 <a id="faq"></a>
@@ -235,7 +237,7 @@ python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 ## FAQ
 
 <details>
-<summary><b>Why does macOS say Glide cannot be verified?</b></summary>
+<summary><b>Why does macOS say FlashDive cannot be verified?</b></summary>
 
 Apple has not notarized this release. See the [first launch guide](#first-open) to check your download and locate **Open Anyway**.
 
@@ -249,23 +251,23 @@ Apple has not notarized this release. See the [first launch guide](#first-open) 
 </details>
 
 <details>
-<summary><b>Does Glide support Intel Macs or macOS 14?</b></summary>
+<summary><b>Does FlashDive support Intel Macs or macOS 14?</b></summary>
 
-No. Glide targets Apple silicon (`arm64`) and requires macOS 15 or later.
+No. FlashDive targets Apple silicon (`arm64`) and requires macOS 15 or later.
 
 </details>
 
 <details>
 <summary><b>Do I need a Jev API key to use Live Voice?</b></summary>
 
-No. If you leave the **Jev API key** field empty under **Settings → Developer**, Glide automatically uses DeepSeek (via your Ark key) for voice start decisions. If you have an invite code in the release DMG, both DeepSeek and Jev are configured for you.
+No. If you leave the **Jev API key** field empty under **Settings → Developer**, FlashDive automatically uses DeepSeek (via your Ark key) for voice start decisions. If you have an invite code in the release DMG, both DeepSeek and Jev are configured for you.
 
 </details>
 
 <details>
 <summary><b>Where are my invite code and API keys stored?</b></summary>
 
-They are stored in your macOS login Keychain under Glide’s service entry, never written to plain-text config files. Switching between an invite code and developer keys replaces the saved entry, and clicking **Forget** removes it immediately.
+They are stored in your macOS login Keychain under FlashDive’s service entry, never written to plain-text config files. Switching between an invite code and developer keys replaces the saved entry, and clicking **Forget** removes it immediately.
 
 </details>
 

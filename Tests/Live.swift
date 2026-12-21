@@ -20,7 +20,7 @@ struct Runner {
                 print("AX PASS", (timeNow()-begin)*1000,"ms")
                 try await Task.sleep(for:.milliseconds(80))
                 s.apps=[target];s.selected=pid
-                s.text="点击 开始体验；点击 继续前进；点击 查看详情；点击 确认选择；点击 完成测试；输入 Glide"
+                s.text="点击 开始体验；点击 继续前进；点击 查看详情；点击 确认选择；点击 完成测试；输入 FlashDive"
                 s.run()
                 await s.operation?.value
                 for row in s.rows.reversed(){print(row.title,row.detail)}

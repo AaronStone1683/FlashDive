@@ -118,7 +118,7 @@ import SwiftUI
             return
         }
         guard !s.running, window.isVisible else { return }
-        // Don't activate Glide here. Live Voice needs the existing foreground target.
+        // Don't activate FlashDive here. Live Voice needs the existing foreground target.
         voice.start(s, language: UserDefaults.standard.string(forKey: "dictationLocale") ?? "zh-CN")
     }
 }

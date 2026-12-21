@@ -10,7 +10,7 @@ struct Runner {
                 try verify()
                 let online=CommandLine.arguments.contains("--model")
                 let key=online ? (readLine() ?? ""):""
-                for goal in ["把当前页面的标题复制到 GlidePad","把刚才的标题复制到 GlidePad","在 GlideReader 查看第一篇文章，把标题写到 GlidePad"] {
+                for goal in ["把当前页面的标题复制到 FlashDivePad","把刚才的标题复制到 FlashDivePad","在 FlashDiveReader 查看第一篇文章，把标题写到 FlashDivePad"] {
                     try await run(goal,key:key,online:online)
                 }
                 exit(0)
@@ -20,7 +20,7 @@ struct Runner {
     }
 
     @MainActor static func verify() throws {
-        let list=["GlideReader","GlidePad","Notes","TextEdit"].map{AppTarget(url:URL(fileURLWithPath:"/tmp/"+$0+".app"),id:"com.apple."+$0,name:$0)}
+        let list=["FlashDiveReader","FlashDivePad","Notes","TextEdit"].map{AppTarget(url:URL(fileURLWithPath:"/tmp/"+$0+".app"),id:"com.apple."+$0,name:$0)}
         guard WindowTransfer.destinations("复制到 TextEdit",list:list,hasSelection:true).first?.name=="TextEdit",
               WindowTransfer.destinations("Copy to Notes",list:list,hasSelection:true).first?.name=="Notes",
               WindowTransfer.destinations("Copy to Notes and send",list:list,hasSelection:true).isEmpty else{throw Problem("Selection routing")}
@@ -28,7 +28,7 @@ struct Runner {
             ("打开浏览器，进入知乎主页，把第一个帖子的标题加到备忘录里","Notes"),
             ("把这个标题放入备忘录","Notes"),("将当前页面的标题写到备忘录","Notes"),
             ("把知乎上第一个帖子的标题放入备忘录","Notes"),("把标题粘贴到文本编辑","TextEdit"),
-            ("在 GlideReader 查看第一篇文章，把标题写到 GlidePad","GlidePad"),
+            ("在 FlashDiveReader 查看第一篇文章，把标题写到 FlashDivePad","FlashDivePad"),
             ("Copy this title to Notes","Notes"),("Copy previous results to Notes","Notes"),
             ("把刚才的搜索结果复制到备忘录","Notes"),("把这段文字放进文本编辑","TextEdit")
         ] {
@@ -64,7 +64,7 @@ struct Runner {
         let source=try image([("今日讨论",390,17),(title,298,34),("光在水中传播时，不同颜色被吸收的程度不同。",230,21),("更多文章",130,16),("为什么天空会变红？",90,20)])
         let lines=WindowTransfer.candidates(try await recognize(source))
         guard let n=lines.firstIndex(where:{WindowTransfer.normalized($0.text)==WindowTransfer.normalized(title)}) else{throw Problem("OCR: "+lines.map(\.text).joined(separator:", "))}
-        var input:Ark.Object=["goal":goal,"app":"GlideReader","apps":["GlideReader"],"history":[],"sourceLines":WindowTransfer.labels(lines)]
+        var input:Ark.Object=["goal":goal,"app":"FlashDiveReader","apps":["FlashDiveReader"],"history":[],"sourceLines":WindowTransfer.labels(lines)]
         func plan(_ policy:String,_ frame:CGImage)async throws->String {
             let jpeg=NSBitmapImageRep(cgImage:frame).representation(using:.jpeg,properties:[.compressionFactor:0.82])
             let json=String(decoding:try JSONSerialization.data(withJSONObject:input),as:UTF8.self)
@@ -75,7 +75,7 @@ struct Runner {
         let action=try DiveAction(pick,goal:goal)
         guard action.verb == .collect,action.args==[String(n+1)] else{throw Problem("Wrong selection: "+pick)}
         let value=lines[n].text
-        input=["goal":WindowTransfer.writeGoal(goal),"app":"GlidePad","apps":["GlidePad"],"history":[],"memoryTransfer":["source":"GlideReader","kind":"visibleText","values":[value]] as Ark.Object,"insertedCount":0]
+        input=["goal":WindowTransfer.writeGoal(goal),"app":"FlashDivePad","apps":["FlashDivePad"],"history":[],"memoryTransfer":["source":"FlashDiveReader","kind":"visibleText","values":[value]] as Ark.Object,"insertedCount":0]
         let dest=try image([("新的空白笔记",352,28),("|",262,24)])
         var row=online ? try await plan(WindowTransfer.writePolicy,dest):"paste,@1"
         if row.hasPrefix("click,") {

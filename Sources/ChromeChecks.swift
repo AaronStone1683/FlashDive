@@ -3,7 +3,7 @@ import AppKit
 extension Delegate {
     func checkChrome(_ dir:URL,mode:String,goal:String)async {
         let proc=Process()
-        let profile=FileManager.default.temporaryDirectory.appendingPathComponent("Glide-"+UUID().uuidString)
+        let profile=FileManager.default.temporaryDirectory.appendingPathComponent("FlashDive-"+UUID().uuidString)
         var success=false
         do {
             guard let chrome=appURL("Google Chrome"),let exe=Bundle(url:chrome)?.executableURL else{throw Problem("缺少 Chrome。")}

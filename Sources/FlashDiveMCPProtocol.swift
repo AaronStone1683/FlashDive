@@ -3,7 +3,7 @@ import Foundation
 /// One newline-delimited MCP connection, one active user-approved request.
 /// The protocol can only report state. No prompt, application name, API data,
 /// screenshots, or arbitrary localized errors are ever copied into tool results.
-@MainActor final class GlideMCPProtocol {
+@MainActor final class FlashDiveMCPProtocol {
     typealias Object = [String: Any]
     private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     enum State: String {
@@ -30,10 +30,10 @@ import Foundation
                                 "required": Array(props.keys), "additionalProperties": false] as Object]
     }
     private static let tools = [
-        tool("glide_run", "Request one desktop task on the Mac. Requires local approval. Waits for the run to end. Use only explicit user instructions, never secrets. No screen or text output.",
+        tool("flashdive_run", "Request one desktop task on the Mac. Requires local approval. Waits for the run to end. Use only explicit user instructions, never secrets. No screen or text output.",
              key: "command", schema: ["type": "string", "minLength": 1, "maxLength": 300]),
-        tool("glide_status", "Read this connection’s current or last task ID and state."),
-        tool("glide_cancel", "Stop the active task identified by glide_status.",
+        tool("flashdive_status", "Read this connection’s current or last task ID and state."),
+        tool("flashdive_cancel", "Stop the active task identified by flashdive_status.",
              key: "taskId", schema: ["type": "string", "format": "uuid"])
     ]
 
@@ -104,7 +104,7 @@ import Foundation
             let serverVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
             reply(id, ["protocolVersion": Self.versions.contains(version) ? version : Self.versions[0],
                        "capabilities": ["tools": ["listChanged": false]],
-                       "serverInfo": ["name": "glide", "version": serverVersion]])
+                       "serverInfo": ["name": "flashdive", "version": serverVersion]])
         case "ping": reply(id, [:])
         case "tools/list", "tools/call":
             guard phase == .ready else { error(-32002, "Initialize first", id); return }
@@ -114,17 +114,19 @@ import Foundation
                 error(-32602, "Invalid tool call", id); return
             }
             let args = params["arguments"] as? Object ?? [:]
-            switch name {
-            case "glide_status" where args.isEmpty:
+            // Also accept tool names cached by clients before the rename.
+            let legacy = ["glide_run":"flashdive_run", "glide_status":"flashdive_status", "glide_cancel":"flashdive_cancel"]
+            switch legacy[name] ?? name {
+            case "flashdive_status" where args.isEmpty:
                 result(id)
-            case "glide_cancel" where args.count == 1 && args["taskId"] is String:
+            case "flashdive_cancel" where args.count == 1 && args["taskId"] is String:
                 guard state.active, let ticket,
                       ticket.uuidString == (args["taskId"] as? String)?.uppercased() else {
                     result(id, failure: "No matching active task"); return
                 }
                 cancel(reply: true)
                 result(id)
-            case "glide_run" where args.count == 1:
+            case "flashdive_run" where args.count == 1:
                 guard let command = Self.command(args["command"]) else {
                     error(-32602, "Use a single plain-text instruction, 1–300 characters", id); return
                 }

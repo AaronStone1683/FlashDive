@@ -16,7 +16,7 @@ extension Delegate {
             if local {
                 try await CodexBridge.check()
                 print("BRIDGE MODELS PASS")
-                let appName=try await DiveModel.local.extract("在 TextEdit 中输入 Glide",key:CodexBridge.readKey())
+                let appName=try await DiveModel.local.extract("在 TextEdit 中输入 FlashDive",key:CodexBridge.readKey())
                 guard appName=="TextEdit" else{throw Problem("本机模型未正确提取测试应用名。")}
                 print("BRIDGE TEXT PASS")
             }
@@ -38,7 +38,7 @@ extension Delegate {
             if local {session.diveModel = .local}
             else if mode=="deepseek" || mode=="chrome"{session.diveModel = .ark;session.key=key}else{session.diveModel = .astra;session.astraKey=key}
             session.pointer=mode=="virtual" ? .virtual:.system
-            session.text=mode=="chrome" ? "在 Chrome 打开 baidu.com，搜索 DeepSeek，直到看见搜索结果。":"在关键词输入框输入「Glide」，按回车，等「确定」按钮出现后点击它。看到「预览完成」就停止。"
+            session.text=mode=="chrome" ? "在 Chrome 打开 baidu.com，搜索 DeepSeek，直到看见搜索结果。":"在关键词输入框输入「FlashDive」，按回车，等「确定」按钮出现后点击它。看到「预览完成」就停止。"
             session.apps=[app];session.selected=app.processIdentifier
             guard session.target==app else{throw Problem("未绑定隔离测试进程。")}
             if local {
@@ -53,7 +53,7 @@ extension Delegate {
             if mode=="chrome"{cleanup();print("CHROME MODEL END · 需独立核验结果");exit(0)}
             let received=try demo.received()
             print(received)
-            guard received=="RETURN Glide\nACCEPT Glide\n" else{throw Problem("回执不匹配。")}
+            guard received=="RETURN FlashDive\nACCEPT FlashDive\n" else{throw Problem("回执不匹配。")}
             cleanup()
             print("DIVE PASS",mode);exit(0)
         }catch{
@@ -66,8 +66,8 @@ extension Delegate {
 extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
-        let goal="打开 Notes，在桌面新建 test.py，上海,Glide"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,Glide","press,enter","hotkey,cmd+n","paste,Glide","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明","collect,1,3"]
+        let goal="打开 Notes，在桌面新建 test.py，上海,FlashDive"
+        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,FlashDive","press,enter","hotkey,cmd+n","paste,FlashDive","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明","collect,1,3"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
@@ -238,7 +238,7 @@ extension SchedulerChecks {
 
 extension Delegate {
     private func fixtureRunner(_ app:NSRunningApplication,virtual:Bool=false)async throws->DiveLoop {
-        session.axMode=true;session.appVision=true;session.text="测试 Glide"
+        session.axMode=true;session.appVision=true;session.text="测试 FlashDive"
         session.apps=[app];session.selected=app.processIdentifier;session.boundTarget=app;session.running=true
         session.pointer=virtual ? .virtual:.system
         try await session.activate(app,visual:true)
@@ -344,7 +344,7 @@ extension Delegate {
             defer{follow.windows.stop()}
             let fresh=try await follow.windows.observe()
             let payload=try follow.payload(fresh)
-            guard payload.contains("previousTurns"),payload.contains("测试 Glide"),!payload.contains("click,"),
+            guard payload.contains("previousTurns"),payload.contains("测试 FlashDive"),!payload.contains("click,"),
                   session.contextFor(NSRunningApplication.current).isEmpty else{throw Problem("Turn isolation failed.")}
             for attempt in 1...3 {
                 let observation=try await follow.windows.observe()
@@ -377,14 +377,14 @@ extension Delegate {
             let runner=try await fixtureRunner(app,virtual:virtual)
             defer{runner.windows.stop();demo.close()}
             let before=NSEvent.mouseLocation
-            for row in ["canvas,280,407,测试","move,280,407","click,280,407","type,Glide","press,enter","click,760,407"] {
+            for row in ["canvas,280,407,测试","move,280,407","click,280,407","type,FlashDive","press,enter","click,760,407"] {
                 let state=try await runner.windows.observe()
                 try await replay([row],runner:runner,frame:state)
             }
             let raw=try demo.received()
             print(raw)
             print("cursor stationary",before==NSEvent.mouseLocation)
-            guard raw=="RETURN Glide\nACCEPT Glide\n",!virtual || before==NSEvent.mouseLocation else{throw Problem("输入或确认回执不符。")}
+            guard raw=="RETURN FlashDive\nACCEPT FlashDive\n",!virtual || before==NSEvent.mouseLocation else{throw Problem("输入或确认回执不符。")}
             session.cancel()
             runner.windows.stop();demo.close()
             print("DIVE POINTER PASS",virtual ? "virtual":"system","· 纯坐标 / 输入 / 回车 / 动态按钮");exit(0)

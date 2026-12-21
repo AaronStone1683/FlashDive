@@ -5,7 +5,7 @@ import Darwin
 /// isolates MCP from incidental console prints in the regular app and its tools.
 private final class MCPTransport: @unchecked Sendable {
     private let output: Int32
-    private let writes = DispatchQueue(label: "dev.glide.mcp.output")
+    private let writes = DispatchQueue(label: "dev.flashdive.mcp.output")
     private let slots = DispatchSemaphore(value: 64)
 
     init() {
@@ -29,8 +29,8 @@ private final class MCPTransport: @unchecked Sendable {
             }
         }
     }
-    func listen(_ server: GlideMCP) {
-        DispatchQueue(label: "dev.glide.mcp.input").async { [self] in
+    func listen(_ server: FlashDiveMCP) {
+        DispatchQueue(label: "dev.flashdive.mcp.input").async { [self] in
             var buffer = [UInt8](repeating: 0, count: 8192)
             var line = Data()
             var tooLarge = false
@@ -55,9 +55,9 @@ private final class MCPTransport: @unchecked Sendable {
     }
 }
 
-@MainActor final class GlideMCP: NSObject, NSApplicationDelegate {
+@MainActor final class FlashDiveMCP: NSObject, NSApplicationDelegate {
     private let transport = MCPTransport()
-    fileprivate lazy var connection = GlideMCPProtocol(write: transport.send)
+    fileprivate lazy var connection = FlashDiveMCPProtocol(write: transport.send)
     private var panel: NSPanel?
     private var pending: (UUID, String)?
     private var status: NSStatusItem?
@@ -67,7 +67,7 @@ private final class MCPTransport: @unchecked Sendable {
 
     static func run() -> Never {
         guard CommandLine.arguments.count == 2 else { exit(64) }
-        let server = GlideMCP()
+        let server = FlashDiveMCP()
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.delegate = server
@@ -98,7 +98,7 @@ private final class MCPTransport: @unchecked Sendable {
     private func present(_ key: UUID, _ command: String) {
         pending = (key, command)
         let window = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "Glide · MCP"
+        window.title = "FlashDive · MCP"
         window.isReleasedWhenClosed = false
         window.level = .floating
         window.hidesOnDeactivate = false
@@ -108,7 +108,7 @@ private final class MCPTransport: @unchecked Sendable {
         prompt.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
         prompt.lineBreakMode = .byCharWrapping
         let notice = NSTextField(wrappingLabelWithString:
-            "An MCP client requested this task. Allowing it lets Glide control apps, type and click, and share the command and window images with DeepSeek via Ark. Press Esc to stop.")
+            "An MCP client requested this task. Allowing it lets FlashDive control apps, type and click, and share the command and window images with DeepSeek via Ark. Press Esc to stop.")
         notice.textColor = .secondaryLabelColor
         let width: CGFloat = 408
         for field in [prompt, notice] {
@@ -145,7 +145,7 @@ private final class MCPTransport: @unchecked Sendable {
         panel = nil; pending = nil
         deadline(key, seconds: 120)
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "Stop Glide MCP"
+        item.button?.title = "Stop FlashDive MCP"
         item.button?.target = self
         item.button?.action = #selector(cancelRun)
         status = item

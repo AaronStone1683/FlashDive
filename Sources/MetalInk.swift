@@ -148,7 +148,7 @@ struct InkFrame {
             d.colorAttachments[1].pixelFormat = .rg16Float
             pipeline=try device.makeRenderPipelineState(descriptor:d)
         }catch {
-            NSLog("Glide Metal pen unavailable, using CoreGraphics: %@",error.localizedDescription)
+            NSLog("FlashDive Metal pen unavailable, using CoreGraphics: %@",error.localizedDescription)
             return nil
         }
     }

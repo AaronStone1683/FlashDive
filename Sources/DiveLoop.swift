@@ -608,7 +608,7 @@ extension Session {
     func startDive(voice:SpokenCommand?=nil){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
-        guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"Glide");return}
+        guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"FlashDive");return}
         if !launchOnly,closeRequest==nil,diveKey.clean.isEmpty {
             recordIssue(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",source:"Settings");return
         }
