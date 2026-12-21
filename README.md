@@ -43,18 +43,41 @@
 ## Demo
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">
-    <picture>
-      <source type="image/avif" srcset="./docs/media/flashdive-demo.avif">
-      <img width="100%" src="./docs/media/flashdive-demo.webp" alt="FlashDive · Play 2048 and browse posts on Zhihu">
-    </picture>
-  </a>
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="768" alt="Open the latest story and copy its headline into TextEdit."></a><br>
+      <b>Chrome → TextEdit</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
+      <sub>Open the latest story and copy its headline into TextEdit.</sub>
 </p>
 
-<p align="center">
-  <b>Play 2048 and browse posts on Zhihu</b><br>
-  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">↓ Download the full-resolution video</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4"><img src="./docs/media/demo-sketch.webp" width="100%" alt="Draw Earth on the left and a rocket on the right."></a><br>
+      <b>Voice drawing</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4">↓ MP4 · 0:15</a><br>
+      <sub>Draw Earth on the left and a rocket on the right.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4"><img src="./docs/media/demo-hearts.webp" width="100%" alt="Plot two equations to draw a heart inside a heart."></a><br>
+      <b>Graphing in Desmos</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4">↓ MP4 · 0:19</a><br>
+      <sub>Plot two equations to draw a heart inside a heart.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Shopping.mp4"><img src="./docs/media/demo-shopping.webp" width="100%" alt="Switch colors, choose more storage and highlight the price."></a><br>
+      <b>Changing your mind</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Shopping.mp4">↓ MP4 · 0:29</a><br>
+      <sub>Switch colors, choose more storage and highlight the price.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-2048.mp4"><img src="./docs/media/demo-2048.webp" width="100%" alt="Play until a 16 tile appears, then stop."></a><br>
+      <b>Voice control in 2048</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-2048.mp4">↓ MP4 · 0:32</a><br>
+      <sub>Play until a 16 tile appears, then stop.</sub>
+    </td>
+  </tr>
+</table>
+
+Click a preview to download the full clip at 1× speed (1920 × 1248, 60 fps). Each recording starts on an open page. A script types the prompts or feeds synthesized speech to the recognizer. FlashDive plans and performs the actions live. The clips are silent with English captions.
+
+[Earlier demo · 2048 and Zhihu ↗](https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Demo.mp4)
 
 <a id="features"></a>
 

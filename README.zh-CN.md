@@ -43,18 +43,41 @@
 ## 演示
 
 <p align="center">
-  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">
-    <picture>
-      <source type="image/avif" srcset="./docs/media/flashdive-demo.avif">
-      <img width="100%" src="./docs/media/flashdive-demo.webp" alt="FlashDive · 玩2048小游戏 · 逛知乎帖子">
-    </picture>
-  </a>
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="768" alt="打开最新一篇新闻，把标题复制到文本编辑。"></a><br>
+      <b>Chrome → 文本编辑</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
+      <sub>打开最新一篇新闻，把标题复制到文本编辑。</sub>
 </p>
 
-<p align="center">
-  <b>玩2048小游戏 · 逛知乎帖子</b><br>
-  <a href="https://github.com/AaronStone1683/FlashDive/releases/latest/download/FlashDive-Demo.mp4">↓ 下载高清原片</a> &nbsp; · &nbsp; 1:37 &nbsp; · &nbsp; 3324 × 2160 &nbsp; · &nbsp; 60 fps
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4"><img src="./docs/media/demo-sketch.webp" width="100%" alt="说出位置，让画笔在左边画地球、右边画火箭。"></a><br>
+      <b>语音画图</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4">↓ MP4 · 0:15</a><br>
+      <sub>说出位置，让画笔在左边画地球、右边画火箭。</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4"><img src="./docs/media/demo-hearts.webp" width="100%" alt="在 Desmos 里依次输入两个方程，画出双层爱心。"></a><br>
+      <b>函数作图</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4">↓ MP4 · 0:19</a><br>
+      <sub>在 Desmos 里依次输入两个方程，画出双层爱心。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Shopping.mp4"><img src="./docs/media/demo-shopping.webp" width="100%" alt="选完绿色改成黑色，再选大容量，标出总价和月供。"></a><br>
+      <b>连续修改需求</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Shopping.mp4">↓ MP4 · 0:29</a><br>
+      <sub>选完绿色改成黑色，再选大容量，标出总价和月供。</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-2048.mp4"><img src="./docs/media/demo-2048.webp" width="100%" alt="让 FlashDive 玩一局，合出 16 就停。"></a><br>
+      <b>语音玩 2048</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-2048.mp4">↓ MP4 · 0:32</a><br>
+      <sub>让 FlashDive 玩一局，合出 16 就停。</sub>
+    </td>
+  </tr>
+</table>
+
+点击预览下载原速短片（1920 × 1248，60 fps）。录制时预先打开目标页面，用脚本输入指令或向语音识别模块播放合成语音。FlashDive 实时规划并执行操作。视频为静音版，配有英文字幕。
+
+[早期演示 · 2048 与知乎 ↗](https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Demo.mp4)
 
 <a id="features"></a>
 
