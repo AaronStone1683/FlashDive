@@ -42,18 +42,12 @@
 
 ## 演示
 
-<p align="center">
-      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="768" alt="打开最新一篇新闻，把标题复制到文本编辑。"></a><br>
-      <b>Chrome → 文本编辑</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
-      <sub>打开最新一篇新闻，把标题复制到文本编辑。</sub>
-</p>
-
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4"><img src="./docs/media/demo-sketch.webp" width="100%" alt="说出位置，让画笔在左边画地球、右边画火箭。"></a><br>
-      <b>语音画图</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4">↓ MP4 · 0:15</a><br>
-      <sub>说出位置，让画笔在左边画地球、右边画火箭。</sub>
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="100%" alt="打开最新一篇新闻，把标题复制到文本编辑。"></a><br>
+      <b>Chrome → 文本编辑</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
+      <sub>打开最新一篇新闻，把标题复制到文本编辑。</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4"><img src="./docs/media/demo-hearts.webp" width="100%" alt="在 Desmos 里依次输入两个方程，画出双层爱心。"></a><br>

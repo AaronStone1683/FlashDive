@@ -42,18 +42,12 @@
 
 ## Demo
 
-<p align="center">
-      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="768" alt="Open the latest story and copy its headline into TextEdit."></a><br>
-      <b>Chrome → TextEdit</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
-      <sub>Open the latest story and copy its headline into TextEdit.</sub>
-</p>
-
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4"><img src="./docs/media/demo-sketch.webp" width="100%" alt="Draw Earth on the left and a rocket on the right."></a><br>
-      <b>Voice drawing</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Sketch.mp4">↓ MP4 · 0:15</a><br>
-      <sub>Draw Earth on the left and a rocket on the right.</sub>
+      <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4"><img src="./docs/media/demo-newsroom.webp" width="100%" alt="Open the latest story and copy its headline into TextEdit."></a><br>
+      <b>Chrome → TextEdit</b> &nbsp;·&nbsp; <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Newsroom.mp4">↓ MP4 · 0:16</a><br>
+      <sub>Open the latest story and copy its headline into TextEdit.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="https://github.com/AaronStone1683/FlashDive/releases/download/v0.35.1/FlashDive-Hearts.mp4"><img src="./docs/media/demo-hearts.webp" width="100%" alt="Plot two equations to draw a heart inside a heart."></a><br>
