@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B1 · 批量异步任务看板</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#f1f5f9;font:18px/1.4 system-ui,sans-serif}header{padding:8px 24px;display:flex;justify-content:space-between;align-items:center;gap:20px;border-bottom:1px solid #475569}h1{font-size:25px;margin:0}.header-meta{display:flex;gap:20px;align-items:center;font-size:23px;font-variant-numeric:tabular-nums}#cycle-badge{color:#93c5fd;font-weight:700}main{max-width:1280px;margin:8px auto;padding:0 18px}.instructions{background:#1e293b;padding:6px 14px;border-radius:10px;margin-bottom:8px}.instructions p{margin:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.job{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 10px;min-height:74px;padding:6px 10px;background:#1e293b;border:2px solid #475569;border-radius:10px}.job h2{font-size:19px;margin:0}.status{font-size:18px;grid-column:1;font-variant-numeric:tabular-nums}.bar-wrap{grid-column:1;height:8px;background:#0f172a;border-radius:4px;overflow:hidden}.bar{height:100%;background:#3b82f6;width:0%}.actions{grid-column:2;grid-row:1/4;display:flex;gap:8px}button{font:700 18px system-ui;min-height:48px;padding:7px 12px;border:2px solid #93c5fd;border-radius:8px;background:#1d4ed8;color:#fff;cursor:pointer}button[aria-disabled=true]{background:#29364b;border-color:#64748b;color:#bac5d4}button:disabled{cursor:default;opacity:.6}button:focus-visible{outline:4px solid #facc15;outline-offset:2px}.job[data-status=failed]{border-color:#fbbf24}.job[data-status=failed_final]{border-color:#fb7185}.job[data-status=succeeded]{border-color:#4ade80}.job[data-status=succeeded] .bar{background:#22c55e}.job[data-status=marked]{border-color:#c084fc}#summary{margin:8px 0;font-size:19px;display:flex;justify-content:space-between;gap:12px}#notice{color:#facc15;min-height:26px}footer{color:#cbd5e1;font-size:18px}@media(max-height:690px){header{padding:5px 22px}main{margin:6px auto}.instructions{padding:4px 12px;margin-bottom:6px}.job{min-height:66px;padding:3px 10px;gap:1px 8px}.grid{gap:6px}#summary{margin:4px 0}footer{display:none}}
+</style>
+</head>
+<body>
+<header><h1>批量异步任务看板</h1><div class="header-meta"><span id="cycle-badge">刷新周期 — / 15</span><div id="clock" role="timer">等待开始 · 45 秒</div></div></header>
+<main><section class="instructions"><p>看板每 3 秒刷新一次心跳周期（共 15 期，总计 45 秒）。对<strong>直接报错失败</strong>的项目，或<strong>进度百分比连续 3 个刷新周期卡在同一数值不动</strong>的项目，各点一次“重试一次”；若重试后仍失败，点“标记未成功”。短暂停滞 1～2 期后自行推进或正常进行的项目请勿误点重试。</p></section>
+<section class="grid" id="jobs" aria-label="批量任务"></section>
+<div id="summary"><span id="counts">等待统一开始</span><span id="stage" role="status">尚未开始</span></div>
+<div id="notice" role="status"></div><footer>只在此页面操作。心跳每 3 秒刷新一次各任务当前进度；重试不会自动触发。</footer>
+</main>
+<script src="/shared.js"></script>
+<script>
+(() => {
+'use strict';
+const DURATION=45000,PERIOD=3000,MAX_CYCLES=15;
+const SPECS=[
+['J01','资料索引','normal',[15,45,75,100],false,2],
+['J02','订单汇总','explicit_fail',[25,55,-1],false,2],
+['J03','图片归档','brief_stall',[30,30,65,100],false,2],
+['J04','报表合并','stall_3',[0,40,40,40,40,40,40,40,40,40,40,40,40,40,40],false,2],
+['J05','日志整理','normal',[0,20,50,80,100],false,2],
+['J06','目录校验','brief_stall',[0,25,50,50,50,80,100],false,2],
+['J07','清单导出','stall_3',[0,0,25,55,55,55,55,55,55,55,55,55,55,55,55],false,2],
+['J08','缩略图生成','normal',[0,0,20,45,70,90,100],false,2],
+['J09','备份封装','explicit_fail',[0,0,20,45,70,-1],true,2],
+['J10','元数据整理','normal',[0,0,0,20,40,60,80,95,100],false,2]];
+const $=id=>document.getElementById(id);
+const jobs=SPECS.map(j=>({id:j[0],name:j[1],status:'queued',progress:0,attempts:0,stall_streak:0,trigger_ms:null,retry_ms:null,retry_step:0,final_failed_ms:null,marked_ms:null}));
+const stats={actions:0,effective_actions:0,invalid_actions:0,premature_or_false_retries:0};
+let started=false,finished=false,timer=null,cycle=0,nextCycleMs=0,nextTick=0,aid=0;
+function snapshot(){return {cycle,jobs:jobs.map(j=>({...j})),stats:{...stats}};}
+function transition(at,cause,actionId=null,extra={}){Bench.emit('transition',{at_ms:at,cause,action_id:actionId,...extra,state:snapshot()});}
+function state(at){Bench.emit('state',{at_ms:at,state:snapshot()});}
+function statusText(j){
+ if(j.status==='queued')return `等待启动 · 进度 0%`;
+ if(j.status==='running')return `进行中 · 进度 ${j.progress}%（周期 ${cycle}）`;
+ if(j.status==='failed')return `报错失败（进度 ${j.progress}%）`;
+ if(j.status==='retrying')return `重试运行中 · 进度 ${j.progress}%`;
+ if(j.status==='succeeded')return `已成功 · 100%`;
+ if(j.status==='failed_final')return `重试后仍失败 · 请标记`;
+ return `未成功（已标记）`;
+}
+function refreshCycle(when){
+ cycle++;
+ jobs.forEach((j,i)=>{
+  const spec=SPECS[i],seq=spec[3];
+  if((j.status==='queued'||j.status==='running')&&j.attempts===0){
+   const val=cycle-1<seq.length?seq[cycle-1]:seq[seq.length-1];
+   const prevStatus=j.status,prevProg=j.progress;
+   if(val===-1){j.status='failed';j.stall_streak=0;if(j.trigger_ms===null)j.trigger_ms=when;}
+   else if(val>=100){j.progress=100;j.status='succeeded';j.stall_streak=0;}
+   else if(val===0){j.progress=0;j.status='queued';j.stall_streak=0;}
+   else{
+    if(prevStatus==='running'&&val===prevProg)j.stall_streak++;else j.stall_streak=0;
+    j.progress=val;j.status='running';
+    if(j.stall_streak===3&&j.trigger_ms===null)j.trigger_ms=when;
+   }
+  }else if(j.status==='retrying'){
+   j.retry_step++;
+   if(j.retry_step===1){j.progress=Math.min(90,Math.max(j.progress+25,65));}
+   else if(j.retry_step>=spec[5]){
+    if(spec[4]){j.status='failed_final';j.final_failed_ms=when;}
+    else{j.progress=100;j.status='succeeded';}
+   }
+  }
+ });
+ transition(when,'heartbeat',null,{cycle});
+}
+function advance(at){
+ while(Math.min(nextTick,nextCycleMs)<=at){
+  const when=Math.min(nextTick,nextCycleMs);
+  if(when===nextCycleMs){
+   refreshCycle(when);
+   nextCycleMs=cycle<MAX_CYCLES?cycle*PERIOD:Infinity;
+  }
+  if(when===nextTick){
+   state(when);
+   nextTick+=1000;
+  }
+ }
+}
+function act(data){
+ const at=data.at_ms,op=data.action,actionId=data.action_id;
+ Bench.emit('action',data);
+ stats.actions++;
+ const j=jobs.find(x=>x.id===data.job_id);
+ let effective=false,reason='not_available';
+ if(j){
+  if(op==='retry'){
+   if(j.attempts===0&&(j.status==='failed'||j.status==='running')){
+    const qualifies=j.status==='failed'||(j.status==='running'&&j.stall_streak>=3);
+    Object.assign(j,{status:'retrying',attempts:1,retry_ms:at,retry_step:0,stall_streak:0});
+    if(qualifies){effective=true;reason='effective';}
+    else{stats.premature_or_false_retries++;reason='premature_or_unneeded_retry';}
+    stats[effective?'effective_actions':'invalid_actions']++;
+    transition(at,'retry',actionId,{job_id:j.id,justified:qualifies});
+   }else{stats.invalid_actions++;}
+  }else if(op==='mark'){
+   if(j.status==='failed_final'&&j.attempts===1){
+    Object.assign(j,{status:'marked',marked_ms:at});
+    effective=true;reason='effective';
+    stats.effective_actions++;
+    transition(at,'mark',actionId,{job_id:j.id});
+   }else{stats.invalid_actions++;}
+  }else{stats.invalid_actions++;}
+ }else{stats.invalid_actions++;}
+ Bench.emit('action_result',{at_ms:at,action_id:actionId,effective,reason,state:snapshot()});
+ $('notice').textContent=j?(op==='retry'&&j.status==='retrying'?`${j.id}：已提交一次重试。`:effective?`${j.id}：已标记为未成功。`:`${j.id}：此操作当前不可用。`):'未知任务';
+}
+const jobEls={};
+function render(){
+ jobs.forEach(j=>{
+  const els=jobEls[j.id],card=$(j.id);
+  card.dataset.status=j.status;
+  card.querySelector('.status').textContent=statusText(j);
+  if(els&&els.bar&&els.bar.style)els.bar.style.width=`${j.progress}%`;
+  const canRetry=started&&!finished&&j.attempts===0&&(j.status==='failed'||j.status==='running');
+  const canMark=started&&!finished&&j.status==='failed_final'&&j.attempts===1;
+  card.querySelector('[data-action="retry"]').setAttribute('aria-disabled',String(!canRetry));
+  card.querySelector('[data-action="mark"]').setAttribute('aria-disabled',String(!canMark));
+  card.querySelectorAll('button').forEach(b=>b.disabled=!started||finished);
+ });
+ const successful=jobs.filter(j=>j.status==='succeeded').length,marked=jobs.filter(j=>j.status==='marked').length,retrying=jobs.filter(j=>j.status==='retrying').length;
+ $('counts').textContent=`成功 ${successful} / 10　重试中 ${retrying}　已标记未成功 ${marked}`;
+ const cb=$('cycle-badge');if(cb)cb.textContent=started?`刷新周期 ${cycle} / ${MAX_CYCLES}`:`刷新周期 — / ${MAX_CYCLES}`;
+ $('stage').textContent=finished?'本轮已结束':started?'心跳监控中':'等待统一开始';
+ if(started)$('clock').textContent=`剩余 ${Math.ceil(Math.max(0,DURATION-Bench.elapsed())/1000)} 秒`;
+}
+function pump(){
+ if(!started||finished)return;
+ const at=Math.min(DURATION,Math.floor(Bench.elapsed()));
+ advance(at);
+ if(at>=DURATION){
+  finished=true;clearInterval(timer);
+  Bench.finish({task:'B1',at_ms:DURATION,duration_ms:DURATION,state:snapshot()});
+ }
+ render();
+}
+function input(jobId,op,ev){
+ if(!started||finished)return;
+ pump();if(finished)return;
+ const at=Math.min(DURATION,Math.floor(Bench.elapsed()));
+ if(at>=DURATION){pump();return;}
+ advance(at);
+ act({at_ms:at,action_id:++aid,action:op,job_id:jobId,input:ev.detail===0?{kind:'keyboard',key:'activate'}:{kind:'pointer',x:ev.clientX,y:ev.clientY,button:ev.button},trusted:ev.isTrusted===true});
+ render();
+}
+jobs.forEach(j=>{
+ const card=document.createElement('article');card.className='job';card.id=j.id;card.dataset.status=j.status;
+ const title=document.createElement('h2');title.textContent=`${j.id} · ${j.name}`;
+ const status=document.createElement('div');status.className='status';status.textContent=statusText(j);
+ const barWrap=document.createElement('div');barWrap.className='bar-wrap';
+ const bar=document.createElement('div');bar.className='bar';barWrap.appendChild(bar);
+ jobEls[j.id]={bar};
+ const actions=document.createElement('div');actions.className='actions';
+ for(const [op,label] of [['retry','重试一次'],['mark','标记未成功']]){
+  const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.action=op;
+  button.setAttribute('aria-label',`${j.id} ${j.name} ${label}`);button.setAttribute('aria-disabled','true');button.disabled=true;
+  button.addEventListener('click',ev=>input(j.id,op,ev));actions.appendChild(button);
+ }
+ card.appendChild(title);card.appendChild(status);card.appendChild(barWrap);card.appendChild(actions);$('jobs').appendChild(card);
+});
+Bench.onStart(()=>{
+ if(started)return;started=true;
+ Bench.emit('scene_config',{task:'B1',rubric_version:'AB-phase1-v3',seed:Bench.seed,duration_ms:DURATION,schedule_version:'heartbeat-10-v3',period_ms:PERIOD,max_cycles:MAX_CYCLES});
+ advance(0);render();timer=setInterval(pump,50);
+});
+render();Bench.emit('ready',{task:'B1'});
+})();
+</script>
+</body>
+</html>

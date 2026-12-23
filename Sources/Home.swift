@@ -118,7 +118,10 @@ extension Session {
         guard !busy,!text.clean.isEmpty,simpleHome,appVision,axMode else{return}
         refresh()
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
-        if !launchOnly && diveModel == .ark && activeArk.clean.isEmpty && localArkFile != nil {loadLocalArk()}
+        if !launchOnly && diveModel == .ark {
+            if let error=ProviderConfig.lastWarning {recordIssue(error,source:"Settings");return}
+            if ProviderConfig.active.usesArkEndpoint && ark && activeArk.clean.isEmpty && localArkFile != nil {loadLocalArk()}
+        }
         guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置中激活邀请码，或在 Developer 填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || ((assist || areaSelection?.ink != nil || InkRequest.intent(text) == .annotate) && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive(voice:voice)
@@ -224,7 +227,7 @@ struct Home:View {
     private var subtitle:String {HomeEnglish.status(s.note)}
     private var ink:Color {s.dark ? .white:Color(rgb:0x142e56)}
     private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
-    private var activity:Bool {!active && s.note != Session.prompt}
+    private var activity:Bool {!active && (s.note != Session.prompt || s.diveAnswer != nil)}
     private var placeholder:String {
         if live.enabled {return live.caption}
         if let area=s.areaSelection {return area.ink != nil ? "Ask about your marks…":"Ask about "+area.name+"…"}
@@ -257,6 +260,9 @@ struct Home:View {
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 9:0)
+            if s.budgetPause != nil {
+                Button("继续") {s.budgetPause=nil}.controlSize(.small).help("重新核验窗口并增加一段预算")
+            }
             if let area=s.areaSelection,!active {
                 Button{s.areaSelection=nil}label:{Image(systemName:"xmark.viewfinder").foregroundStyle(.orange)}
                     .buttonStyle(CircleButton()).help("Clear selection · "+area.name)
@@ -264,7 +270,7 @@ struct Home:View {
             }
             if activity {
                 Button{history=true}label:{
-                    Image(systemName:"clock.arrow.circlepath").foregroundStyle(ink.opacity(0.55))
+                    Image(systemName:s.diveAnswer==nil ? "clock.arrow.circlepath":"text.bubble.fill").foregroundStyle(ink.opacity(s.diveAnswer==nil ? 0.55:0.8))
                 }.buttonStyle(CircleButton()).accessibilityLabel("Activity")
             }
             if !active {
@@ -306,7 +312,10 @@ struct Home:View {
         .onChange(of:live.caption){_,_ in fit()}
         .onChange(of:s.areaSelection != nil){_,_ in fit()}
         .onChange(of:activity){_,_ in fit()}
-        .onChange(of:active){_,_ in fit()}
+        .onChange(of:active){_,running in
+            fit()
+            if !running && s.diveAnswer != nil {history=true}
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in live.stop();s.inkPad.reset()}
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.sessionDidResignActiveNotification)){_ in live.stop();s.inkPad.reset()}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)){_ in s.inkPad.reset()}
@@ -367,10 +376,11 @@ private struct HomeHistory:View {
             HStack {
                 Text("Activity").font(.headline)
                 Spacer()
-                if !s.rows.isEmpty && !s.busy {Button("Clear"){s.rows=[];s.pendingRequest=nil;s.status(Session.prompt)}.buttonStyle(.plain)}
+                if !s.rows.isEmpty && !s.busy {Button("Clear"){s.rows=[];s.pendingRequest=nil;s.diveAnswer=nil;s.status(Session.prompt)}.buttonStyle(.plain)}
             }
             Text(HomeEnglish.status(s.note)).foregroundStyle(s.alert ? Color.orange:Color.secondary)
                 .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            if let answer=s.diveAnswer {DiveAnswerView(answer:answer)}
             if let goal=s.pendingRequest,!s.running,s.homeDraft.isEmpty {
                 Button("Edit original request"){
                     s.homeDraft=goal
@@ -396,7 +406,7 @@ private struct HomeHistory:View {
                             Divider()
                         }
                     }
-                }.frame(height:min(280,CGFloat(s.rows.count)*36+(s.rows.contains(where:{$0.bad}) ? 52:0)))
+                }.frame(height:min(s.diveAnswer==nil ? 280:118,CGFloat(s.rows.count)*36+(s.rows.contains(where:{$0.bad}) ? 52:0)))
             }
         }.frame(width:352).padding(18)
     }
@@ -415,6 +425,11 @@ private struct HomeAccess:View {
     private func back(){
         developer=false;ark="";jev="";s.keychainError=nil
     }
+    private func openConfigFolder(){
+        let dir=ProviderConfig.configDirectory
+        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        NSWorkspace.shared.open(dir)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:8){
             HStack {
@@ -425,29 +440,48 @@ private struct HomeAccess:View {
                 }else{
                     if s.invitedKeys != nil {
                         Label("Invite active",systemImage:"checkmark.seal.fill").foregroundStyle(ocean)
-                    }else if s.storedKeys != nil && s.storedKeys?.invite==nil {
+                    }else if s.storedKeys?.matches(.active)==true && s.storedKeys?.invite==nil {
                         Label("Personal API keys",systemImage:"key.fill")
                     }else{
                         Text("Access").fontWeight(.medium)
                     }
                     Spacer()
                     Button("Developer"){
-                        invite="";ark=s.key;jev=s.jevKey;s.keychainError=nil;developer=true
+                        invite="";ark=s.invitedKeys==nil ? s.activeArk:"";jev=s.jevKey;s.keychainError=nil;developer=true
                     }.disabled(locked)
                 }
             }
+            if let warning=ProviderConfig.lastWarning {
+                Text(warning).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }else if s.storedKeys?.matches(.active)==false {
+                Text("Saved access is for another endpoint. It has not been loaded.").font(.caption).foregroundStyle(.orange)
+            }
             if developer {
-                Text("DeepSeek · Volcengine Ark Coding").font(.caption)
-                SecureField("Ark API key",text:$ark).textFieldStyle(.roundedBorder)
+                let config=ProviderConfig.active
+                VStack(alignment:.leading,spacing:4){
+                    Text("Provider: "+config.provider).font(.caption.weight(.medium))
+                    Text("Source: "+config.sourceDescription).font(.caption2).foregroundStyle(.secondary)
+                    Text("Endpoint: "+config.endpoint).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+                    Text("Requested reasoning: "+config.reasoningEffort.rawValue).font(.caption2).foregroundStyle(.secondary)
+                    Text("Model: "+config.model).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                HStack(spacing:8){
+                    Button("Open config folder"){openConfigFolder()}
+                }
+                Text("Place provider.json in this folder and restart to change endpoints. Never put API keys in provider.json.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                SecureField("API key",text:$ark).textFieldStyle(.roundedBorder)
                 Text("Jev · TypeSafe").font(.caption)
                 SecureField("Jev API key (optional)",text:$jev).textFieldStyle(.roundedBorder)
-                Text("Saving replaces existing access. Leave Jev blank to use DeepSeek for voice decisions.")
+                Text("Saving replaces existing access. Leave Jev blank to use the configured model for voice decisions.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Button("Save in Keychain"){if s.useDeveloperKeys(ark:ark,jev:jev){back()}}
-                    .disabled(locked || ark.clean.isEmpty).buttonStyle(.borderedProminent).tint(ocean)
+                    .disabled(locked || ark.clean.isEmpty || ProviderConfig.lastWarning != nil).buttonStyle(.borderedProminent).tint(ocean)
             }else{
                 if s.invitedKeys==nil {
-                    if InvitePack.resource != nil {
+                    if !ProviderConfig.active.usesArkEndpoint {
+                        Text("Invites require the built-in Ark endpoint. Use Developer for a custom gateway.").font(.caption).foregroundStyle(.secondary)
+                    }else if InvitePack.resource != nil {
                         HStack{
                             SecureField("Invite code",text:$invite).textFieldStyle(.roundedBorder)
                                 .onSubmit{activate()}
@@ -472,12 +506,13 @@ private struct HomeAccess:View {
                 }
             }
             if locked {Text("Stop the task and Live Voice to change access.").font(.caption).foregroundStyle(.secondary)}
-            if let error=s.keychainError {Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
+            if let error=s.keychainError,error != ProviderConfig.lastWarning {Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
         }.controlSize(.small)
     }
 }
 
 private struct HomeSettings:View {
+    @AppStorage(DiveTrace.preference) private var traceEnabled=true
     @State private var contentHeight:CGFloat=460
     @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
     @ObservedObject var s:Session
@@ -504,8 +539,9 @@ private struct HomeSettings:View {
             }.buttonStyle(CircleButton())
             ScrollView {
                 VStack(alignment:.leading,spacing:10){
+                    DiveOptions().disabled(s.busy)
                     HomeAccess(s:s,live:s.liveSpeech)
-                    Text("Visual tasks send the selected window, commands and recent context to DeepSeek via Ark. Explicit transfers may include matching text from another app.")
+                    Text("Visual tasks send the selected window, commands and recent context to "+Ark.model+" via "+Ark.providerName+". Explicit transfers may include matching text from another app.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Divider()
                     Text("Live Voice").font(.subheadline.weight(.semibold))
@@ -545,6 +581,24 @@ private struct HomeSettings:View {
                         Text("System").tag(DivePointer.system)
                         Text("Virtual").tag(DivePointer.virtual)
                         Text("HID").tag(DivePointer.hid)
+                    }
+                    Divider()
+                    HStack {
+                        Toggle("Local traces",isOn:$traceEnabled).onChange(of:traceEnabled){_,enabled in
+                            if !enabled {s.detailNextDive=false}
+                        }
+                        Spacer()
+                        Button("Show traces") {
+                            let url=DiveTrace.root
+                            try? FileManager.default.createDirectory(at:url,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.controlSize(.small)
+                    if traceEnabled {
+                        Toggle("Next task: save text, replies & window images",isOn:$s.detailNextDive)
+                            .font(.caption).disabled(s.busy || s.liveSpeech.enabled)
+                        Text("May contain private data. Cleanup on later runs: 7 days / 30 runs.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     Divider()
                     HStack(spacing:20){

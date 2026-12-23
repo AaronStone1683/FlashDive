@@ -1,0 +1,9 @@
+{
+  "provider": "Custom OpenAI-Compatible Gateway",
+  "endpoint": "https://api.example.com/v1/chat/completions",
+  "model": "deepseek-v4-flash",
+  "acceptModels": [
+    "deepseek-v4-flash"
+  ],
+  "reasoningEffort": "disabled"
+}

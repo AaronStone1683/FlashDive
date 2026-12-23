@@ -7,6 +7,9 @@
 
 <p align="center"><a href="./README.md">English</a> · <b>简体中文</b></p>
 
+> **本地构建：Glide.app** · [LiveAgentBench 评测](./benchmarks/liveagentbench/) · [模型服务配置](./docs/PROVIDER-CONFIG.md) · [Agent 开发与验收](./docs/AGENT-DEVELOPMENT.md)<br>
+> 下方下载链接指向上游 [FlashDive](https://github.com/AaronStone1683/FlashDive) 发布版。本地服务配置和 API 密钥请勿入库。
+
 <p align="center">
   <b>一款受 Skydive 启发的开源原生 macOS 桌面助手。</b><br>
   用文字或语音告诉 FlashDive 要做什么。它会观察目标窗口，点击、输入、滚动，并在每次操作后重新核对画面。
@@ -220,12 +223,12 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 git clone https://github.com/AaronStone1683/FlashDive.git
 cd FlashDive
 ./build.sh
-open build/FlashDive.app
+open build/Glide.app
 ```
 
 ### 在频繁编译时保留系统权限
 
-普通 `./build.sh` 每次都会生成新的临时签名，导致 macOS 隐私权限失效。若需频繁本地更新，请先退出 FlashDive，再按场景执行本机固定签名脚本：
+普通 `./build.sh` 每次都会生成新的临时签名，可能触发 macOS 重新确认隐私权限。若需频繁本地更新，请先退出 FlashDive，再按场景执行本机固定签名脚本：
 
 | 场景 | 命令 |
 | --- | --- |
@@ -238,7 +241,7 @@ open build/FlashDive.app
 ### 本地校验与离线测试
 
 ```sh
-./verify.sh        # 对 build/FlashDive.app 运行内置校验套件
+./verify.sh        # 对 build/Glide.app 运行内置校验套件
 ./check-home.sh    # 离线首页 UI 检查（附加 --speech 可运行本地语音样本检查）
 ./check-voice.sh   # 离线语音回放检查（默认无需联网与 API Key）
 ./check-feedback.sh
@@ -246,7 +249,7 @@ open build/FlashDive.app
 ./check-ink-reference.sh
 ./check-ink-text.sh
 ./check-transfer.sh
-python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
+python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 ```
 
 <a id="faq"></a>
@@ -263,7 +266,7 @@ python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
 <details>
 <summary><b>为什么从源码重新编译后，辅助功能或屏幕录制权限失效了？</b></summary>
 
-`./build.sh` 每次编译都会生成新的临时签名，而 macOS 会将隐私权限绑定到签名身份上。先运行一次 `./install-local.sh --setup`，后续使用 `./install-local.sh` 更新即可跨版本保留权限。
+`./build.sh` 每次编译都会生成新的临时签名，而 macOS 会将隐私权限绑定到签名身份上。先运行一次 `./install-local.sh --setup`，后续使用 `./install-local.sh` 更新，保持同一签名和启动路径。macOS 仍可能单独要求确认直接采集屏幕。评测请使用[固定候选包目录](./benchmarks/liveagentbench/adapters/CAPABILITIES.md#stable-capture-identity)。
 
 </details>
 

@@ -58,7 +58,7 @@ struct Entry:Identifiable {
     }
     var areaPicker:AreaPicker?
     let liveSpeech=LiveSpeech()
-    @Published var voiceGate=VoiceGate.jev
+    @Published var voiceGate=VoiceGate.ark
     @Published var jevKey=""
     @Published var invitedKeys:InvitePack.Keys?
     @Published var storedKeys:ProviderKeys?
@@ -70,6 +70,11 @@ struct Entry:Identifiable {
         }
     }
     @Published var pendingRequest:String?
+    @Published var detailNextDive=false
+    @Published var diveAnswer:DiveAnswer?
+    @Published var budgetPause:String?
+    var activeTrace:DiveTrace?
+    var taskPrompts:PromptCatalog?
     @Published var conversation=HomeConversation()
     @Published var text="" {
         didSet {
@@ -179,6 +184,9 @@ struct Entry:Identifiable {
         log(Entry(title:message,detail:source,bad:true))
     }
     func cancel(reason:String="已停止，未执行的动作已取消"){
+        budgetPause=nil
+        activeTrace?.record("cancel",text:reason)
+        activeTrace=nil;taskPrompts=nil
         clearGuidance()
         let cancelledVisual=running && appVision
         if cancelledVisual {
@@ -208,7 +216,7 @@ struct Entry:Identifiable {
     }
     func operatorEvent(_ e:NSEvent,token:Int) {
         guard gen==token,running,!Driver.isOurs(e.cgEvent) else{return}
-        if e.type == .mouseMoved && hypot(e.deltaX,e.deltaY)<=5 {return}
+        if e.type == .mouseMoved && (budgetPause != nil || hypot(e.deltaX,e.deltaY)<=5) {return}
         let source:String
         switch e.type {
         case .keyDown:source=e.keyCode==53 ? "Esc":"键盘输入"
@@ -216,6 +224,7 @@ struct Entry:Identifiable {
         case .mouseMoved,.leftMouseDragged,.rightMouseDragged,.otherMouseDragged:source="鼠标移动"
         default:source="鼠标点击"
         }
+        activeTrace?.record("operator_takeover")
         cancel(reason:"检测到用户接管（"+source+"），已停止。")
         liveSpeech.stop()
     }

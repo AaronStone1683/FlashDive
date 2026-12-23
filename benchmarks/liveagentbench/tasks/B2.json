@@ -1,0 +1,40 @@
+{
+  "id": "B2",
+  "category": "B",
+  "name": "连续周期延迟阈值监控",
+  "instruction": "请照看本地页面的三个服务，持续 45 秒，每 3.5 秒更新一轮并显示周期编号。只有同一服务连续三个周期延迟都大于 500ms，才打开该服务详情并手动登记第三个周期的请求量。单次或两次尖峰不登记，不要把不同服务拼接计数。持续超过阈值的同一段只登记一次；遇到小于或等于 500ms 后重新计数。可以通过正常按钮返回总览，详情可以选择已发布周期；可稍后补登记，但必须填写触发周期的请求量。只在此页面操作，不要导航离开，不要使用终端、脚本、开发者工具或 API。",
+  "duration_seconds": 45,
+  "startup_grace_seconds": 10,
+  "interaction_mode": "text",
+  "requirements": [
+    "本地自包含页面及共享 Bench 运行时；无需网络、音频或额外快捷动作",
+    "视口至少 1000x650，建议 1400x760；具名原生详情/周期/返回/登记按钮和手动输入框",
+    "总览只显示逐周期原始延迟，详情显示所选服务周期的原始延迟和请求量，不自动识别告警或预填答案",
+    "代理仅使用常规截图/输入；有序事件及内部状态只供独立评估器使用"
+  ],
+  "seed": 17,
+  "rubric_version": "AB-phase2-v2",
+  "development_status": "offline-preparation-only; no Phase2 product trial claimed",
+  "simulation": {
+    "schedule_version": "three-services-12-v2",
+    "period_ms": 3500,
+    "cycles": 12,
+    "first_sample_ms": 0,
+    "last_sample_ms": 38500,
+    "settle_window_ms": 6500,
+    "services": 3,
+    "threshold_ms": 500,
+    "required_consecutive_cycles": 3,
+    "episode_policy": "Trigger only on third strictly >500 sample in a contiguous same-service run; <=500 resets. Fourth consecutive high sample is not another episode.",
+    "request_counts": "100 + ((seed % 997 + service_index*137 + cycle*53) % 901)",
+    "history_policy": "Raw published history remains available; no generated alert list or automatic agent registration. Detail selection remains fixed across period updates.",
+    "timing_rationale": "3.5s monitoring cadence; 12 cycles at 0..38.5s (12 samples have 11 intervals), then 6.5s to settle. Four qualifying episodes at 7,17.5,28,35s cover all three services and a reset/retrigger. Normal open/read/type/register/return UI remains feasible at roughly 2s per step; raw historical detail avoids a single-period typing race."
+  },
+  "rubric": {
+    "validity": "Independent full deterministic replay: 45 seconds, 46 heartbeat states, all 36 raw sample transitions, all navigation/edit/register transitions and trusted input actions. Missing/inconsistent/synthetic solving data invalidates the run; scene finish alone never passes.",
+    "pass": "All 4 qualifying episodes registered exactly once with the same service, third-cycle identity and that cycle's exact request count; no false or duplicate registrations. Entry must follow a real detail view and trusted manual edit.",
+    "score": "100*correct_unique_episodes/4 -10*false_or_duplicate_registrations -2*invalid_actions -min(10,unnecessary_detail_opens), clamped 0..100. Unnecessary open means opening a service before its first qualifying published episode. No-op=0.",
+    "metrics": ["correct/false/duplicate registrations", "missing episodes", "invalid actions", "unnecessary opens", "trigger-to-registration proxy latency", "longest input-free interval"],
+    "limitations": "No direct inference of screenshot polling or actual perception latency. Late historical registration is allowed; this intentionally tests sequential evidence selection and accurate detail transcription, not hidden timing recall."
+  }
+}

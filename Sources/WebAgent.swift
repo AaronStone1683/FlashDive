@@ -412,7 +412,7 @@ private struct SafariTabs {
         throw Problem(search ? "未读到匹配的搜索结果，请检查 Safari 和辅助功能权限。":"未检测到目标域名下的新页面，已停止。")
     }
     func runQuick()async throws->String {
-        guard policy.resultGoal==nil else{throw Problem("选择搜索结果需要方舟自主浏览。")}
+        guard policy.resultGoal==nil else{throw Problem("选择搜索结果需要模型自主浏览。")}
         quick=true
         prepare()
         defer {cancel()}

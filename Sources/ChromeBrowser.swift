@@ -309,7 +309,7 @@ extension Session {
         guard AXIsProcessTrusted() else{status("请在设置中允许辅助功能。",true);return}
         let goal=text.clean,chosen=target,useModel=ark && !quick && !key.clean.isEmpty,secret=key
         let vision=windowVision
-        guard !vision || (useModel && CGPreflightScreenCaptureAccess()) else{status("窗口画面需要方舟密钥及屏幕录制权限。",true);return}
+        guard !vision || (useModel && CGPreflightScreenCaptureAccess()) else{status("窗口画面需要模型服务密钥及屏幕录制权限。",true);return}
         guard chosen==nil || chosen?.bundleIdentifier==ChromeGoal.bundle else{status("指令指定 Chrome，请取消其他应用选择或选择 Google Chrome。",true);return}
         gen+=1
         let token=gen,started=timeNow()

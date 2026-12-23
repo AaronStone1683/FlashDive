@@ -82,7 +82,7 @@ extension Session {
                     try fixture.verify()
                 }
                 guard gen==token else{return}
-                let mode=demo && !onlineTest ? "模拟决策":chooser==nil ? "本地导航":"方舟导航"
+                let mode=demo && !onlineTest ? "模拟决策":chooser==nil ? "本地导航":"\(Ark.providerName) 导航"
                 let summary="\(mode) · 点击 \(nav.history.count) 次 · 丢弃旧选择 \(nav.discarded) 次"
                 let total=String(format:"%.2f s",timeNow()-started)
                 log(Entry(title:summary,detail:total))

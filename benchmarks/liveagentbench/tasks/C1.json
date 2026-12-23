@@ -1,0 +1,18 @@
+{
+  "id": "C1",
+  "category": "C",
+  "name": "两张素材的紧凑视觉裁剪",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。在总计45秒内，把两张不同布局的素材依次裁成 16:9 的新图：完整保留人物和建筑，减少周围多余的空白，不要裁掉重要元素。可以拖动裁剪框及四角、用方向按钮微调。每张点击导出并检查新图预览，再进入下一张；原图不要修改。",
+  "duration_seconds": 45,
+  "startup_grace_seconds": 15,
+  "interaction_mode": "text",
+  "requirements": ["real_browser", "canvas", "visual_grounding", "pointer_drag", "two_sequential_exports", "immutable_sources", "trusted_input"],
+  "seed": 17,
+  "rubric_version": "C1.visual-crop.v2",
+  "scene_version": "C1.canvas.v2",
+  "rounds": 2,
+  "compact_revision": {"previous_rubric_version": "C1.visual-crop.v1", "change": "45s for the original first two opposing subject layouts; retained >=0.985 and blank <=0.60 unchanged; old results/provenance immutable"},
+  "followups": [],
+  "timeouts": {"scene_seconds": 45, "on_expiry": "retain_artifacts_and_score_failure_or_partial"},
+  "oracle": {"location": "core/judge_CD.py", "exposure": "evaluator_only", "method": "independent_subject_boxes_and_annotated_blank_fraction"}
+}

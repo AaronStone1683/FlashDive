@@ -4,6 +4,7 @@ struct Runner {
     @MainActor static func main() {
         do {
             try verify()
+            try DiveProgress.verify()
             try SchedulerChecks.diveProtocol()
             print("FEEDBACK PASS · display clock, stale frames, settling, selection, pointer, loops, protocol")
         } catch {print("FEEDBACK FAIL",error);exit(1)}
@@ -25,6 +26,13 @@ struct Runner {
         let state=frame(0),img=state.shot.image
         let now=CaptureClock.displayed(mach_absolute_time())
         precondition(abs(now-CaptureClock.now)<0.5)
+        let cfg=ScreenOnly.configuration()
+        precondition(!cfg.capturesAudio && !cfg.captureMicrophone)
+        precondition(FrameGate.liveIdle(1.2,began:1,now:1.3))
+        precondition(!FrameGate.liveIdle(nil,began:1,now:1.3))
+        precondition(!FrameGate.liveIdle(0.99,began:1,now:1.1))
+        precondition(!FrameGate.liveIdle(1.01,began:1,now:1.3))
+        precondition(!FrameGate.liveIdle(1.4,began:1,now:1.3))
         var gate=FrameGate(serial:2,after:1,limit:0.48)
         let late=Shot(image:img,serial:3,stamp:0.99),new=Shot(image:img,serial:4,stamp:1.02)
         precondition(gate.sample(late,now:1.01,changed:false) == .waiting)

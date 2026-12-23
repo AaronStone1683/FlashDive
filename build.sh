@@ -1,10 +1,9 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-app="${1:-build/FlashDive.app}"
+app="${1:-build/Glide.app}"
 dir="$app/Contents"
 if [[ -e "$HOME/Applications/Glide.app" && "$app" -ef "$HOME/Applications/Glide.app" ]] ||
-    [[ -e "$HOME/Applications/FlashDive.app" && "$app" -ef "$HOME/Applications/FlashDive.app" ]] ||
     [[ -f "$dir/Info.plist" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dir/Info.plist" 2>/dev/null)" == dev.glide.macos.local ]]; then
     echo '请用 ./install-local.sh 更新本机版，避免替换为临时签名。' >&2
     exit 1
@@ -19,7 +18,12 @@ if [[ -n "$pack" ]]; then
 fi
 cp Assets/*.png Assets/Sketches.json Assets/FluentEmoji-LICENSE.txt "$dir/Resources/"
 cp AppIcon.icns "$dir/Resources/"
-./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/FlashDive"
+mkdir -p "$dir/Resources/Prompts"
+for name in actions history research ink transfer-read transfer-write; do
+    test -s "Prompts/$name.md"
+    install -m 644 "Prompts/$name.md" "$dir/Resources/Prompts/"
+done
+./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/Glide"
 ./compiler.sh -O -target arm64-apple-macosx15.0 Tests/Target.swift -o "$dir/MacOS/DiveTarget"
 codesign --force --sign - "$dir/MacOS/DiveTarget"
 codesign --force --sign - "$app"

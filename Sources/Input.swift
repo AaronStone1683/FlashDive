@@ -41,9 +41,9 @@ struct Planner {
         }
         var body:[String:Any]=["model":model.clean,"messages":[["role":"system","content":planningRules],user]]
         if url==Ark.endpoint {
-            guard model==Ark.model,!key.clean.isEmpty else{throw Problem("请使用方舟预设并配置密钥。")}
+            guard model==Ark.model,!key.clean.isEmpty else{throw Problem("请使用当前模型服务预设并配置密钥。")}
             body["stream"]=true
-            body["thinking"]=["type":"disabled"]
+            ProviderConfig.active.reasoningEffort.apply(to:&body)
             body["max_tokens"]=900
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             let (result,metrics)=try await Ark.streamPlan(req,progress:progress)

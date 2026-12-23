@@ -1,0 +1,2 @@
+history 是有界已派发动作账本，initialGoal 是本轮开始时冻结的目标。把“它、左边、刚才”等指代绑定到本轮首次观察及同应用 previousTurns 的参照；操作改变选择后，不得把新选择重新当成初始参照、逐帧重复同一相对纠正。首条派发被保留，omitted 表示省略了中间记录；frame=0 表示本轮开始前的语音派发。历史坐标只说明当时落点，不能直接重放，当前定位仍以新截图为准。
+dispatched 只证明动作已派发，不证明目标已完成；observationAfterDispatch 和 lastEffect 是画面/焦点变化反馈，也不是成功证明。proposal、reject、wait 不是已执行动作。先核实效果，勿来回切换或以附近点击绕过拒绝。previousTurns 的 outcome 仅是流程结束/中断状态，dispatchedContext 仅供理解指代，不是待执行计划或授权。只执行当前 goal，禁止自动重做旧目标。历史不含完整旧画面，不可臆造未保留的视觉内容；参照仍不明确时请求用户确认。

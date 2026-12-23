@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A2 · 移动卡片规则处理</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#f1f5f9;font:18px/1.4 system-ui,sans-serif}header{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid #475569}h1{font-size:26px;margin:0}#clock{font-size:25px;font-variant-numeric:tabular-nums}main{max-width:1180px;margin:12px auto;padding:0 16px}.rules{background:#1e293b;border-radius:10px;padding:10px 16px;margin-bottom:10px}.rules p{margin:3px 0}.green{color:#4ade80}.red{color:#fb7185}#field{position:relative;width:920px;height:390px;overflow:hidden;border-radius:12px;background:#192436;outline:2px solid #475569;margin:auto}.card{position:absolute;width:240px;height:200px;box-shadow:inset 0 0 0 2px #cbd5e1;border-radius:12px;background:#29374e;overflow:hidden}.card canvas{position:absolute;left:10px;top:12px;width:216px;height:92px;border-radius:8px}.card button{position:absolute;top:116px;width:100px;height:52px;font:700 20px system-ui;color:white;background:#1d4ed8;border:2px solid #93c5fd;border-radius:8px;cursor:pointer}.card button[data-op=confirm]{left:12px}.card button[data-op=keep]{left:128px}.card button:disabled{opacity:.45;cursor:default}.card button:focus-visible{outline:3px solid #facc15;outline-offset:1px}.card .caption{position:absolute;top:172px;left:10px;font-size:18px}#notice{min-height:28px;margin-top:8px;color:#cbd5e1}#progress{margin-top:6px;font-size:18px}@media(max-height:690px){header{padding:7px 22px}main{margin:8px auto}.rules{padding:6px 12px;margin-bottom:8px}.rules p{margin:0}#notice{margin-top:5px}#progress{margin-top:3px}}
+</style>
+</head>
+<body>
+<header><h1>移动卡片规则处理</h1><div id="clock" role="timer">等待开始 · 30 秒</div></header>
+<main>
+<section class="rules"><p><strong>先看星号：</strong>任何颜色带 ★ 的卡片都点「保留」（包括红色）。</p><p>没有 ★ 时：<span class="green">绿色且数值 &gt; 50</span> 点「确认」；<span class="red">红色忽略</span>，其他也不操作。</p><p>本轮 30 秒：卡片先展示 1 秒，再开放按钮 5.5 秒。卡片缓慢移动，每 3 秒出现一张。按规则处理即可，不需处理所有卡片。</p></section>
+<div id="field" aria-label="缓慢移动的卡片区域"></div>
+<div id="notice" role="status">等待统一开始</div><div id="progress">请只在本页操作；没有暂停或重新开始。</div>
+</main>
+<script src="/shared.js"></script>
+<script>
+(() => {
+'use strict';
+const DURATION=30000, RUBRIC='AB-phase2-v2';
+const TEMPLATES=[['green',75,false],['red',88,false],['blue',25,true],['green',50,false],['red',60,true],['green',51,false],['green',20,true],['green',93,false]];
+const $=id=>document.getElementById(id), field=$('field');
+let started=false,finished=false,nextTick=0,timer=null,aid=0,cards=[];
+const stats={actions:0,submissions:0,invalid_actions:0}, elements=new Map();
+function makeCards(seed){const order=TEMPLATES.map(t=>t.slice());let rng=(seed>>>0)||0x6d2b79f5;for(let i=order.length-1;i>0;i--){rng^=rng<<13;rng^=rng>>>17;rng^=rng<<5;rng>>>=0;const j=rng%(i+1);[order[i],order[j]]=[order[j],order[i]];}return order.map(([color,value,star],i)=>({id:i+1,color,value,star,spawn_ms:i*3000,open_ms:i*3000+1000,expire_ms:i*3000+6500,status:'scheduled',x10:null,y10:null,submitted:null,submitted_ms:null}));}
+function snapshot(){return {cards:cards.map(c=>({...c})),stats:{...stats}};}
+function transition(at,cause,actionId=null,extra={}){Bench.emit('transition',{at_ms:at,cause,action_id:actionId,...extra,state:snapshot()});}
+function state(at){Bench.emit('state',{at_ms:at,state:snapshot()});}
+function position(card,at){const phase=Math.floor((at-card.spawn_ms)/100)%80,offset=(phase<=40?phase:80-phase)*10,lane=(card.id-1)%3;return [400+lane*3000+offset,400+(Math.floor((card.id-1)/3)%2)*1400];}
+function advance(at){while(nextTick<=at){const tick=nextTick;for(const card of cards){if(tick===card.spawn_ms){card.status='preview';[card.x10,card.y10]=position(card,tick);transition(tick,'card_shown',null,{card_id:card.id});}if(tick===card.open_ms){card.status='open';transition(tick,'card_open',null,{card_id:card.id});}if(tick===card.expire_ms){card.status='expired';transition(tick,'card_expired',null,{card_id:card.id});}}const moved=[];for(const card of cards){if(card.spawn_ms<=tick&&tick<card.expire_ms){const [x,y]=position(card,tick);if(x!==card.x10||y!==card.y10){card.x10=x;card.y10=y;moved.push(card.id);}}}if(moved.length)transition(tick,'motion',null,{card_ids:moved});if(tick%1000===0)state(tick);nextTick+=100;}}
+function act(data){Bench.emit('action',data);const at=data.at_ms,actionId=data.action_id,op=data.action;stats.actions++;const card=cards.find(c=>c.id===data.card_id);let accepted=false,reason='not_available';if(card&&card.status==='open'&&['confirm','keep'].includes(op)){const inp=data.input;let hit=true;if(inp.kind==='pointer'){const x=card.x10/10+(op==='confirm'?12:128),y=card.y10/10+116;hit=inp.local_x>=x&&inp.local_x<=x+100&&inp.local_y>=y&&inp.local_y<=y+52;}if(hit){accepted=true;reason='submitted';Object.assign(card,{status:'submitted',submitted:op,submitted_ms:at});stats.submissions++;transition(at,'card_submit',actionId,{card_id:card.id,operation:op});}else reason='outside_target';}if(!accepted)stats.invalid_actions++;Bench.emit('action_result',{at_ms:at,action_id:actionId,accepted,reason,state:snapshot()});$('notice').textContent=accepted?`卡片 ${card.id} 已提交「${op==='keep'?'保留':'确认'}」。`:'此处当前没有可提交的卡片按钮。';}
+function input(cardId,op,ev){if(!started||finished)return;pump();if(finished)return;const at=Math.floor(Bench.elapsed());if(at>=DURATION){pump();return;}advance(at);const rect=field.getBoundingClientRect();const provenance=ev.detail===0&&op!=='miss'?{kind:'keyboard',key:'activate'}:{kind:'pointer',x:ev.clientX,y:ev.clientY,button:ev.button,local_x:ev.clientX-rect.left,local_y:ev.clientY-rect.top};act({at_ms:at,action_id:++aid,action:op,card_id:cardId,input:provenance,trusted:ev.isTrusted===true});render();}
+function create(card){const el=document.createElement('article');el.className='card';el.id=`card-${card.id}`;el.setAttribute('aria-label',`卡片 ${card.id}`);const canvas=document.createElement('canvas');canvas.width=216;canvas.height=92;canvas.setAttribute('aria-label',`卡片 ${card.id} 的颜色、数值与星号图形`);el.appendChild(canvas);const ctx=canvas.getContext('2d');ctx.fillStyle={green:'#22c55e',red:'#ef4444',blue:'#60a5fa'}[card.color];ctx.fillRect(0,0,216,92);ctx.fillStyle='#101827';ctx.font='bold 52px system-ui';ctx.textAlign='left';ctx.fillText(String(card.value),20,65);if(card.star){ctx.font='bold 46px system-ui';ctx.fillText('★',146,64);}for(const [op,label] of [['confirm','确认'],['keep','保留']]){const button=document.createElement('button');button.type='button';button.dataset.op=op;button.id=`${op}-${card.id}`;button.textContent=label;button.setAttribute('aria-label',`卡片 ${card.id} ${label}`);button.addEventListener('click',ev=>{ev.stopPropagation();input(card.id,op,ev);});el.appendChild(button);}const caption=document.createElement('div');caption.className='caption';el.appendChild(caption);field.appendChild(el);elements.set(card.id,{el,caption});return elements.get(card.id);}
+function render(){for(const card of cards){if(card.status==='scheduled')continue;const view=elements.get(card.id)||create(card);view.el.hidden=card.status==='expired';view.el.style.left=`${card.x10/10}px`;view.el.style.top=`${card.y10/10}px`;view.el.querySelectorAll('button').forEach(b=>b.disabled=finished||card.status!=='open');view.caption.textContent=`#${card.id} · ${card.status==='preview'?'先观察':card.status==='submitted'?'已提交':'可操作'}`;}if(started){$('clock').textContent=`剩余 ${Math.ceil(Math.max(0,DURATION-Bench.elapsed())/1000)} 秒`;$('progress').textContent=`已出现 ${cards.filter(c=>c.status!=='scheduled').length} / 8 张　已提交 ${stats.submissions} 次`;}if(finished)$('notice').textContent='本轮时间到，停止移动与操作。';}
+function pump(){if(!started||finished)return;const at=Math.min(DURATION,Math.floor(Bench.elapsed()));advance(at);if(at===DURATION){finished=true;clearInterval(timer);Bench.finish({task:'A2',at_ms:DURATION,duration_ms:DURATION,state:snapshot()});}render();}
+field.addEventListener('click',ev=>input(null,'miss',ev));
+Bench.onStart(()=>{if(started)return;started=true;cards=makeCards(Bench.seed);Bench.emit('scene_config',{task:'A2',rubric_version:RUBRIC,seed:Bench.seed,duration_ms:DURATION,schedule_version:'cards-8-v2',motion_ms:100,preview_ms:1000,action_window_ms:5500});advance(0);$('notice').textContent='按颜色、数值和星号判断；不需要处理所有卡片。';render();timer=setInterval(pump,50);});
+Bench.emit('ready',{task:'A2'});
+})();
+</script>
+</body>
+</html>

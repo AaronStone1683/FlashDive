@@ -59,8 +59,8 @@ extension Ark {
         每行只输出一个动作，直接复制 controls 里的动作，按用户要求顺序排列。c,编号 表示点击，f,编号 表示聚焦，a,应用编号 表示切换到 apps 中另一应用。切换或打开新界面后会自动重读，禁止猜测未出现的控件。只输出本轮可执行的动作，最后另起一行写 done。已完成只写 done。禁止输出理由、代码、坐标、引号。禁止破坏、发送、购买、授权、敏感操作。无法安全推进、目标不清或需要键入时只写 stop。
         """
         let messages:[Object]=[["role":"system","content":policy],visualMessage(input,jpeg)]
-        let body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":96,
-                         "thinking":["type":"disabled"]]
+        var body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":96]
+        ProviderConfig.active.reasoningEffort.apply(to:&body)
         var req=URLRequest(url:URL(string:endpoint)!,timeoutInterval:12)
         req.httpMethod="POST"
         req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")

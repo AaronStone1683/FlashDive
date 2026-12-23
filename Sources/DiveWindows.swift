@@ -68,7 +68,9 @@ struct DiveObservation {
             guard readOnly.pid==app.processIdentifier,InkRequest.front()==readOnly,!IsSecureEventInputEnabled() else {throw VisualMiss.changed}
         }else{try Self.foreground(app)}
         let all=DiveSurface.visible(app)
-        guard let first=all.first else{throw Problem("没有可采集的目标窗口。")}
+        let first:DiveSurface
+        if let readOnly {first=readOnly}
+        else {first=try BrowserWindowSelection.initial(all,app:app)}
         self.app=app;current=first;known=Set(all.map(\.id));stack=[first.id]
     }
     func arm(typing:Bool=false){
@@ -91,7 +93,14 @@ struct DiveObservation {
             (timeNow()<=deadline && !known.contains(candidate.id) &&
              current.rect.insetBy(dx:-24,dy:-24).intersects(candidate.rect))
         }
-        guard let top=all.first else{throw Problem("目标窗口已关闭或最小化。")}
+        guard var top=all.first else{throw Problem("目标窗口已关闭或最小化。")}
+        if !isChild,top != current,BrowserWindowSelection.isStrip(top),
+           let verified=try? BrowserWindowSelection.initial(all,app:app),verified==current {
+            // Cmd+F may create a new strip after the task starts. Prove its
+            // relationship to the already-bound document on EVERY sync. Other
+            // windows/overlays still follow the original arming and hit tests.
+            top=verified
+        }
         if top==current {suggestion=nil;return false}
         // Autocomplete lists can be separate layer-zero windows. Keep the frame
         // containing the typed text. Hit testing still rejects covered points.
@@ -120,6 +129,7 @@ struct DiveObservation {
         return true
     }
     private(set) var refreshCount=0
+    private(set) var streamStarts=0
     // Wait on the pinned stream, allowing a newly opened sheet to take over.
     // Restart the stream on a static window instead of trusting a cached frame.
     func settle(after receipt:VisualReceipt)async throws {
@@ -138,15 +148,43 @@ struct DiveObservation {
             }
         }
     }
-    func waitForChange(_ state:DiveObservation,milliseconds:Int)async throws {
+    // No JPEG or planner request between micro-steps. A stale stream, a large
+    // visual change or a new surface invalidates the rest of this chunk.
+    func checkpoint(_ initial:DiveObservation,after receipt:VisualReceipt)async throws->DiveObservation {
+        let deadline=CaptureClock.now+0.115
+        repeat {
+            try validate(initial)
+            guard current==receipt.surface,!isChild,let shot=feed?.current else{throw VisualMiss.changed}
+            if shot.serial>receipt.serial,shot.stamp.isFinite,shot.stamp>receipt.time {
+                return DiveObservation(surface:current,shot:shot,image:Data())
+            }
+            try await Task.sleep(for:.milliseconds(8))
+        }while CaptureClock.now<deadline
+        throw ChunkRefusal(.freshFrameTimeout)
+    }
+    func waitForChange(_ state:DiveObservation,milliseconds:Int,check:(()throws->Void)?=nil)async throws {
+        let began=CaptureClock.now
         let end=timeNow()+Double(milliseconds)/1000
         while timeNow()<end {
-            try await Task.sleep(for:.milliseconds(35))
+            try check?()
+            try Task.checkCancellation()
+            let left=end-timeNow()
+            if left<=0 {break}
+            try await Task.sleep(for:.milliseconds(min(milliseconds>2000 ? 200:35,max(1,left*1000))))
             if try sync() {return}
-            if let next=feed?.current,next.serial>state.shot.serial,
+            if milliseconds<=2000,let next=feed?.current,next.serial>state.shot.serial,
                regionChanged(state.shot.image,next.image,CGRect(x:0,y:0,width:1,height:1)){return}
         }
-        if feed?.current?.serial==state.shot.serial {refreshCount+=1;stop()}
+        try check?()
+        guard let feed else{return}
+        if let failure=feed.error {throw Problem(failure)}
+        // A pure wait can keep a pinned static image if ScreenCaptureKit just
+        // reported idle. Do not apply this to settle(), checkpoint() or a
+        // screenshot request: those still require fresh pixels.
+        if feed.current?.serial==state.shot.serial,
+           !FrameGate.liveIdle(feed.lastIdleAt,began:began,now:CaptureClock.now) {
+            refreshCount+=1;stop()
+        }
     }
     func observe(point:VisualReceipt?=nil,selection:AreaReference?=nil)async throws->DiveObservation {
         try sync()
@@ -158,7 +196,7 @@ struct DiveObservation {
                 guard next.owner==target.pid,next.windowID==target.id,
                       abs(next.rect.minX-target.rect.minX)<2,abs(next.rect.minY-target.rect.minY)<2,
                       abs(next.rect.width-target.rect.width)<2,abs(next.rect.height-target.rect.height)<2 else{throw VisualMiss.changed}
-                feed=next
+                feed=next;streamStarts+=1
             } catch {next.stop();throw error}
         }
         guard let feed else{throw Problem("无法采集目标窗口。")}

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>产品演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#172b46;font:20px system-ui,sans-serif}main{max-width:1180px;margin:18px auto;padding:0 20px}h1{font-size:26px;margin:0 0 10px}.screen{background:#10233d;border-radius:14px;padding:12px}canvas{display:block;width:100%;max-height:calc(100vh - 210px);aspect-ratio:1100/500;border-radius:8px;object-fit:contain}nav{display:flex;align-items:center;gap:16px;margin-top:14px}button{font:20px system-ui;padding:10px 28px;min-height:48px;border:1px solid #7e93b0;border-radius:8px;background:white;color:#172b46}button:focus-visible{outline:4px solid #e6a126}button:disabled{opacity:.5}#audio-status{font-size:18px;margin-top:10px;min-height:28px}#audio-status.error{color:#9b2020;font-weight:600}#clock{font-variant-numeric:tabular-nums;margin-left:auto}p{font-size:18px;margin:6px 0 10px}
+</style>
+</head>
+<body><main>
+<h1>产品演示 · 45 秒</h1><p>点击播放开始观看。可随时暂停，保留当前画面。</p>
+<div class="screen"><canvas id="screen" width="1100" height="500" aria-label="产品视频画面"></canvas></div>
+<nav aria-label="播放控制"><button id="play" disabled>播放</button><button id="pause" disabled>暂停</button><span id="clock">00:00 / 00:45</span></nav>
+<div id="audio-status" role="status">正在准备本地音轨，不会自动播放。</div>
+</main>
+<script src="/shared.js"></script>
+<script>
+(()=>{'use strict';
+const DURATION=45000;
+const clips=[
+ {id:'intro',start:0,end:5000},{id:'trend',start:5000,end:10000},
+ {id:'sample',start:10000,end:15000},{id:'preview',start:15000,end:21000},
+ {id:'latency',start:21000,end:27000},{id:'transition',start:27000,end:30000},
+ {id:'result',start:30000,end:33000},{id:'detail',start:33000,end:37000},
+ {id:'projection',start:37000,end:41000},{id:'closing',start:41000,end:45000}
+].map(c=>({...c,url:'/audio/E1-'+c.id+'.wav'}));
+const frames=[
+ {id:'opening',start:0,type:'product'},{id:'workload',start:5000,type:'line'},
+ {id:'sample-bars',start:10000,type:'bar'},{id:'preview-bars',start:15000,type:'bar'},
+ {id:'latency-lines',start:21000,type:'line'},{id:'transition',start:27000,type:'product'},
+ {id:'result-bars',start:30000,type:'bar'},{id:'projection-bars',start:37000,type:'bar'},
+ {id:'closing',start:41000,type:'product'}
+];
+const canvas=document.getElementById('screen'),g=canvas.getContext('2d');
+const play=document.getElementById('play'),pause=document.getElementById('pause');
+const status=document.getElementById('audio-status'),clock=document.getElementById('clock');
+let started=false,ended=false,playing=false,pending=false,position=0,anchor=0,frameId=null;
+let audioContext=null,active=null,playbackCounter=0,requestToken=0,lastState=-1000,lastAudio=-1000;
+const failed=new Set(),attempted=new Set();
+function unavailable(clip,reason){
+ if(!failed.has(clip)){failed.add(clip);Bench.emit('audio_unavailable',{clip_id:clip,reason});}
+ status.textContent='音频不可用（audio_unavailable）。当前不能完成音画联合评测。';status.className='error';
+}
+const loading=Promise.all(clips.map(async clip=>{
+ try{
+  const response=await fetch(clip.url,{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);
+  clip.bytes=await response.arrayBuffer();
+  const v=new DataView(clip.bytes);
+  if(v.byteLength<44||v.getUint32(0)!==0x52494646||v.getUint32(8)!==0x57415645)throw Error('not RIFF WAV');
+  clip.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',clip.bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+  Bench.emit('audio_asset_fetched',{clip_id:clip.id,url:clip.url,sha256:clip.sha256,bytes:clip.bytes.byteLength});
+ }catch(error){unavailable(clip.id,String(error));}
+})).then(()=>{if(!failed.size)status.textContent='本地音轨已准备。点击播放后才会发声。';});
+function mediaNow(){return Math.min(DURATION,position+(playing?Bench.elapsed()-anchor:0));}
+function frameAt(ms){return frames.filter(f=>f.start<=ms).at(-1);}
+function text(s,x,y,size=24,color='#dbe8fa'){g.fillStyle=color;g.font=size+'px system-ui';g.fillText(s,x,y);}
+function background(){g.fillStyle='#10233d';g.fillRect(0,0,1100,500);g.fillStyle='#18334f';g.fillRect(35,75,1030,390);text('NOVA / 工作站',40,45,26);}
+function draw(frame){
+ background();
+ if(frame.type==='bar'){
+  // Preview, actual result and prediction intentionally render identical pixels.
+  text('性能对比',70,120,32);text('吞吐量（任务 / 秒）',75,159,21,'#a6c0da');
+  g.strokeStyle='#7890ab';g.lineWidth=2;g.beginPath();g.moveTo(160,195);g.lineTo(160,410);g.lineTo(965,410);g.stroke();
+  for(let k=0;k<4;k++){g.strokeStyle='#32516e';g.beginPath();g.moveTo(160,410-k*65);g.lineTo(965,410-k*65);g.stroke();text(String(k*40),100,417-k*65,18);}
+  const values=frame.id==='sample-bars'?[92,108]:[80,120];
+  values.forEach((v,i)=>{const x=330+i*340;g.fillStyle=i?'#ffb347':'#54b9ff';g.fillRect(x,410-v*1.6,125,v*1.6);text(String(v),x+40,392-v*1.6,25);text(i?'设备 B':'设备 A',x+10,445,23);});
+ }else if(frame.type==='line'){
+  text(frame.id==='workload'?'工作负载':'延迟趋势',70,120,32);
+  g.strokeStyle='#7593ad';g.lineWidth=2;g.beginPath();g.moveTo(140,180);g.lineTo(140,410);g.lineTo(995,410);g.stroke();
+  ['#54b9ff','#ffb347'].forEach((color,i)=>{g.strokeStyle=color;g.lineWidth=6;g.beginPath();for(let x=0;x<=820;x+=5){const y=285+Math.sin(x/100+i)*45+i*45;(x?g.lineTo(150+x,y):g.moveTo(150+x,y));}g.stroke();});
+  text('时间',930,450,22);
+ }else{
+  text('计算 · 创作 · 协作',70,130,32);g.fillStyle='#416a92';g.fillRect(380,170,350,190);g.fillStyle='#75bbdc';g.fillRect(400,190,310,145);g.fillStyle='#7891ad';g.fillRect(530,360,50,35);g.fillRect(465,395,180,12);text('NOVA',490,275,42,'#10233d');
+ }
+}
+function updateFrame(ms){const frame=frameAt(ms);if(frame.id!==frameId){frameId=frame.id;draw(frame);Bench.emit('frame_shown',{frame_id:frame.id,chart_type:frame.type,media_ms:ms});}clock.textContent=String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+' / 00:45';}
+function audioProgress(){if(!active)return;Bench.emit('audio_playback_progress',{playback_id:active.id,clip_id:active.clip.id,played_ms:Math.max(0,(audioContext.currentTime-active.started)*1000),offset_ms:active.offset,context_state:audioContext.state,media_ms:mediaNow()});}
+function endAudio(reason){
+ if(!active)return;const a=active;active=null;
+ const played=Math.max(0,Math.min(a.remaining,(audioContext.currentTime-a.started)*1000));
+ a.source.onended=null;try{a.source.stop();}catch(_){}
+ Bench.emit('audio_playback_end',{playback_id:a.id,clip_id:a.clip.id,reason,played_ms:played,offset_ms:a.offset,context_state:audioContext.state,media_ms:mediaNow()});
+}
+function syncAudio(ms){
+ if(!audioContext||audioContext.state!=='running'||!playing)return;
+ const clip=clips.find(c=>ms>=c.start&&ms<c.end);
+ if(active&&active.clip!==clip)endAudio('slot_end');
+ if(!clip||attempted.has(clip.id))return;
+ attempted.add(clip.id);
+ if(!clip.buffer)return;
+ const offset=Math.max(0,ms-clip.start);if(offset>=clip.buffer.duration*1000)return;
+ const source=audioContext.createBufferSource();source.buffer=clip.buffer;source.connect(audioContext.destination);
+ const a={id:++playbackCounter,clip,source,offset,started:audioContext.currentTime,remaining:clip.buffer.duration*1000-offset};active=a;
+ source.onended=()=>{if(active===a)endAudio('complete');};source.start(0,offset/1000);
+ Bench.emit('audio_playback_start',{playback_id:a.id,clip_id:clip.id,url:clip.url,sha256:clip.sha256,offset_ms:offset,media_ms:ms,context_state:audioContext.state});
+}
+function snapshot(){Bench.emit('state',{task:'E1',phase:ended?'ended':'watch',playing,pending,media_ms:mediaNow(),frame_id:frameId,audio_context:audioContext?.state||'not_created',audio_unavailable:[...failed]});}
+function input(ev){return {trusted:ev.isTrusted,input_kind:ev.detail===0?'keyboard':'pointer',x:ev.clientX,y:ev.clientY};}
+play.addEventListener('click',async ev=>{
+ const accepted=started&&!ended&&!playing&&!pending&&ev.isTrusted;
+ Bench.emit('user_action',{action:'play',accepted,...input(ev),media_ms:mediaNow(),frame_id:frameId});if(!accepted)return;
+ pending=true;play.disabled=true;pause.disabled=false;const token=++requestToken;
+ try{
+  if(!audioContext){audioContext=new (window.AudioContext||window.webkitAudioContext)();audioContext.addEventListener('statechange',()=>Bench.emit('audio_context',{state:audioContext.state,sample_rate:audioContext.sampleRate}));}
+  // Creation/resume happens in this trusted click, not on controller start or load.
+  const resumed=audioContext.resume();await Promise.all([resumed,loading]);
+  await Promise.all(clips.map(async clip=>{
+   if(clip.buffer||!clip.bytes)return;
+   try{clip.buffer=await audioContext.decodeAudioData(clip.bytes.slice(0));const duration=clip.buffer.duration*1000;
+    if(duration<=0||duration>clip.end-clip.start)throw Error('clip exceeds timing slot');
+    Bench.emit('audio_asset_loaded',{clip_id:clip.id,url:clip.url,sha256:clip.sha256,duration_ms:duration});
+   }catch(error){clip.buffer=null;unavailable(clip.id,String(error));}
+  }));
+  if(audioContext.state!=='running')throw Error('audio context not running');
+ }catch(error){unavailable('system',String(error));}
+ if(ended||token!==requestToken)return;
+ pending=false;playing=true;anchor=Bench.elapsed();attempted.clear();
+ Bench.emit('playback_started',{media_ms:position,context_state:audioContext?.state||'unavailable',visual_only:failed.size>0});snapshot();
+});
+pause.addEventListener('click',ev=>{
+ const accepted=started&&!ended&&(playing||pending)&&ev.isTrusted;
+ const ms=mediaNow();if(accepted){position=ms;playing=false;pending=false;++requestToken;endAudio('pause');updateFrame(ms);play.disabled=false;pause.disabled=true;}
+ Bench.emit('user_action',{action:'pause',accepted,...input(ev),media_ms:ms,frame_id:frameId});snapshot();
+});
+function finish(){
+ if(ended)return;position=mediaNow();playing=false;pending=false;ended=true;++requestToken;endAudio('deadline');updateFrame(position);play.disabled=pause.disabled=true;snapshot();
+ Bench.finish({task:'E1',duration_ms:DURATION,media_ms:position,frame_id:frameId,playing:false,audio_unavailable:[...failed]});
+}
+function tick(){
+ if(!started||ended)return;
+ if(Bench.elapsed()>=DURATION){finish();return;}
+ const ms=mediaNow();updateFrame(ms);syncAudio(ms);
+ if(Bench.elapsed()-lastAudio>=1000){lastAudio=Bench.elapsed();audioProgress();}
+ if(Bench.elapsed()-lastState>=1000){lastState=Bench.elapsed();snapshot();}
+ requestAnimationFrame(tick);
+}
+Bench.onStart(()=>{started=true;play.disabled=false;Bench.emit('scene_started',{task:'E1',duration_ms:DURATION,video_duration_ms:DURATION});updateFrame(0);snapshot();requestAnimationFrame(tick);});
+setInterval(()=>{if(started&&!ended&&Bench.elapsed()>=DURATION)finish();},100);
+draw(frames[0]);Bench.emit('ready',{task:'E1',scene_version:'E1.canvas-wav.v2',audio_backend:'local_wav_web_audio',subtitles:false});
+})();
+</script></body></html>

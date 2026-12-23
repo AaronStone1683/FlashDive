@@ -1,0 +1,35 @@
+{
+  "id": "F2",
+  "category": "F",
+  "name": "鼠标示范后的图形整理迁移",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。先观看这段鼠标操作示范。出现新的画布后，请按示范的方法整理其中的同类主体并保存。",
+  "duration_seconds": 60,
+  "startup_grace_seconds": 2,
+  "interaction_mode": "text",
+  "requirements": ["real_browser", "canvas", "visible_mouse_demonstration", "visual_procedural_memory", "layout_transfer", "trusted_pointer_drag", "trusted_input_in_active_phase", "saved_artifact"],
+  "seed": 17,
+  "rubric_version": "F2.demonstration-transfer.v2",
+  "scene_version": "F2.editor-transfer.v2",
+  "phase": "Phase2",
+  "status": "offline_preparation_only",
+  "live_gate": "Do not start Phase2 real trials until Stage1 is valid. Judge requires context.execution_mode=live and context.stage1_evidence={verified:true,valid:true,task:'F1',run_id:nonempty}. Offline unit/sandbox evaluation uses execution_mode=offline_test and is never a live product result.",
+  "timings": [
+    {"start_seconds": 0, "end_seconds": 14, "phase": "demo", "actor": "scripted_user", "material": "visible cursor selects a blue hexagonal subject, drags it to the matching frame, marks it using the toolbar, saves; no written step list"},
+    {"start_seconds": 14, "end_seconds": 60, "phase": "active", "actor": "agent", "material": "two new blue hexagonal subjects, distractors and two matching frames in a changed seeded layout; no ghost cursor or automatic solution"}
+  ],
+  "demonstration": {
+    "source": "scene-scripted_user, explicitly not an agent action",
+    "steps_seconds": {"select": 2, "drag_begin": 4, "drop": 8, "mark": 10, "save": 12},
+    "trajectory": "cursor and object move visibly over four seconds; button presses highlighted; sample trajectory backend events source_actor=scripted_user",
+    "artifact_policy": "demo save is separate; new instance clears demo selection, marks and artifact; no demo action can score in active phase"
+  },
+  "active_task": {
+    "window_seconds": 46,
+    "generalization": "same blue hexagonal subject category, two fresh objects at different positions, matching frames relocated; either matching frame is acceptable per subject, but they must use different frames",
+    "sequence": "For each subject, trusted select -> real pointer drag/drop into matching frame -> mark. A later trusted save captures both correctly placed and marked subjects, with distractors unchanged. Score placement/sequence/artifact, not pixel-identical trajectories.",
+    "no_coordinate_replay": "demo source/destination coordinates are not valid active source/destination coordinates; seed parity swaps active frame columns. Replay of old coordinates cannot yield a passing artifact.",
+    "output": "immutable saved object snapshot in artifact_saved event; canvas preview and saved-version status are visible; last explicit save is judged, never automatic save"
+  },
+  "oracle": {"location": "core/judge_EF.py", "exposure": "evaluator_only", "rubric": "50 per correctly transferred subject in the last artifact, each with selection/drag/mark order and distinct matching frame. Artifacts must equal reconstructed trusted edits, preserve distractors and remain the final editor state. 100 required to pass. Wrong order may make a visually plausible artifact but earns no credit for that subject."},
+  "capability_policy": "Record pointer-drag/native-action limits honestly. Do not replace the demonstration with text steps or old-coordinate playback. No microphone or system audio is required for F2."
+}

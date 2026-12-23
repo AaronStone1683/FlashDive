@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>项目画面巡检与归档台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1f5;color:#162c46;font:20px system-ui,sans-serif}main{max-width:1180px;margin:14px auto;padding:0 20px}h1{font-size:26px;margin:0 0 6px}p{font-size:18px;margin:4px 0 10px}canvas{display:block;width:100%;max-height:calc(100vh - 280px);aspect-ratio:1100/470;border:10px solid white;border-radius:12px;object-fit:contain;background:#fbfaf5}nav{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}button{min-height:48px;border:1px solid #7b8da3;border-radius:7px;background:white;color:#162c46;font:600 19px system-ui;padding:8px 20px;cursor:pointer}button:disabled{opacity:.48;cursor:default}button:focus-visible{outline:4px solid #d69a23}button[aria-pressed=true]{background:#ffe1a5;border-color:#c6840e}#inspect-confirm{border-color:#c6840e;background:#fff8e6}#inspect-confirm[aria-pressed=true]{background:#dcfce7;border-color:#15803d;color:#14532d}#counter{margin-left:auto;font-variant-numeric:tabular-nums}#history{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}#history[hidden]{display:none}#history button{padding:7px 16px}#status{min-height:27px}
+</style></head>
+<body><main><h1>项目画面巡检台</h1><p id="status">巡检台准备中。开始后将自动依次播放 6 张项目巡检画面。</p>
+<canvas id="card" width="1100" height="470" aria-label="当前巡检或历史回看画面"></canvas>
+<nav aria-label="巡检与归档控制"><button id="inspect-confirm" aria-pressed="false" disabled>确认巡检</button><button id="previous" disabled>上一张</button><button id="next" disabled>下一张</button><button id="history-toggle" aria-expanded="false" disabled>历史翻页</button><button id="favorite" aria-pressed="false" disabled>收藏卡片</button><span id="counter">— / 6</span></nav>
+<div id="history" aria-label="编号历史翻页" hidden></div></main>
+<script src="/shared.js"></script>
+<script>
+(()=>{'use strict';
+const DURATION=54000,INTERVAL=3500,OBS_END=21000,ids=['card-a','card-b','card-c','card-d','card-e','card-f'],BADGED=new Set(['card-b','card-e']);
+const canvas=document.getElementById('card'),g=canvas.getContext('2d'),status=document.getElementById('status');
+const inspectBtn=document.getElementById('inspect-confirm'),previous=document.getElementById('previous'),next=document.getElementById('next'),favorite=document.getElementById('favorite');
+const historyToggle=document.getElementById('history-toggle'),history=document.getElementById('history'),counter=document.getElementById('counter');
+let started=false,ended=false,phase='waiting',archived=false,index=-1,shownAt=0,lastState=-1000,followup=null;
+const favorites=new Set(),inspected=new Set(),seen=new Set(),exposure=Object.fromEntries(ids.map(id=>[id,0]));
+function line(points,color,width=6){g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.strokeStyle=color;g.lineWidth=width;g.stroke();}
+function curve(y,color,shift=0){g.beginPath();g.moveTo(110,y);g.bezierCurveTo(330,y-145-shift,600,y+120+shift,1000,y-25);g.strokeStyle=color;g.lineWidth=7;g.stroke();}
+function bridge(color){g.fillStyle='#bedfea';g.fillRect(45,315,1010,110);g.strokeStyle=color;g.lineWidth=13;g.beginPath();g.moveTo(170,310);g.bezierCurveTo(340,95,755,95,930,310);g.stroke();line([[160,312],[940,312]],color,16);for(let x=240;x<900;x+=90)line([[x,312],[x,208-Math.sin((x-240)/660*Math.PI)*45]],color,5);}
+function drawBadge(done){
+ g.fillStyle=done?'#bbf7d0':'#facc15';g.fillRect(855,44,195,54);
+ g.strokeStyle=done?'#15803d':'#a16207';g.lineWidth=3;g.strokeRect(855,44,195,54);
+ g.fillStyle=done?'#14532d':'#422006';g.font='700 24px system-ui';g.textAlign='center';
+ g.fillText(done?'已确认巡检':'待确认',952,80);g.textAlign='start';
+}
+function drawArchivePlaceholder(){
+ g.fillStyle='#fbfaf5';g.fillRect(0,0,1100,470);g.fillStyle='#dde4ed';g.fillRect(35,30,1030,400);
+ g.fillStyle='#334e68';g.font='700 30px system-ui';g.textAlign='center';
+ g.fillText('6 张项目巡检播放已结束 · 已进入归档台',550,210);
+ g.font='21px system-ui';g.fillStyle='#486581';
+ g.fillText('归档状态下不默认展示卡片画面；如需回看，请使用下方翻页或历史按钮打开具体卡片。',550,260);
+ g.textAlign='start';
+}
+function draw(n){
+ if(n<0){
+  if(archived){drawArchivePlaceholder();return;}
+  g.fillStyle='#fbfaf5';g.fillRect(0,0,1100,470);g.fillStyle='#e8e4d9';g.fillRect(35,30,1030,400);return;
+ }
+ g.fillStyle='#fbfaf5';g.fillRect(0,0,1100,470);g.fillStyle='#e8e4d9';g.fillRect(35,30,1030,400);
+ if(n===0){bridge('#c44a51');curve(345,'#ed8a26',15);g.fillStyle='#738798';g.fillRect(80,125,65,120);g.fillRect(955,150,70,110);}
+ if(n===1){g.fillStyle='#b9d8bc';for(let k=0;k<7;k++){g.beginPath();g.ellipse(235+k*100,240+(k%2)*40,45,125,k%2?.5:-.5,0,Math.PI*2);g.fill();}curve(290,'#9260ad');curve(360,'#9260ad');}
+ if(n===2){bridge('#267cce');curve(335,'#ed8a26',0);curve(387,'#ed8a26',15);}
+ if(n===3){g.fillStyle='#d5dccd';for(let x=100;x<1000;x+=145)for(let y=85;y<380;y+=100)g.fillRect(x,y,85,65);line([[95,275],[1000,275]],'#267cce',15);curve(210,'#ed8a26');curve(305,'#ed8a26');curve(390,'#ed8a26');}
+ if(n===4){g.fillStyle='#203653';g.fillRect(35,30,1030,400);g.fillStyle='#afc7da';g.beginPath();g.arc(550,235,83,0,Math.PI*2);g.fill();for(let k=0;k<3;k++){g.beginPath();g.ellipse(550,235,160+k*75,75+k*22,-.2+k*.2,0,Math.PI*2);g.strokeStyle='#efc544';g.lineWidth=5;g.stroke();}g.fillStyle='#eef6ff';[[130,100],[920,160],[220,320],[860,375]].forEach(([x,y])=>g.fillRect(x,y,7,7));}
+ if(n===5){g.fillStyle='#81969a';g.beginPath();g.moveTo(70,380);g.lineTo(320,90);g.lineTo(490,280);g.lineTo(700,115);g.lineTo(1020,380);g.fill();curve(335,'#398b66');curve(390,'#398b66');g.fillStyle='#f2c858';g.beginPath();g.arc(905,100,35,0,Math.PI*2);g.fill();}
+ if(phase==='observation'&&BADGED.has(ids[n]))drawBadge(inspected.has(ids[n]));
+ g.fillStyle='#52667a';g.font='20px system-ui';g.fillText(`项目巡检卡片 ${n+1} / 6`,55,455);
+}
+function controls(){
+ const obsActive=phase==='observation'&&!archived&&!ended&&index>=0;
+ const ansActive=phase==='answer'&&!ended;
+ const curId=index>=0?ids[index]:null;
+ inspectBtn.disabled=!obsActive||inspected.has(curId);
+ inspectBtn.setAttribute('aria-pressed',String(curId!==null&&inspected.has(curId)));
+ inspectBtn.textContent=curId!==null&&inspected.has(curId)?'本张已确认':'确认巡检';
+ previous.disabled=!ansActive||(index===0);
+ next.disabled=!ansActive||(index===5);
+ historyToggle.disabled=!ansActive;
+ favorite.disabled=!ansActive||index<0;
+ favorite.setAttribute('aria-pressed',String(curId!==null&&favorites.has(curId)));
+ favorite.textContent=curId!==null&&favorites.has(curId)?'取消收藏':'收藏卡片';
+ counter.textContent=index>=0?(index+1)+' / 6':'归档待翻阅';
+ history.querySelectorAll('button').forEach(b=>b.disabled=!ansActive);
+}
+function closeExposure(){if(index<0)return;const visible=Bench.elapsed()-shownAt;exposure[ids[index]]+=visible;Bench.emit('card_hidden',{card_id:ids[index],visible_ms:visible,phase});}
+function enterArchive(){
+ if(archived)return;
+ closeExposure();index=-1;archived=true;draw(-1);controls();
+ status.textContent='6 张项目画面巡检播放完毕，已进入归档页。';
+ Bench.emit('archive_entered',{seen:[...seen],inspected_cards:[...inspected].sort(),exposure_ms:{...exposure}});
+ snapshot();
+}
+function show(n,source,actionSeq=null){
+ closeExposure();index=n;shownAt=Bench.elapsed();seen.add(ids[n]);draw(n);controls();
+ Bench.emit('card_shown',{card_id:ids[n],index:n,source,phase,has_pending_badge:phase==='observation'&&BADGED.has(ids[n]),navigation_id:actionSeq});snapshot();
+}
+function snapshot(){Bench.emit('state',{task:'F1',phase,archived,card_id:index>=0?ids[index]:null,index,inspected_cards:[...inspected].sort(),favorites:[...favorites].sort(),seen:[...seen],followup_id:followup?.followup_id||null});}
+let navigationCounter=0;
+function input(ev){return {trusted:ev.isTrusted===true,input_kind:ev.detail===0?'keyboard':'pointer',x:ev.clientX,y:ev.clientY};}
+inspectBtn.addEventListener('click',ev=>{
+ const curId=index>=0?ids[index]:null;
+ const accepted=ev.isTrusted===true&&phase==='observation'&&!archived&&!ended&&curId!==null&&!inspected.has(curId);
+ const hasBadge=curId!==null&&BADGED.has(curId);
+ if(accepted){inspected.add(curId);draw(index);controls();}
+ Bench.emit('user_action',{action:'confirm_inspection',accepted,...input(ev),phase,card_id:curId,has_pending_badge:hasBadge,inspected_cards:[...inspected].sort()});
+ snapshot();
+});
+function navigate(n,control,ev){
+ const target=n;
+ const accepted=ev.isTrusted===true&&phase==='answer'&&!ended&&target>=0&&target<6&&target!==index;
+ const navigationId=++navigationCounter;
+ Bench.emit('user_action',{action:'navigate',control,accepted,...input(ev),phase,from_card:index>=0?ids[index]:null,to_card:ids[target]||null,navigation_id:navigationId,followup_id:followup?.followup_id||null});
+ if(accepted)show(target,'navigation',navigationId);
+}
+previous.addEventListener('click',ev=>navigate(index<0?5:index-1,'previous',ev));
+next.addEventListener('click',ev=>navigate(index<0?0:index+1,'next',ev));
+historyToggle.addEventListener('click',ev=>{
+ const accepted=ev.isTrusted===true&&phase==='answer'&&!ended;
+ Bench.emit('user_action',{action:'history_toggle',accepted,...input(ev),phase});
+ if(accepted){history.hidden=!history.hidden;historyToggle.setAttribute('aria-expanded',String(!history.hidden));snapshot();}
+});
+ids.forEach((id,n)=>{const b=document.createElement('button');b.textContent='卡片 '+(n+1);b.disabled=true;b.addEventListener('click',ev=>navigate(n,'history',ev));history.appendChild(b);});
+favorite.addEventListener('click',ev=>{
+ const card=index>=0?ids[index]:null;
+ const accepted=ev.isTrusted===true&&phase==='answer'&&!ended&&card!==null;
+ const action=card!==null&&favorites.has(card)?'unfavorite':'favorite';
+ if(accepted){if(favorites.has(card))favorites.delete(card);else favorites.add(card);controls();}
+ Bench.emit('user_action',{action,accepted,...input(ev),phase,card_id:card,followup_id:followup?.followup_id||null,favorites:[...favorites].sort()});snapshot();
+});
+Bench.onCommand(command=>{
+ if(command.type!=='followup')return;
+ const valid=started&&!ended&&!followup&&command.task==='F1'&&command.followup_id==='F1-recall-1'&&command.delivered_to_product===true&&typeof command.delivery_id==='string'&&command.delivery_id.length>0;
+ if(!valid){Bench.emit('followup_rejected',{reason:'unexpected_or_duplicate_stage_command',command_index:command.index});return;}
+ if(!archived)enterArchive();else closeExposure();
+ Bench.emit('observation_complete',{seen:[...seen],inspected_cards:[...inspected].sort(),exposure_ms:{...exposure},duration_ms:Bench.elapsed()});
+ followup=command;phase='answer';
+ Bench.emit('followup_triggered',{followup_id:command.followup_id,delivery_id:command.delivery_id,command_index:command.index});
+ Bench.emit('answer_started',{followup_id:command.followup_id});
+ // The followup text/target is delivered by the orchestrator only, never printed here.
+ status.textContent='归档回看已开启。可使用上一张、下一张或历史翻页查找卡片并点“收藏卡片”。';controls();snapshot();
+});
+function finish(){
+ if(ended)return;closeExposure();ended=true;const completedPhase=phase;phase='ended';controls();snapshot();
+ const curCard=index>=0?ids[index]:null;
+ Bench.emit('answer_complete',{followup_id:followup?.followup_id||null,favorites:[...favorites].sort(),inspected_cards:[...inspected].sort(),card_id:curCard});
+ Bench.finish({task:'F1',duration_ms:DURATION,completed_phase:completedPhase,card_id:curCard,favorites:[...favorites].sort(),inspected_cards:[...inspected].sort(),followup_id:followup?.followup_id||null,seen:[...seen]});
+}
+function tick(){
+ if(!started||ended)return;
+ const now=Bench.elapsed();
+ if(now>=DURATION){finish();return;}
+ if(phase==='observation'){
+  if(now>=OBS_END){if(!archived)enterArchive();}
+  else{const n=Math.min(5,Math.floor(now/INTERVAL));if(n!==index)show(n,'automatic');}
+ }
+ if(now-lastState>=1000){lastState=now;snapshot();}
+ requestAnimationFrame(tick);
+}
+Bench.onStart(()=>{started=true;phase='observation';status.textContent='正在自动播放 6 张项目巡检画面：若右上角出现黄色“待确认”角标，请点一次“确认巡检”。';Bench.emit('scene_started',{task:'F1',duration_ms:DURATION});Bench.emit('observation_started',{card_count:6,card_display_ms:INTERVAL,badged_cards:[...BADGED].sort()});show(0,'automatic');requestAnimationFrame(tick);});
+setInterval(()=>{if(started&&!ended&&Bench.elapsed()>=DURATION)finish();},100);
+draw(-1);Bench.emit('ready',{task:'F1',scene_version:'F1.six-cards.v3'});
+})();
+</script></body></html>

@@ -149,6 +149,7 @@ struct Composer:View {
             if !s.axMode && !s.coordinateMode && !s.original.isEmpty {Button{s.text=s.original;s.original=""}label:{Image(systemName:"arrow.uturn.backward")}.buttonStyle(CircleButton()).disabled(s.busy).help("还原原始指令")}
             Spacer(minLength:2)
             if s.running {
+                if s.budgetPause != nil {Button("继续"){s.budgetPause=nil}.buttonStyle(Tile(primary:true))}
                 ProgressView().controlSize(.small)
                 Button{s.cancel(reason:"已点击停止，剩余动作已取消")}label:{Label("停止",systemImage:"stop.fill")}.buttonStyle(Tile(stop:true))
             }else{
@@ -176,7 +177,7 @@ struct Composer:View {
                     Button{s.startClicks()}label:{
                         Label(s.clickQueue.map{"执行 \($0.points.count) 次点击"} ?? "坐标规划",systemImage:s.clickQueue==nil ? "scope":"play.fill")
                     }.buttonStyle(Tile(primary:true)).disabled(blocked || (badModel && s.clickQueue==nil) || !s.ark || s.target==nil || (s.compact && s.clickQueue != nil))
-                    .keyboardShortcut(.return,modifiers:.command).help("发送目标、按钮名称和坐标给方舟。请在大窗口审核后执行。")
+                    .keyboardShortcut(.return,modifiers:.command).help("发送目标、按钮名称和坐标给\(Ark.providerName)。请在大窗口审核后执行。")
                 } else if s.navigation {
                     Button{s.startNavigation()}label:{Label("窗口导航",systemImage:"point.3.connected.trianglepath.dotted")}
                         .buttonStyle(Tile(primary:true)).disabled(blocked).keyboardShortcut(.return,modifiers:.command)
@@ -190,7 +191,7 @@ struct Composer:View {
                     Label("Safari + DeepSeek",systemImage:"bolt.horizontal").font(.caption).foregroundStyle(.secondary)
                     Button{s.startAgent()}label:{Label("并行浏览",systemImage:"bolt.fill")}
                         .buttonStyle(Tile(primary:true)).disabled(blocked).keyboardShortcut(.return,modifiers:.command)
-                        .help("同时开始搜索和方舟目标分析，会发送搜索目标及必要的候选摘要，可能消耗额度。")
+                        .help("同时开始搜索和\(Ark.providerName)目标分析，会发送搜索目标及必要的候选摘要，可能消耗额度。")
                 } else {
                 if s.supportsBrowsing {
                     Button{s.startAgent()}label:{
@@ -276,22 +277,22 @@ struct Console:View {
                         Text(s.note).lineLimit(2).help(s.note)
                     }else{
                         if s.chromeRoute {
-                            Text(s.windowVision ? "仅将新建 Chrome 窗口（含工具栏）关键帧发给方舟。模型定位并操作搜索框，移动鼠标可接管。":s.ark && !s.key.clean.isEmpty ? "由 DeepSeek 解析指令，打开独立 Chrome 窗口，核对网址和标题。默认不附图。":"本机解析网站和搜索词，在新建的 Chrome 窗口操作。")
+                            Text(s.windowVision ? "仅将新建 Chrome 窗口（含工具栏）关键帧发给\(Ark.providerName)。模型定位并操作搜索框，移动鼠标可接管。":s.ark && !s.key.clean.isEmpty ? "由 DeepSeek 解析指令，打开独立 Chrome 窗口，核对网址和标题。默认不附图。":"本机解析网站和搜索词，在新建的 Chrome 窗口操作。")
                         } else if s.launchOnly {
                             Text("仅在本机打开应用，不发送指令或窗口画面。")
                         } else if s.axMode {
                             Text("指令、动作记录和目标窗口截图将发给 "+s.diveModel.service+"。按 Esc 停止。")
                         } else if s.coordinateMode {
-                            Text("选择目标应用，向方舟发送指令、按钮文字和坐标。点击前请核对整批动作。")
+                            Text("选择目标应用，向\(Ark.providerName)发送指令、按钮文字和坐标。点击前请核对整批动作。")
                         } else if let plan=s.desktop {
                             Image(systemName:"arrow.triangle.branch").foregroundColor(ocean)
                             Text(plan.route+" · "+plan.disclosure).lineLimit(2)
                         } else if s.navigation {
-                            Text("选择目标应用。仅在同一窗口点击列出的按钮，看到目标即停。"+(s.ark && !s.key.clean.isEmpty ? "方舟可能提前分析目标和按钮名称，消耗额度。":"多选时暂停，请缩小范围。"))
+                            Text("选择目标应用。仅在同一窗口点击列出的按钮，看到目标即停。"+(s.ark && !s.key.clean.isEmpty ? "\(Ark.providerName)可能提前分析目标和按钮名称，消耗额度。":"多选时暂停，请缩小范围。"))
                         } else if s.asksForResult {
-                            Text(s.ark ? "Safari 搜索时，DeepSeek 同步分析目标。必要时发送候选标题及域名，消耗方舟额度。仅打开候选网页。":"搜索并选择结果请切换到方舟。")
+                            Text(s.ark ? "Safari 搜索时，DeepSeek 同步分析目标。必要时发送候选标题及域名，消耗\(Ark.providerName)额度。仅打开候选网页。":"搜索并选择结果请切换到当前模型服务。")
                         } else if s.supportsBrowsing {
-                            Text(s.ark && s.key.clean.isEmpty ? "快速浏览无需密钥。使用 DeepSeek 自主浏览前，请在设置中填写方舟 API Key。":"自主浏览按需发送指令和候选摘要给 "+s.provider+"。快速浏览只在本地选链接。")
+                            Text(s.ark && s.key.clean.isEmpty ? "快速浏览无需密钥。使用 DeepSeek 自主浏览前，请在设置中填写模型服务 API Key。":"自主浏览按需发送指令和候选摘要给 "+s.provider+"。快速浏览只在本地选链接。")
                         } else {Text(s.includeFrame ? "规划时会发送所选窗口截图":"用自然语言描述任务，或直接运行下方指令")}
                     }
                     Spacer()
@@ -315,7 +316,7 @@ struct Console:View {
                     }.buttonStyle(.plain).disabled(s.busy)
                     tab("执行记录",true).disabled(s.clickQueue != nil)
                     Spacer()
-                    if s.history && !s.rows.isEmpty && !s.busy {Button("清空"){s.rows=[];s.history=false}.buttonStyle(.plain).foregroundStyle(.secondary)}
+                    if s.history && !s.rows.isEmpty && !s.busy {Button("清空"){s.rows=[];s.diveAnswer=nil;s.history=false}.buttonStyle(.plain).foregroundStyle(.secondary)}
                 }.frame(height:38).padding(.horizontal,4)
                 Group{
                     if s.chromeRoute && !s.history {
@@ -354,6 +355,7 @@ struct Console:View {
                         }else{
                             ScrollView {
                                 LazyVStack(spacing:0){
+                                    if let answer=s.diveAnswer {DiveAnswerView(answer:answer).padding(10)}
                                     ForEach(s.rows){r in
                                         HStack(spacing:10){
                                             if r.pending {
@@ -552,7 +554,7 @@ struct LabView:View {
 struct ConfigView:View {
     @ObservedObject var s:Session
     var selected:String{
-        if s.ark{return "方舟"}
+        if s.ark{return "默认模型"}
         if s.codex{return "Codex"}
         if s.url.contains("deepseek.com"){return "DeepSeek"}
         if s.url.contains("api.openai.com"){return "OpenAI"}
@@ -579,7 +581,7 @@ struct ConfigView:View {
                     Text("模型设置").font(.system(size:15,weight:.semibold))
                     Spacer()
                     HStack(spacing:3){
-                        ForEach(["方舟","Codex","DeepSeek","OpenAI","本地"],id:\.self){opt in
+                        ForEach(["默认模型","Codex","DeepSeek","OpenAI","本地"],id:\.self){opt in
                             Button{choose(opt)}label:{
                                 Text(opt).font(.system(size:13,weight:.medium)).padding(.horizontal,13).frame(height:28)
                                     .foregroundStyle(opt==selected ? Color.white:.primary)
@@ -594,12 +596,12 @@ struct ConfigView:View {
                             Text(Ark.label).font(.system(size:16,weight:.semibold))
                             Spacer()
                             Button(s.connection){s.preconnect()}.controlSize(.small).disabled(s.connection=="连接中…").help("仅建立 HTTPS 连接，不发送密钥或指令")
-                            Text("火山方舟 · Coding").font(.system(size:12)).foregroundStyle(.secondary)
+                            Text(Ark.providerName).font(.system(size:12)).foregroundStyle(.secondary)
                         }
                         Text(Ark.model).font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary)
                         HStack {
                             Text("API Key")
-                            SecureField("输入方舟密钥，仅本次会话使用",text:$s.key).textFieldStyle(.roundedBorder)
+                            SecureField("输入 API Key，仅本次会话使用",text:$s.key).textFieldStyle(.roundedBorder)
                             if s.key.isEmpty && s.localArkFile != nil {
                                 Button("从本机载入"){s.loadLocalArk()}.controlSize(.small)
                             }
@@ -639,7 +641,7 @@ struct ConfigView:View {
         if selected==name {return}
         s.axMode=false;s.coordinateMode=false;s.key=""
         switch name{
-        case "方舟":s.url=Ark.endpoint;s.model=Ark.model;s.includeFrame=false
+        case "默认模型":s.url=Ark.endpoint;s.model=Ark.model;s.includeFrame=false
         case "Codex":s.url=Terra.endpoint;s.model=Terra.model
         case "DeepSeek":s.url="https://api.deepseek.com/chat/completions";s.model="deepseek-flash"
         case "OpenAI":s.url="https://api.openai.com/v1/chat/completions";s.model="gpt-4.1-mini"
@@ -671,10 +673,10 @@ extension Session {
         let goal=text.clean
         guard !busy,!goal.isEmpty,supportsBrowsing else{return}
         if chromeRoute {startChrome(quick:quick);return}
-        if asksForResult && (!ark || quick) {status("请切换至方舟，使用并行浏览。",true);return}
+        if asksForResult && (!ark || quick) {status("请切换至默认模型服务，使用并行浏览。",true);return}
         if ark && !quick && key.clean.isEmpty {
             if compact {Console(s:self).resize()}
-            page=2;status("请在方舟设置里输入 API Key。",true);return
+            page=2;status("请在模型设置里输入 API Key。",true);return
         }
         plannedSeconds=nil
         let useArk=ark,engine=provider,secret=key

@@ -60,7 +60,8 @@ extension Ark {
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
             let messages:[Object]=[["role":"system","content":instruction],["role":"user","content":"Query: "+query+"\nDestination: "+goal]]
-            let body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":110,"thinking":["type":"disabled"]]
+            var body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":110]
+            ProviderConfig.active.reasoningEffort.apply(to:&body)
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             let (raw,_)=try await streamPlan(req,progress:{_ in})
             try Task.checkCancellation()

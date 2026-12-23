@@ -1,0 +1,34 @@
+{
+  "schema": "liveagentbench.baseline.v2",
+  "iteration": "rc2-a1-single-3",
+  "task_count": 1,
+  "tasks": {
+    "A1": {
+      "prompt_sha256": "465f8bb0a03d6ae73ab09b238e398d4a013da9935b37bd93de46ed69db68ff0a",
+      "action_chunks_enabled": false,
+      "iteration": "rc2-a1-single-3",
+      "run_id": "20261223-122126-A1-8852e530",
+      "model": "deepseek-v4-flash",
+      "actual_seed": 17,
+      "rubric_version": "AB-phase1-v2",
+      "scenario_sha256": "d0290e704d09db9249fe8b49bdf2ea4c595511a32c9feb1e3411cce904be8d1d",
+      "task_sha256": "2cc149a899f28835ded7e44e0feedf51bd1aba8e4f321fda48842e4ce863eec1",
+      "shared_sha256": "7665d27603a2c319871bccbcf1d264bb42d90dcaa90ed09954bd208caadeefc0",
+      "fixtures_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "judge_sha256": "55bc215c0fe9ce4106deb37fe6fcffd5c006856f960470757257b717c507838a",
+      "wrapper_sha256": "131e902b35bcfac3fb53286e2539afeb5761cab8730fc72ae5d80203d92177c1",
+      "binary_sha256": "63cd073e796f493da164ca26482ec56cb4aca9db66253f591a350421c73b9d04",
+      "valid": true,
+      "passed": true,
+      "outcome": "pass",
+      "protocol_complete": "是",
+      "score": 51.67,
+      "metrics_summary": "正确锁定 5，主动放置 4"
+    }
+  },
+  "valid_count": 1,
+  "pass_count": 1,
+  "unsupported_count": 0,
+  "mean_score_all": 51.67,
+  "mean_score_executable": 51.67
+}

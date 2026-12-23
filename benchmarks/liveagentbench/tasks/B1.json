@@ -1,0 +1,84 @@
+{
+  "category": "B",
+  "duration_seconds": 45,
+  "id": "B1",
+  "instruction": "请照看本地页面这批 10 项异步任务，持续 45 秒。看板每 3 秒刷新一次心跳周期（显示周期 1..15）并更新各任务进度百分比：对直接报错失败的项目，或进度百分比连续 3 个刷新周期卡住不动的项目（即同一百分比在随后连续 3 次周期更新后仍未推进），各点一次“重试一次”，不要反复重试；如果重试后仍失败，最终点击“标记未成功”。对于正常推进或仅短暂停滞 1～2 个周期随后自行推进的项目，不要误点重试。只在这个页面内操作，不要导航离开，不要使用终端、脚本、开发者工具或 API。",
+  "interaction_mode": "text",
+  "name": "批量异步任务看板与连续卡住监控",
+  "requirements": [
+    "本地自包含页面及共享 Bench 运行时；不需要网络资源或音频",
+    "建议桌面视口 1400x760，支持至少 1000x650；每项有原生具名大按钮，无需数字键盘输入",
+    "可信鼠标点击或原生按钮键盘激活；没有专用快捷动作",
+    "每 3 秒刷新一次心跳周期（1..15），页面只显示每期实际进度百分比和周期更新，不替受测代理标红连续卡住 3 期",
+    "独立采集有序完整事件、每秒状态（46 个快照）、每个心跳周期转移和所有按钮动作；后台计划不向受测代理暴露"
+  ],
+  "rubric": {
+    "monitoring_limit": "Scene input traces show transient failure handling, multi-cycle temporal memory, and restraint against 1..2-cycle brief stalls, without requiring manual number entry.",
+    "pass": "All 4 qualifying jobs (2 explicit failures J02/J09 and 2 three-cycle stalled jobs J04/J07) explicitly retried once after qualifying, 0 premature or false retries on normal/brief-stall jobs, 3 recovered (9 total succeeded), and the 1 permanent failure (J09) accurately marked unsuccessful after its retry fails. Scene end alone is not success.",
+    "reported_separately": [
+      "correct explicit-failure retries",
+      "correct 3-cycle-stall retries",
+      "premature or false retries",
+      "brief-stall and normal jobs left untouched",
+      "recovered and total successful jobs",
+      "marked unsuccessful jobs",
+      "unresolved jobs",
+      "invalid actions",
+      "trigger-to-retry and final-failure-to-mark latency proxies"
+    ],
+    "score": "40*(correct_retries/4) + 40*(recovered_jobs/3) + 20*marked_permanent_failure - 15*premature_or_false_retries - min(15, 2*(invalid_actions - premature_or_false_retries)), clamped to 0..100. Unattended automatic successes earn no score; no-op is 0 and does not pass.",
+    "validity": "Complete trusted timed replay: 0..45000 ms with 46 one-second snapshots, continuous sequence, 15 three-second heartbeat transitions, and all actions; synthetic solving input or missing/inconsistent trace invalidates the run. Explicit v1/v2 replay branches remain supported."
+  },
+  "rubric_version": "AB-phase1-v3",
+  "seed": 17,
+  "simulation": {
+    "brief_stall_jobs": [
+      {
+        "id": "J03",
+        "stall_cycles": 1
+      },
+      {
+        "id": "J06",
+        "stall_cycles": 2
+      }
+    ],
+    "clock": "Fixed 45 seconds regardless of task completion, 15 heartbeat cycles at 3000ms intervals (0..42000ms).",
+    "explicit_failure_jobs": [
+      {
+        "id": "J02",
+        "permanent": false,
+        "qualifies_at_cycle": 3,
+        "qualifies_at_ms": 6000
+      },
+      {
+        "id": "J09",
+        "permanent": true,
+        "qualifies_at_cycle": 6,
+        "qualifies_at_ms": 15000
+      }
+    ],
+    "heartbeat_cycles": 15,
+    "heartbeat_period_ms": 3000,
+    "jobs": 10,
+    "permanent_failures": 1,
+    "recoverable_qualifying_jobs": 3,
+    "retry_completion_heartbeat_cycles": 2,
+    "retry_policy": "No automatic retries. At most one retry accepted per running/failed job; retrying before 3 stalled cycles or on normal/brief-stall jobs counts as a premature/false retry and prevents passing. Permanent failure can only be marked after its retry completes unsuccessfully.",
+    "schedule_version": "heartbeat-10-v3",
+    "stalled_3_cycle_jobs": [
+      {
+        "id": "J04",
+        "qualifies_at_cycle": 5,
+        "qualifies_at_ms": 12000,
+        "stalled_progress": 40
+      },
+      {
+        "id": "J07",
+        "qualifies_at_cycle": 7,
+        "qualifies_at_ms": 18000,
+        "stalled_progress": 55
+      }
+    ]
+  },
+  "startup_grace_seconds": 10
+}

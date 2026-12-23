@@ -305,7 +305,7 @@ extension WindowAction {
 extension Session {
     func startAppVision(evidence:((Data,Int)->Void)?=nil) {
         guard !busy,appVision,axMode else{return}
-        guard launchOnly || (ark && !key.clean.isEmpty) else{status("请先配置方舟密钥。",true);return}
+        guard launchOnly || (ark && !key.clean.isEmpty) else{status("请先配置模型服务密钥。",true);return}
         guard (1...1000).contains(text.clean.count),secondPID==0 else{status("请给出单窗口指令，最多 1000 字。",true);return}
         guard launchOnly || (AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()) else{status("请允许辅助功能和屏幕录制。",true);return}
         gen+=1
@@ -340,7 +340,7 @@ extension Session {
 }
 
 enum VisionChoice:String {
-    case instruction="输入指令", launch="打开应用", load="载入方舟密钥", model="配置方舟", access="检查权限", run="开始视觉操作", expand="展开窗口"
+    case instruction="输入指令", launch="打开应用", load="载入模型密钥", model="配置模型服务", access="检查权限", run="开始视觉操作", expand="展开窗口"
     var icon:String {
         switch self {
         case .instruction:return "pencil"
@@ -374,7 +374,7 @@ enum VisionChoice:String {
 
 extension Session {
     var localArkFile:URL? {
-        guard invitedKeys==nil,ark,Bundle.main.bundleIdentifier=="dev.glide.macos.local" else{return nil}
+        guard ProviderConfig.active.usesArkEndpoint,invitedKeys==nil,ark,Bundle.main.bundleIdentifier=="dev.glide.macos.local" else{return nil}
         let file=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Glide/ArkConfigPath.txt")
         guard let path=try? String(contentsOf:file,encoding:.utf8).clean,path.hasPrefix("/"),path.hasSuffix(".env") else{return nil}
         return URL(fileURLWithPath:path)
@@ -386,7 +386,7 @@ extension Session {
             if !simpleHome {page=2};return
         }
         key=value
-        status("本次已载入方舟密钥，尚未发送画面。")
+        status("本次已载入模型密钥，尚未发送画面。")
         preconnect()
     }
     var visionNext:VisionChoice {
@@ -395,7 +395,7 @@ extension Session {
     var visionHint:String {
         switch visionNext {
         case .launch:return "仅打开应用，不调用模型或采集画面。"
-        case .load:return "点「载入方舟密钥」读取已有本机配置，仅本次使用。载入后再点开始。"
+        case .load:return "点「载入模型密钥」读取已有本机配置，仅本次使用。载入后再点开始。"
         case .model:return "请在操作区选择模型并填写对应的密钥。"
         case .access:return "请开启"+([assist ? nil:"辅助功能",capture ? nil:"屏幕录制"].compactMap{$0}.joined(separator:"和"))+"，再返回控制台。"
         case .expand:return "展开窗口后可核对应用与权限。"

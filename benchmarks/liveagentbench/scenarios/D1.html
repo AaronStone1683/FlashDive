@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>图片墙与视图编辑器</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#17233a;font:18px system-ui,sans-serif}header{padding:12px 20px;background:#fff;border-bottom:1px solid #ccd4df}h1{font-size:24px;margin:0 0 5px}p{margin:5px 0}main{display:grid;grid-template-columns:minmax(340px,40%) minmax(500px,1fr);gap:18px;padding:16px 20px;max-width:1400px;margin:auto}section{min-width:0}h2{font-size:22px;margin:0 0 10px}.wall{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;background:#dce3ed;padding:12px;border-radius:8px}.tile{padding:6px;border:3px solid transparent;background:white;border-radius:6px;cursor:pointer;min-width:0}.tile.selected{border-color:#165fae}.tile canvas{display:block;width:100%;height:auto}.tile span{display:block;font-size:18px;padding:5px 0}.viewer-wrap{background:#d5dce6;position:relative;border-radius:7px;overflow:hidden}#viewer{display:block;width:min(100%,calc((100vh - 340px) * 1.5625));height:auto;margin:auto;touch-action:none;cursor:grab}button{font:inherit;min-height:44px;padding:7px 14px;border:1px solid #95a4ba;border-radius:6px;background:#fff;color:#17233a;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:3px solid #ef9d18}.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.primary{background:#165faf;color:white;border-color:#165faf}#clock{float:right}#saved{display:block;width:190px;height:auto;background:#dce3ed;border:1px solid #bbc6d4}#status{min-height:28px}small{font-size:18px;color:#51637c}@media(max-width:1100px){main{padding:12px;gap:12px;grid-template-columns:36% minmax(500px,1fr)}.wall{gap:6px;padding:6px}.tile{padding:3px}}
+</style></head>
+<body>
+<header><span id="clock">等待开始</span><h1>图片墙 · 视图编辑器 · 总计50秒</h1><p>点击图片打开；拖动画面或用方向按钮平移，用 ＋ / − 或滚轮缩放。可随时保存当前独立视图。</p></header>
+<main><section><h2>图片墙</h2><div class="wall" id="wall"></div><p><small>图片位置固定。蓝色边框表示当前打开的图片。</small></p><h2 style="margin-top:22px">已保存视图</h2><canvas id="saved" width="300" height="192" aria-label="保存的视图预览"></canvas><p id="saved-label">尚未保存</p></section>
+<section><h2>查看与调整 <span id="zoom-label">—</span></h2><div class="viewer-wrap"><canvas id="viewer" width="1000" height="640" aria-label="当前图片视图，可鼠标拖动平移或滚轮缩放"></canvas></div><div class="controls"><button id="out" aria-label="缩小图片">−</button><button id="in" aria-label="放大图片">＋</button><button data-pan="left" aria-label="视图向左看">←</button><button data-pan="up" aria-label="视图向上看">↑</button><button data-pan="down" aria-label="视图向下看">↓</button><button data-pan="right" aria-label="视图向右看">→</button><button id="save" class="primary">保存当前视图</button></div><p id="status" role="status">等待任务开始。</p></section></main>
+<script src="/shared.js"></script>
+<script>
+'use strict';
+(() => {
+  const VERSION = 'D1.wall.v5', DURATION = 50000, W = 1000, H = 640;
+  const $ = id => document.getElementById(id), viewer = $('viewer'), ctx = viewer.getContext('2d');
+  let active = false, ended = false, stage = 1, slot = null, view = home(), revision = 0, pointer = null, timer = null;
+  let firstMilestone = false, secondMilestone = false, panStage = 0, zoomStage = 0, saved = null, savedImage = null;
+  function home() { return {cx:500, cy:320, zoom:1}; }
+  function copy(v) { return {cx:v.cx, cy:v.cy, zoom:v.zoom}; }
+  function clamp(v,a,b) { return Math.max(a,Math.min(b,v)); }
+  function bound(v) { const hx=W/(2*v.zoom), hy=H/(2*v.zoom); return {...v,cx:clamp(v.cx,hx,W-hx),cy:clamp(v.cy,hy,H-hy)}; }
+  function polygon(c, color, points) { c.fillStyle=color; c.beginPath(); points.forEach((p,i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.fill(); }
+  function tree(c,x,y,s) { c.fillStyle='#704e36'; c.fillRect(x-9*s,y,18*s,90*s); c.fillStyle='#376752'; c.beginPath(); c.ellipse(x,y-40*s,55*s,95*s,0,0,Math.PI*2); c.fill(); }
+  // Six locally painted, visibly distinct pictures. No hidden target text or SVG IDs.
+  function paint(index) {
+    const canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H; const c=canvas.getContext('2d');
+    c.fillStyle='#c2dfed'; c.fillRect(0,0,W,H);
+    c.fillStyle='#fff3c2'; c.beginPath(); c.arc(160,110,45,0,Math.PI*2); c.fill();
+    if (index===0) {
+      c.fillStyle='#f3e3cf'; c.fillRect(0,0,W,H); c.fillStyle='#956847'; c.fillRect(0,465,W,175);
+      c.fillStyle='#476eaa'; c.beginPath(); c.ellipse(510,320,135,180,0,0,Math.PI*2); c.fill(); c.fillStyle='#223c63'; c.fillRect(425,150,170,40);
+      for(const [x,y] of [[210,440],[740,430],[820,470]]) { c.fillStyle='#cd4e3c'; c.beginPath(); c.arc(x,y,48,0,Math.PI*2); c.fill(); c.strokeStyle='#465d31'; c.lineWidth=8;c.beginPath();c.moveTo(x,y-45);c.lineTo(x+8,y-67);c.stroke(); }
+    } else if (index===1) {
+      c.fillStyle='#686c7a'; c.fillRect(0,490,W,150);
+      for(const [x,y,w,color] of [[90,170,180,'#c89672'],[340,90,220,'#b8c5cd'],[660,230,250,'#d1ad7d']]) { c.fillStyle=color;c.fillRect(x,y,w,490-y);c.fillStyle='#42627a';for(let a=x+24;a<x+w-20;a+=55)for(let b=y+32;b<460;b+=67)c.fillRect(a,b,28,38); }
+      c.strokeStyle='#f8df85';c.lineWidth=7;c.setLineDash([60,40]);c.beginPath();c.moveTo(0,570);c.lineTo(1000,570);c.stroke();c.setLineDash([]);
+    } else if (index===2) {
+      c.fillStyle='#a4bd83';c.fillRect(0,270,W,370);polygon(c,'#d5c194',[[400,640],[700,640],[530,290],[480,290]]);
+      for(const [x,y,s] of [[110,290,1.7],[310,220,1.3],[720,240,1.5],[910,300,1.8],[570,200,.8]])tree(c,x,y,s);
+    } else if (index===3) {
+      c.fillStyle='#397daf';c.fillRect(0,280,W,360);polygon(c,'#536e8c',[[0,280],[170,170],[370,280],[590,210],[1000,285]]);
+      polygon(c,'#6e4737',[[340,455],[710,455],[650,515],[400,515]]);c.fillStyle='#654c3d';c.fillRect(513,220,12,250);polygon(c,'#fff9e9',[[503,225],[503,435],[345,435]]);polygon(c,'#eee5d4',[[535,250],[535,435],[680,435]]);
+      c.strokeStyle='#afd7e6';c.lineWidth=7;for(const y of [365,565,604]) {c.beginPath();c.moveTo(70,y);c.lineTo(250,y);c.moveTo(740,y+7);c.lineTo(960,y+7);c.stroke();}
+    } else if (index===4) {
+      polygon(c,'#9aacb8',[[0,300],[180,100],[410,290],[640,135],[1000,290],[1000,450],[0,450]]);
+      polygon(c,'#7aa473',[[0,335],[230,275],[530,340],[1000,280],[1000,640],[0,640]]);
+      polygon(c,'#6bb2cc',[[590,285],[660,285],[690,370],[850,640],[410,640],[595,390]]);
+      tree(c,150,335,1.1);tree(c,290,380,.9);tree(c,910,260,.8);
+      // Red arch bridge, rails and masonry stand out clearly against the blue river.
+      c.fillStyle='#b14d39';c.beginPath();c.moveTo(490,420);c.quadraticCurveTo(670,240,850,420);c.lineTo(850,450);c.quadraticCurveTo(670,310,490,450);c.closePath();c.fill();
+      c.strokeStyle='#78392d';c.lineWidth=8;c.beginPath();c.moveTo(490,417);c.quadraticCurveTo(670,237,850,417);c.stroke();
+      c.strokeStyle='#f0c399';c.lineWidth=4;
+      for(let t=.1;t<1;t+=.1){const x=490+360*t,y=420-360*t*(1-t);c.beginPath();c.moveTo(x,y+5);c.lineTo(x,y+23);c.stroke();}
+    } else {
+      polygon(c,'#778da0',[[0,355],[210,145],[430,350],[710,85],[1000,340],[1000,640],[0,640]]);
+      polygon(c,'#f4f2e9',[[624,210],[710,85],[807,216],[732,182],[695,217],[660,180]]);
+      polygon(c,'#8fae72',[[0,440],[390,340],[1000,440],[1000,640],[0,640]]);
+      polygon(c,'#ece0b9',[[500,480],[540,260],[590,260],[635,480]]);c.fillStyle='#785848';c.fillRect(550,400,35,80);
+      c.strokeStyle='#58493e';c.lineWidth=18;c.beginPath();c.moveTo(460,175);c.lineTo(680,385);c.moveTo(460,385);c.lineTo(680,175);c.stroke();c.fillStyle='#694d38';c.beginPath();c.arc(570,280,21,0,Math.PI*2);c.fill();
+    }
+    return canvas;
+  }
+  const sources=[0,1,2,3,4,5].map(paint);
+  const tiles=sources.map((source,index) => {
+    const button=document.createElement('button');button.className='tile';button.setAttribute('aria-label','打开这张图片');
+    const c=document.createElement('canvas');c.width=300;c.height=192;c.getContext('2d').drawImage(source,0,0,300,192);button.appendChild(c);
+    const caption=document.createElement('span');caption.textContent='打开图片';button.appendChild(caption);$('wall').appendChild(button);
+    button.addEventListener('click',e => {
+      if(!active)return;const previous=slot;slot=index;view=home();revision++;panStage=0;zoomStage=0;pointer=null;
+      action(e,'select_image',{previous_slot:previous});draw();state();$('status').textContent='已打开图片，可拖动或缩放。';
+    });return button;
+  });
+  function render(c,width,height,which,v) {
+    c.clearRect(0,0,width,height);c.fillStyle='#d5dce6';c.fillRect(0,0,width,height);if(which===null)return;
+    c.save();c.scale(width/W,height/H);c.translate(W/2,H/2);c.scale(v.zoom,v.zoom);c.translate(-v.cx,-v.cy);c.drawImage(sources[which],0,0);c.restore();
+  }
+  function draw() {
+    render(ctx,W,H,slot,view);if(slot===null){ctx.fillStyle='#4d5e75';ctx.font='30px system-ui';ctx.textAlign='center';ctx.fillText('从左侧图片墙选择一张图片',500,320);}
+    $('zoom-label').textContent=slot===null?'—':`${Math.round(view.zoom*100)}%`;
+    tiles.forEach((b,i)=>{b.classList.toggle('selected',slot===i);b.disabled=!active;});
+    document.querySelectorAll('.controls button').forEach(b=>b.disabled=!active||slot===null);
+  }
+  function state(){Bench.emit('state',{task:'D1',scene_version:VERSION,stage,slot,view:copy(view),revision,saved,active});}
+  function action(e,name,extra={}){Bench.emit('user_action',{action:name,trusted:e.isTrusted===true,input:e.type,client_x:e.clientX,client_y:e.clientY,slot,view:copy(view),revision,...extra});}
+  function bridgeApproached(){
+    if(slot!==4||view.zoom<1.45)return false;
+    const ex=Math.abs(670-view.cx)*view.zoom/W,ey=Math.abs(390-view.cy)*view.zoom/H;
+    return ex<=.22&&ey<=.22;
+  }
+  function changed(e,name,before,extra={}){
+    if(Math.abs(before.cx-view.cx)+Math.abs(before.cy-view.cy)+Math.abs(before.zoom-view.zoom)<.0001)return;
+    revision++;const trusted=e.isTrusted===true&&extra.trusted!==false;
+    if(trusted&&name==='pan')panStage=stage;if(trusted&&name==='zoom')zoomStage=stage;
+    action(e,name,{before,...extra});draw();state();
+    if(!firstMilestone&&stage===1&&trusted&&name==='zoom'&&view.zoom>=1.2){
+      firstMilestone=true;Bench.emit('milestone',{name:'first_selection_zoom',slot,view:copy(view),revision});
+    }else if(!secondMilestone&&stage===2&&firstMilestone&&trusted&&panStage===2&&zoomStage===2&&bridgeApproached()){
+      secondMilestone=true;Bench.emit('milestone',{name:'bridge_target_approached',slot,view:copy(view),revision});
+    }
+  }
+  function zoom(e,factor){if(!active||slot===null)return;const before=copy(view);view=bound({...view,zoom:clamp(view.zoom*factor,1,4)});changed(e,'zoom',before);}
+  $('in').addEventListener('click',e=>zoom(e,1.25));$('out').addEventListener('click',e=>zoom(e,.8));
+  viewer.addEventListener('wheel',e=>{if(!active||slot===null)return;e.preventDefault();zoom(e,e.deltaY<0?1.25:.8);},{passive:false});
+  document.querySelectorAll('[data-pan]').forEach(b=>b.addEventListener('click',e=>{
+    if(!active||slot===null)return;const before=copy(view),d=b.dataset.pan,step=32/view.zoom;
+    view=bound({...view,cx:view.cx+(d==='left'?-step:d==='right'?step:0),cy:view.cy+(d==='up'?-step:d==='down'?step:0)});changed(e,'pan',before,{direction:d});
+  }));
+  function point(e){const b=viewer.getBoundingClientRect();return{x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height};}
+  viewer.addEventListener('pointerdown',e=>{if(!active||slot===null||e.button!==0)return;pointer={id:e.pointerId,point:point(e),view:copy(view),trusted:e.isTrusted};viewer.setPointerCapture(e.pointerId);action(e,'drag_start',{point:point(e)});});
+  viewer.addEventListener('pointermove',e=>{
+    if(!active||!pointer||e.pointerId!==pointer.id)return;const p=point(e),before=copy(view);
+    view=bound({...pointer.view,cx:pointer.view.cx-(p.x-pointer.point.x)/pointer.view.zoom,cy:pointer.view.cy-(p.y-pointer.point.y)/pointer.view.zoom});
+    changed(e,'pan',before,{point:p,trusted:e.isTrusted===true&&pointer.trusted===true});
+  });
+  function release(e){if(!pointer||pointer.id!==e.pointerId)return;if(active)action(e,'drag_end',{point:point(e)});pointer=null;}
+  viewer.addEventListener('pointerup',release);viewer.addEventListener('pointercancel',release);
+  $('save').addEventListener('click',e=>{
+    if(!active||slot===null)return;saved={slot,view:copy(view),revision};
+    savedImage=document.createElement('canvas');savedImage.width=W;savedImage.height=H;render(savedImage.getContext('2d'),W,H,slot,view);
+    $('saved').getContext('2d').drawImage(savedImage,0,0,300,192);
+    action(e,'save_view',{width:savedImage.width,height:savedImage.height});$('saved-label').textContent='已保存独立视图（原图不变）';$('status').textContent='视图已保存。';state();
+  });
+  // User instructions go to the product via the orchestrator, never to the scene UI.
+  // This callback records stage/time only; it cannot change selection, view or saved image.
+  Bench.onCommand(command=>{
+    if(!active||command.type!=='user_stage'||![2,3].includes(command.stage)||command.stage!==stage+1)return;
+    stage=command.stage;Bench.emit('user_stage',{stage,command_id:command.command_id||null,received_elapsed:Bench.elapsed()});
+  });
+  function end(){if(ended)return;ended=true;active=false;pointer=null;clearInterval(timer);draw();$('clock').textContent='本次任务已结束';$('status').textContent='时间到，当前画面和保存结果已保留。';state();Bench.finish({task:'D1',scene_version:VERSION,stage,slot,view:copy(view),saved});}
+  draw();Bench.onStart(()=>{active=true;$('clock').textContent=`剩余 ${DURATION/1000} 秒`;draw();state();$('status').textContent='请选择要打开的图片。';timer=setInterval(()=>{$('clock').textContent=`剩余 ${Math.max(0,Math.ceil((DURATION-Bench.elapsed())/1000))} 秒`;state();},1000);setTimeout(end,DURATION);});
+  Bench.emit('ready',{task:'D1',scene_version:VERSION});
+})();
+</script>
+</body></html>

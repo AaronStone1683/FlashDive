@@ -24,12 +24,14 @@ extension Ark {
         let headers:Double
         let firstText:Double
         let complete:Double
+        var reasoningTokens:Int? = nil
         var label:String {String(format:"响应 %.2f · 首字 %.2f · 完整 %.2f s",headers,firstText,complete)}
     }
     struct PlanStream {
         let expected:String
         init(expected:String=Ark.model){self.expected=expected}
         private(set) var text=""
+        private(set) var reasoningTokens:Int?
         private var stopped=false
         private var size=0
         private var modelID:String?
@@ -42,9 +44,16 @@ extension Ark {
             guard let id=event["model"] as? String,(expected==Ark.model ? Ark.accepts(id):id==expected),modelID==nil || modelID==id,
                   event["error"]==nil,let choices=event["choices"] as? [Object],choices.count<=1 else{throw bad}
             modelID=id
+            // Missing usage means unknown, not zero. Never retain reasoning content.
+            if let usage=event["usage"] as? Object,let details=usage["completion_tokens_details"] as? Object,
+               let n=details["reasoning_tokens"] as? NSNumber,CFGetTypeID(n) != CFBooleanGetTypeID(),
+               let count=n as? Int,count>=0 {reasoningTokens=count}
             guard let choice=choices.first else{return}
+            // OpenAI-compatible role deltas can explicitly send refusal: null.
+            // A non-null refusal (even if malformed) still invalidates the plan.
             guard !stopped,choice["index"] as? Int==0,let delta=choice["delta"] as? Object,
-                  delta["tool_calls"]==nil,delta["function_call"]==nil,delta["refusal"]==nil else{throw bad}
+                  delta["tool_calls"]==nil,delta["function_call"]==nil,
+                  delta["refusal"]==nil || delta["refusal"] is NSNull else{throw bad}
             if let chunk=delta["content"],!(chunk is NSNull) {
                 guard let s=chunk as? String else{throw bad}
                 text+=s
@@ -75,8 +84,13 @@ extension Ark {
         let (bytes,response)=try await client.bytes(for:request)
         let headers=timeNow()-start
         let http=(response as? HTTPURLResponse)?.statusCode ?? 0
-        if expected==CodexBridge.model,http != 200 {throw CodexBridge.failure(http)}
-        guard http==200 else{throw Problem("模型规划失败（HTTP \(http)），请检查权限、额度或请求参数。")}
+        guard http==200 else {
+            // Release the rejected stream without draining an untrusted body.
+            bytes.task.cancel()
+            if expected==CodexBridge.model {throw CodexBridge.failure(http)}
+            if let response=response as? HTTPURLResponse {throw ArkHTTPFailure(response)}
+            throw Problem("模型规划失败（HTTP \(http)），请检查权限、额度或请求参数。")
+        }
         var stream=PlanStream(expected:expected)
         var first:Double?
         var checked=0
@@ -87,7 +101,7 @@ extension Ark {
             if payload=="[DONE]" {
                 let text=try stream.finish()
                 guard let first else{throw Problem("未收到计划正文。")}
-                return (text,PlanTiming(headers:headers,firstText:first,complete:timeNow()-start))
+                return (text,PlanTiming(headers:headers,firstText:first,complete:timeNow()-start,reasoningTokens:stream.reasoningTokens))
             }
             let offset=stream.text.utf8.count
             try stream.consume(payload)

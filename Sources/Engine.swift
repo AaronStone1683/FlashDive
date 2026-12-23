@@ -4,14 +4,6 @@ import ScreenCaptureKit
 import CoreImage
 
 func timeNow() -> Double { ProcessInfo.processInfo.systemUptime }
-struct Problem: LocalizedError {
-    let errorDescription: String?
-    init(_ s:String){errorDescription=s}
-}
-extension String {
-    var clean: String {trimmingCharacters(in:.whitespacesAndNewlines)}
-    var folded: String {lowercased().filter { !$0.isWhitespace }}
-}
 enum Step: Equatable {
     case launch(String), tap(String), watch(String), type(String), key(String), scroll(Int)
     var title:String {
@@ -93,6 +85,22 @@ struct Shot {
     let serial:Int
     let stamp:Double
 }
+// Only the settings button can request access. A preflight is not consent for
+// macOS's separate periodic direct-capture reminder; never try to dismiss it.
+enum ScreenOnly {
+    static func content(excludingDesktop:Bool) async throws -> SCShareableContent {
+        try Task.checkCancellation()
+        guard CGPreflightScreenCaptureAccess() else{throw Problem("屏幕录制权限不可用，已停止采集。")}
+        return try await SCShareableContent.excludingDesktopWindows(excludingDesktop,onScreenWindowsOnly:true)
+    }
+    static func configuration()->SCStreamConfiguration {
+        let config=SCStreamConfiguration()
+        config.capturesAudio=false
+        config.captureMicrophone=false
+        return config
+    }
+}
+
 final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
     private var stream:SCStream?
     private let queue=DispatchQueue(label:"dive.frames",qos:.userInitiated)
@@ -124,6 +132,9 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         }
     }
     private var failure:String?
+    // Idle is a liveness signal, NOT a new image or evidence that input landed.
+    private var lastIdle:Double?
+    var lastIdleAt:Double? {queue.sync {lastIdle}}
     private var count=0
     var current:Shot? {queue.sync {last}}
     var error:String? {queue.sync {failure}}
@@ -131,12 +142,12 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
     var windowID:CGWindowID=0
     var owner:pid_t=0
     func start(_ pid:pid_t,pinned:CGWindowID?=nil,layer:Int=0) async throws {
-        let list=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+        let list=try await ScreenOnly.content(excludingDesktop:true)
         let candidates=list.windows.filter{(pinned==nil || $0.windowID==pinned) && $0.owningApplication?.processID==pid && Int($0.windowLayer)==layer && (layer==0 || pinned != nil) && $0.frame.width>45 && $0.frame.height>26}
         let order=windowList()
         guard let w=order.compactMap({row in candidates.first{$0.windowID==row[kCGWindowNumber as String] as? UInt32}}).first else {throw Problem("找不到目标窗口。请先打开应用窗口并取消最小化。")}
         rect=w.frame;windowID=w.windowID;owner=pid
-        let cfg=SCStreamConfiguration()
+        let cfg=ScreenOnly.configuration()
         let scale=min(2,1800/max(rect.width,rect.height))
         cfg.width=Int(rect.width*scale);cfg.height=Int(rect.height*scale)
         cfg.minimumFrameInterval=CMTime(value:1,timescale:30)
@@ -153,7 +164,10 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
     func stop(){signals.continuation.finish();let s=stream;stream=nil;s?.stopCapture(completionHandler:{_ in})}
     func stream(_ stream:SCStream,didStopWithError error:Error) { queue.async {self.failure=error.localizedDescription;self.signals.continuation.finish()} }
     func stream(_ stream:SCStream,didOutputSampleBuffer buffer:CMSampleBuffer,of type:SCStreamOutputType){
-        guard type == .screen, let attachments=CMSampleBufferGetSampleAttachmentsArray(buffer,createIfNecessary:false) as? [[SCStreamFrameInfo:Any]], let status=attachments.first?[.status] as? Int, status==SCFrameStatus.complete.rawValue, let pb=buffer.imageBuffer else{return}
+        guard type == .screen, let attachments=CMSampleBufferGetSampleAttachmentsArray(buffer,createIfNecessary:false) as? [[SCStreamFrameInfo:Any]], let status=attachments.first?[.status] as? Int else{return}
+        if status==SCFrameStatus.idle.rawValue {lastIdle=CaptureClock.now;return}
+        lastIdle=nil
+        guard status==SCFrameStatus.complete.rawValue,let pb=buffer.imageBuffer else{return}
         let frame=CIImage(cvPixelBuffer:pb)
         guard let cg=ci.createCGImage(frame,from:frame.extent) else{return}
         // Missing timestamps cannot establish that a frame postdates an input.

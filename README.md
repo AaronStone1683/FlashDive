@@ -7,6 +7,9 @@
 
 <p align="center"><b>English</b> · <a href="./README.zh-CN.md">简体中文</a></p>
 
+> **Local build: Glide.app** · [LiveAgentBench](./benchmarks/liveagentbench/) · [Provider configuration](./docs/PROVIDER-CONFIG.md) · [Agent development](./docs/AGENT-DEVELOPMENT.md)<br>
+> The release downloads below are for upstream [FlashDive](https://github.com/AaronStone1683/FlashDive). Keep your local provider configuration and API keys out of the repository.
+
 <p align="center">
   <b>An open-source, native macOS desktop assistant inspired by Skydive.</b><br>
   Type or speak a request. FlashDive looks at the target window, clicks, types, or scrolls, then checks the screen again.
@@ -220,12 +223,12 @@ Requires an **Apple silicon Mac**, **macOS 15 or later**, and **Xcode or Command
 git clone https://github.com/AaronStone1683/FlashDive.git
 cd FlashDive
 ./build.sh
-open build/FlashDive.app
+open build/Glide.app
 ```
 
 ### Keep permissions across local rebuilds
 
-Ad hoc builds get a new signature on each rebuild, which resets macOS privacy permissions. For regular local updates, quit FlashDive and install a consistent local signing identity:
+Rebuilding with an ad hoc signature can trigger new macOS privacy prompts. For regular local updates, quit FlashDive and install a consistent local signing identity:
 
 | Scenario | Command |
 | --- | --- |
@@ -238,7 +241,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ### Verification and local checks
 
 ```sh
-./verify.sh        # Run built-in verification against build/FlashDive.app
+./verify.sh        # Run built-in verification against build/Glide.app
 ./check-home.sh    # Offline home UI checks (add --speech for local speech fixtures)
 ./check-voice.sh   # Offline voice replay checks (no network or keys by default)
 ./check-feedback.sh
@@ -246,7 +249,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ./check-ink-reference.sh
 ./check-ink-text.sh
 ./check-transfer.sh
-python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
+python3 Tests/CheckMCP.py build/Glide.app/Contents/MacOS/Glide
 ```
 
 <a id="faq"></a>
@@ -263,7 +266,7 @@ Apple has not notarized this release. See the [first launch guide](#first-open) 
 <details>
 <summary><b>Why did Accessibility or Screen Recording stop working after I rebuilt from source?</b></summary>
 
-`./build.sh` produces an ad hoc signature that changes on every compile, and macOS binds privacy permissions to the app’s signing identity. Use `./install-local.sh --setup` once and update with `./install-local.sh` so your permissions carry over across rebuilds.
+`./build.sh` produces an ad hoc signature that changes on every compile, and macOS binds privacy permissions to the app’s signing identity. Use `./install-local.sh --setup` once and update with `./install-local.sh` to keep the same signing identity and launch path. macOS can still ask you to confirm direct screen capture separately. For benchmark builds, use a [fixed candidate location](./benchmarks/liveagentbench/adapters/CAPABILITIES.md#stable-capture-identity).
 
 </details>
 

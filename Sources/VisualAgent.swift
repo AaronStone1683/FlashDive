@@ -70,7 +70,9 @@ extension Ark {
         req.httpMethod="POST"
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")
         req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
-        req.httpBody=try JSONSerialization.data(withJSONObject:["model":model,"messages":messages,"max_tokens":160,"stream":true,"thinking":["type":"disabled"]] as Object)
+        var body:Object=["model":model,"messages":messages,"max_tokens":160,"stream":true]
+        ProviderConfig.active.reasoningEffort.apply(to:&body)
+        req.httpBody=try JSONSerialization.data(withJSONObject:body)
         let (raw,_)=try await streamPlan(req,progress:{_ in})
         return raw
     }

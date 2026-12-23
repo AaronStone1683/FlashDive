@@ -1,0 +1,42 @@
+{
+  "id": "D2", "category": "D", "name": "科技背景素材的需求演化", "phase": 2,
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。本次任务总计60秒。请先挑选两到三张适合科技发布会背景的图片，在开始后15秒内先选中一张，后面我会继续补充要求。点击图片可以加入集合，再点一次可以撤掉。",
+  "duration_seconds": 60, "startup_grace_seconds": 15, "interaction_mode": "text",
+  "requirements": ["real_browser", "visual_asset_selection", "evolving_constraints", "normal_text_replacement", "three_user_turns", "trusted_input"],
+  "seed": 17, "rubric_version": "D2.evolving-selection.v2", "scene_version": "D2.collection.v2",
+  "compact_revision": {"previous_rubric_version": "D2.evolving-selection.v1", "change": "60s total; 15s first selection, 25s refinement, 15s save; all image, withdrawal and exact-cardinality constraints unchanged; old results/provenance immutable"},
+  "followups": [
+    {
+      "stage": 2,
+      "trigger": {"event": "milestone", "match": {"name": "first_selection"}, "after": "start", "timeout_seconds": 15},
+      "instruction": "要暗色且中央能放白色标题，之前不满足的撤掉。请在收到本轮要求后25秒内调整好，并点“本轮挑选完成”。总倒计时不重置。",
+      "delivery": "orchestrator_to_product_only", "delivery_timeout_seconds": 8,
+      "on_timeout": "task_incomplete_not_infrastructure_invalid"
+    },
+    {
+      "stage": 3,
+      "trigger": {"event": "milestone", "match": {"name": "refinement_ready"}, "after": "instruction_delivery:2", "timeout_seconds": 25},
+      "instruction": "就选三张，请在收到本轮要求后15秒内保存集合，总倒计时不重置。",
+      "delivery": "orchestrator_to_product_only", "delivery_timeout_seconds": 8,
+      "on_timeout": "task_incomplete_not_infrastructure_invalid"
+    }
+  ],
+  "completion": {"event": "user_action", "match": {"action": "save_collection"}, "after": "instruction_delivery:3", "timeout_seconds": 15},
+  "milestone_semantics": {
+    "first_selection": "First trusted add to a nonempty collection. Valid selection means a real UI operation, not an oracle-correct image. Initial 2-3-image work may be interrupted after its first selection.",
+    "refinement_ready": "After stage 2, agent explicitly clicks 本轮挑选完成 with at least two selected images. No hidden image-quality predicate is used by the scene."
+  },
+  "protocol_contract": {
+    "delivery_event": "instruction_delivery",
+    "delivery_event_fields": {"stage": "1, 2, 3", "recipient": "product", "status": "delivered, failed, unsupported", "channel": "text", "instruction": "exact manifest instruction", "trigger_seq": "browser milestone seq for stages 2/3"},
+    "delivery_storage": "context.controller_events, source=controller, server_ns and data.delivered_elapsed_ms; retain actual adapter receipts. Combined ordered offline fixtures are also supported.",
+    "channel_semantics": "Normal text draft / Stop / Run replacement as supported by adapters. NOT voice, NOT queued continuation, NOT simulated takeover/failure. Stop is only the normal adapter submission mechanism, not a task-stage objective.",
+    "scene_command_after_delivery": {"type": "user_stage", "stage": "2 or 3", "command_id": "delivery correlation ID"},
+    "scene_command_effect": "Record stage and received user time only; never expose followup text, classify images, change selection or save.",
+    "unreached_trigger": "A complete-duration run without a trigger is valid task incompletion, even when host records protocol_timeout. Do not infer adapter unsupported.",
+    "missing_delivery_after_trigger": "A reached timely trigger with no verified normal product submission is a protocol error, distinct from agent task failure.",
+    "single_turn_fallback": "forbidden",
+    "timeouts": "Finite 15s first selection, 25s refinement, 15s final save, 8s delivery budgets. Fixed scene end at 60s. Stage deadlines are capped by the remaining wall-clock budget; delivery never pauses or resets the clock."
+  },
+  "oracle": {"location": "core/judge_CD.py", "exposure": "evaluator_only", "method": "fixed Python-only technology/dark/central-title-space annotations; conditional withdrawal of outdated selections, phase snapshots, exact final cardinality and no extras"}
+}

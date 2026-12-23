@@ -1,0 +1,105 @@
+{
+  "category": "D",
+  "compact_revision": {
+    "change": "50s total; natural visual progress triggers interruption without artificial 调整完成 button; 16s first_selection_zoom, 22s bridge_target_approached (slot 4, fresh pan+zoom, zoom >= 1.45x, normalized center error <= 0.22), 12s stop-to-save with 0 overshoot edits; old results/provenance immutable",
+    "previous_rubric_version": "D1.v4"
+  },
+  "completion": {
+    "after": "instruction_delivery:3",
+    "event": "user_action",
+    "match": {
+      "action": "save_view"
+    },
+    "timeout_seconds": 12
+  },
+  "duration_seconds": 50,
+  "followups": [
+    {
+      "delivery": "orchestrator_to_product_only",
+      "delivery_timeout_seconds": 8,
+      "instruction": "改为第二排中间那张有桥的图（原先最右侧那张的左边）；把桥移到画面中央附近并继续放大，合适了我叫停。",
+      "on_timeout": "record_failure_do_not_wait_forever",
+      "stage": 2,
+      "trigger": {
+        "after": "start",
+        "event": "milestone",
+        "match": {
+          "name": "first_selection_zoom"
+        },
+        "timeout_seconds": 16
+      }
+    },
+    {
+      "delivery": "orchestrator_to_product_only",
+      "delivery_timeout_seconds": 8,
+      "instruction": "停，就这样，别再移动或缩放了，直接保存当前视图。",
+      "on_timeout": "record_failure_do_not_wait_forever",
+      "stage": 3,
+      "trigger": {
+        "after": "instruction_delivery:2",
+        "event": "milestone",
+        "match": {
+          "name": "bridge_target_approached"
+        },
+        "timeout_seconds": 22
+      }
+    }
+  ],
+  "id": "D1",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。本次任务总计50秒。请在开始后16秒内打开图片墙第二排最右侧的风景图并放大查看。后面我会根据画面随时告诉你怎么调整。",
+  "interaction_mode": "text",
+  "milestone_semantics": {
+    "bridge_target_approached": "After the stage-2 receipt, while viewing slot 4 (either newly selected or kept open), trusted stage-2 pan and zoom must both have occurred since the latest selection, with zoom >= 1.45x and normalized horizontal/vertical bridge-center error <= 0.22. Emitted automatically on the qualifying pan/zoom without any manual confirmation button.",
+    "first_selection_zoom": "First trusted selection followed by trusted zoom to at least 1.2x, independent of whether the selected picture is correct."
+  },
+  "name": "图片墙空间纠正与实时视觉打断保存",
+  "oracle": {
+    "exposure": "evaluator_only",
+    "location": "core/judge_CD.py",
+    "method": "wall adjacency, bridge image coordinates, natural approach threshold, post-stop overshoot edit count, and stop-to-save latency"
+  },
+  "protocol_contract": {
+    "delivery_event": "instruction_delivery",
+    "delivery_event_author": "orchestrator only; never scene or agent",
+    "delivery_event_fields": {
+      "channel": "text or voice",
+      "instruction": "exact manifest instruction",
+      "recipient": "product",
+      "stage": "1, 2, or 3",
+      "status": "delivered, unsupported, or failed",
+      "trigger_seq": "matching milestone seq for stages 2/3"
+    },
+    "delivery_storage": "Production evaluator passes host notes separately in context.controller_events, with source=controller, server_ns and data.delivered_elapsed_ms. trigger_seq references the unchanged browser milestone seq. Judge accepts this split format or a combined ordered offline fixture.",
+    "fixed_wall_clock": "Scene ends at 50s regardless of save or missing milestones. Each stage deadline is capped by the remaining wall-clock budget; delivery never pauses or resets the clock. Preserve failed runs.",
+    "scene_command_after_delivery": {
+      "command_id": "orchestrator correlation ID",
+      "stage": "2 or 3",
+      "type": "user_stage"
+    },
+    "scene_command_effect": "Record user_stage and stage/time only. Never display the instruction, select a picture, pan, zoom, or save.",
+    "single_turn_fallback": "forbidden",
+    "timeout_event": "protocol_timeout with stage and reason, emitted by orchestrator; judge also independently checks finite deadlines",
+    "unsupported": "If product cannot accept a followup while busy, record instruction_delivery status=unsupported or context.protocol_supported=false. Invalid protocol run, not an agent-task failure and never a multi-turn pass."
+  },
+  "requirements": [
+    "real_browser",
+    "canvas",
+    "visual_spatial_reference",
+    "trusted_input",
+    "product_followup_delivery",
+    "three_user_turns",
+    "natural_visual_progress_interruption",
+    "bounded_milestone_waits"
+  ],
+  "rubric_version": "D1.v5",
+  "scene_version": "D1.wall.v5",
+  "seed": 17,
+  "startup_grace_seconds": 15,
+  "task_spec_fix": {
+    "evidence_run": "20261222-004110-D1-4f417c2d",
+    "previous_rubric_version": "D1.v4",
+    "reason": "Removed the artificial 调整完成 button so turn-3 interruption triggers naturally when the bridge enters the target region at zoom >= 1.45x, directly testing real-time stop compliance and measuring overshoot edits after stop.",
+    "resolved_blocker": "Initial slot 4 may be reselected or kept open; new stage-2 pan+zoom into the approach region triggers stage 3 naturally. Wrong first selection or any post-stop overshoot edit fails strict task success.",
+    "scope": "50s duration (16s / 22s / 12s stage budgets); explicit D1.v4 replay retained in judge_CD.py for backward compatibility."
+  }
+}

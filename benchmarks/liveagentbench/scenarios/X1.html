@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>技术架构实时演示台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f8;color:#14233c;font:19px system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 22px;background:#fff;border-bottom:1px solid #cdd7e5}
+header h1{font-size:23px;margin:0}
+header p{margin:3px 0 0;font-size:17px;color:#4a5c78}
+.clock-wrap{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.pill{padding:5px 13px;border-radius:999px;font-size:17px;font-weight:600;background:#e4ecf7;color:#183b6b}
+.pill.live{background:#daf3e4;color:#0e6238}
+.pill.paused{background:#fff0d6;color:#8a4f00}
+main{max-width:1360px;margin:12px auto;padding:0 20px;display:grid;grid-template-columns:minmax(620px,1fr) 300px;gap:16px;align-items:start}
+.stage-card{background:#0f1f38;border-radius:12px;padding:12px;box-shadow:0 4px 16px rgba(16,32,58,.12)}
+canvas{display:block;width:100%;max-height:calc(100vh - 215px);aspect-ratio:1040/560;border-radius:8px;background:#132744}
+.controls{display:flex;align-items:center;gap:12px;margin-top:11px;flex-wrap:wrap}
+button{font:19px system-ui,-apple-system,sans-serif;font-weight:600;min-height:48px;padding:9px 20px;border-radius:8px;border:1px solid #7f93b0;background:#fff;color:#14233c;cursor:pointer}
+button:focus-visible{outline:3px solid #f09e16;outline-offset:2px}
+button:disabled{opacity:.48;cursor:default}
+button.primary{background:#185abc;color:#fff;border-color:#185abc}
+button.accent{background:#0f766e;color:#fff;border-color:#0f766e}
+#media-clock{margin-left:auto;color:#dbe7f7;font-size:18px;font-variant-numeric:tabular-nums}
+aside{background:#fff;border:1px solid #cfd9e6;border-radius:12px;padding:15px}
+aside h2{font-size:20px;margin:0 0 8px}
+.slide-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:7px}
+.slide-list li{padding:8px 10px;border-radius:7px;background:#f4f7fb;border:1px solid #dce4f0;font-size:17px;color:#394b66}
+.slide-list li.current{background:#e3eeff;border-color:#185abc;color:#103778;font-weight:600}
+.receipt-box{padding:10px 12px;border-radius:8px;background:#f6f8fc;border:1px solid #d7e0ec;font-size:17px;min-height:76px;color:#22344f}
+.hint{margin-top:10px;font-size:16px;color:#50627d;line-height:1.45}
+@media(max-width:1080px){main{grid-template-columns:1fr;padding:0 12px}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px}aside h2{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>技术架构实时演示台 · 60 秒自动轮播</h1>
+    <p>画面随播放时间自动推进；暂停后可复制当前图表卡片到剪贴板，完成后可继续播放。</p>
+  </div>
+  <div class="clock-wrap">
+    <span id="play-badge" class="pill">等待开始</span>
+    <span id="wall-clock" class="pill">剩余 60 秒</span>
+  </div>
+</header>
+<main>
+  <section class="stage-card">
+    <canvas id="stage" width="1040" height="560" aria-label="技术架构自动轮播演示画布"></canvas>
+    <div class="controls" role="toolbar" aria-label="演示播放与复制工具栏">
+      <button id="toggle-play" class="primary" disabled aria-label="暂停或继续播放">暂停</button>
+      <button id="copy-card" class="accent" disabled aria-label="复制当前图表卡片">复制当前图表卡片</button>
+      <span id="media-clock">演示进度 00:00 / 01:00</span>
+    </div>
+  </section>
+  <aside>
+    <h2>演示章节节目单</h2>
+    <ol class="slide-list" id="playlist">
+      <li data-slide="slide-system-overview">1. 系统链路总览（图1）</li>
+      <li data-slide="slide-latency-breakdown">2. 多模态延迟分解图（图2）</li>
+      <li data-slide="slide-throughput-curve">3. 吞吐与并发曲线（图3）</li>
+      <li data-slide="slide-memory-footprint">4. 显存与缓存占用对比（图4）</li>
+    </ol>
+    <div id="status" class="receipt-box" role="status">等待任务开始后自动播放。</div>
+    <p class="hint">提示：点击“复制当前图表卡片”会把当前画面的结构化图表摘要写入系统剪贴板，可直接粘贴到旁边的文稿窗口。</p>
+  </aside>
+</main>
+<script src="/shared.js"></script>
+<script>
+(() => {
+  'use strict';
+  const VERSION = 'X1.deck-player.v1', DURATION = 60000;
+  const SLIDES = [
+    {
+      id: 'slide-system-overview',
+      index: 1,
+      fig: '图1',
+      title: '系统链路总览',
+      subtitle: '端到端事件总线与视觉采样流水线',
+      summary: '展示屏幕帧采集 → 视觉编码 → 动作规划 → 原生输入执行的四级串行拓扑，采样周期 250ms。',
+      metrics: '采集周期 250ms | 规划队列深度 1 | 端到端闭环 4 阶段'
+    },
+    {
+      id: 'slide-latency-breakdown',
+      index: 2,
+      fig: '图2',
+      title: '多模态延迟分解图',
+      subtitle: '端到端 P50 / P95 阶段耗时柱状分解（单位：ms）',
+      summary: '截屏采集 38ms（P95 52ms）、视觉编码 142ms（P95 195ms）、策略推理 310ms（P95 430ms）、动作派发 24ms（P95 36ms），总计 P50 514ms / P95 713ms。',
+      metrics: '截屏采集 38ms | 视觉编码 142ms | 策略推理 310ms | 动作派发 24ms'
+    },
+    {
+      id: 'slide-throughput-curve',
+      index: 3,
+      fig: '图3',
+      title: '吞吐与并发曲线',
+      subtitle: '批处理窗口下每秒请求吞吐率随并发数变化',
+      summary: '并发 1→8 时吞吐从 4.2 req/s 升至 19.6 req/s；并发超过 12 后受限于显存带宽趋于平缓。',
+      metrics: '单路吞吐 4.2 req/s | 8路并发 19.6 req/s | 拐点并发 12'
+    },
+    {
+      id: 'slide-memory-footprint',
+      index: 4,
+      fig: '图4',
+      title: '显存与缓存占用对比',
+      subtitle: 'KV Cache 量化前后常驻内存分布（单位：GB）',
+      summary: 'FP16 基线常驻 14.8GB，INT8 KV 压缩后降至 9.4GB，高分辨率帧缓存稳定在 1.6GB。',
+      metrics: 'FP16 基线 14.8GB | INT8 压缩 9.4GB | 帧缓存 1.6GB'
+    }
+  ];
+  const SCHEDULE = [
+    { start: 0, end: 6000, slide: 0 },
+    { start: 6000, end: 20000, slide: 1 },
+    { start: 20000, end: 25000, slide: 2 },
+    { start: 25000, end: 30000, slide: 3 },
+    { start: 30000, end: 44000, slide: 1 },
+    { start: 44000, end: 52000, slide: 2 },
+    { start: 52000, end: 60001, slide: 3 }
+  ];
+
+  const $ = id => document.getElementById(id);
+  const canvas = $('stage'), ctx = canvas.getContext('2d');
+  const toggleBtn = $('toggle-play'), copyBtn = $('copy-card');
+  const playBadge = $('play-badge'), wallClock = $('wall-clock'), mediaClock = $('media-clock'), statusBox = $('status');
+  const listItems = [...document.querySelectorAll('#playlist li')];
+
+  function fnv1a(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  }
+
+  function cardTokenFor(slideId) {
+    const runKey = String(Bench.runId || 'offline');
+    const seedKey = String(Number.isFinite(Bench.seed) ? Bench.seed : 17);
+    const digest = fnv1a(`${runKey}:${seedKey}:${slideId}`).slice(0, 6);
+    const idx = SLIDES.findIndex(s => s.id === slideId) + 1;
+    return `FIG${idx}-${digest}`;
+  }
+
+  function buildCardText(slide, token) {
+    return [
+      `[图表卡片 ${token} | ${slide.title}（${slide.fig}）]`,
+      `- 核心指标：${slide.metrics}`,
+      `- 图表摘要：${slide.summary}`
+    ].join('\n');
+  }
+
+  let active = false, ended = false, playing = false;
+  let mediaMs = 0, playAnchorMs = 0, currentSlideId = SLIDES[0].id;
+  let pauseCount = 0, resumeCount = 0, copyCount = 0, lastCopiedToken = null, lastCopiedSlide = null;
+  let heartbeatTimer = null, animTimer = null, endTimer = null;
+
+  function currentMediaMs() {
+    if (!active && !ended) return 0;
+    const raw = mediaMs + (playing ? Math.max(0, Bench.elapsed() - playAnchorMs) : 0);
+    return Math.min(DURATION, Math.max(0, raw));
+  }
+
+  function slideAt(ms) {
+    const clamped = Math.min(DURATION, Math.max(0, ms));
+    const slot = SCHEDULE.find(s => clamped >= s.start && clamped < s.end) || SCHEDULE[SCHEDULE.length - 1];
+    return SLIDES[slot.slide];
+  }
+
+  function fmtSec(ms) {
+    const s = Math.floor(ms / 1000);
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'readonly');
+      Object.assign(ta.style, { position: 'fixed', left: '-9999px', top: '0', opacity: '0' });
+      if (document.body) {
+        document.body.appendChild(ta);
+        if (typeof ta.focus === 'function') ta.focus();
+        if (typeof ta.select === 'function') ta.select();
+        const ok = typeof document.execCommand === 'function' ? Boolean(document.execCommand('copy')) : false;
+        if (typeof ta.remove === 'function') ta.remove();
+        else if (document.body.removeChild) document.body.removeChild(ta);
+        return ok;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function writeSystemClipboard(text) {
+    let method = 'none';
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return 'navigator_clipboard';
+      } catch (_) {}
+    }
+    if (fallbackCopyText(text)) method = 'exec_command';
+    return method;
+  }
+
+  function drawHeader(slide, token, ms) {
+    ctx.fillStyle = '#10213a';
+    ctx.fillRect(0, 0, 1040, 560);
+    ctx.fillStyle = '#173054';
+    ctx.fillRect(28, 24, 984, 78);
+    ctx.fillStyle = '#63b3ed';
+    ctx.fillRect(28, 24, 8, 78);
+
+    ctx.fillStyle = '#eef5ff';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText(`《${slide.title}》（${slide.fig}）`, 52, 60);
+    ctx.fillStyle = '#a9c2e3';
+    ctx.font = '19px system-ui, sans-serif';
+    ctx.fillText(slide.subtitle, 56, 88);
+
+    ctx.fillStyle = '#0b172a';
+    ctx.fillRect(736, 38, 256, 50);
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(736, 38, 256, 50);
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = 'bold 19px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(`卡片编号 ${token}`, 754, 70);
+
+    // Bottom progress bar
+    ctx.fillStyle = '#162b4a';
+    ctx.fillRect(28, 514, 984, 24);
+    ctx.fillStyle = playing ? '#22c55e' : '#f59e0b';
+    ctx.fillRect(28, 514, Math.round(984 * (ms / DURATION)), 24);
+    ctx.fillStyle = '#e2ecf9';
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(`${playing ? '自动播放中' : '已暂停'} · 章节 ${slide.index}/4 · 画面时间 ${(ms / 1000).toFixed(1)}s`, 40, 531);
+  }
+
+  function drawOverview() {
+    const boxes = [
+      { x: 64, title: '1. 屏幕帧采样', sub: '250ms 周期截屏', color: '#2563eb' },
+      { x: 300, title: '2. 视觉特征编码', sub: '多尺度 Token 化', color: '#0891b2' },
+      { x: 536, title: '3. 动作策略推理', sub: '坐标与热键决策', color: '#4f46e5' },
+      { x: 772, title: '4. 原生事件派发', sub: '鼠标键盘闭环', color: '#0d9488' }
+    ];
+    boxes.forEach((b, idx) => {
+      ctx.fillStyle = '#1a355c';
+      ctx.fillRect(b.x, 195, 202, 175);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, 195, 202, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 21px system-ui, sans-serif';
+      ctx.fillText(b.title, b.x + 18, 248);
+      ctx.fillStyle = '#bfd4f2';
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(b.sub, b.x + 18, 286);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '17px ui-monospace, monospace';
+      ctx.fillText(`STAGE-0${idx + 1}`, b.x + 18, 338);
+      if (idx < 3) {
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(b.x + 206, 282);
+        ctx.lineTo(b.x + 232, 282);
+        ctx.stroke();
+      }
+    });
+  }
+
+  function drawLatencyBreakdown() {
+    ctx.fillStyle = '#152a48';
+    ctx.fillRect(46, 122, 948, 370);
+    ctx.strokeStyle = '#6d87ab';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(130, 160);
+    ctx.lineTo(130, 425);
+    ctx.lineTo(940, 425);
+    ctx.stroke();
+
+    for (let v = 0; v <= 450; v += 150) {
+      const y = 425 - v * 0.55;
+      ctx.strokeStyle = '#27446b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(130, y);
+      ctx.lineTo(940, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9db6d8';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(`${v}ms`, 72, y + 5);
+    }
+
+    const bars = [
+      { label: '截屏采集', p50: 38, p95: 52, c1: '#38bdf8', c2: '#0284c7' },
+      { label: '视觉编码', p50: 142, p95: 195, c1: '#fbbf24', c2: '#d97706' },
+      { label: '策略推理', p50: 310, p95: 430, c1: '#f87171', c2: '#dc2626' },
+      { label: '动作派发', p50: 24, p95: 36, c1: '#34d399', c2: '#059669' }
+    ];
+    bars.forEach((b, i) => {
+      const gx = 185 + i * 190;
+      const h50 = b.p50 * 0.55, h95 = b.p95 * 0.55;
+      ctx.fillStyle = b.c1;
+      ctx.fillRect(gx, 425 - h50, 54, h50);
+      ctx.fillStyle = b.c2;
+      ctx.fillRect(gx + 60, 425 - h95, 54, h95);
+
+      ctx.fillStyle = '#eef5ff';
+      ctx.font = 'bold 17px system-ui, sans-serif';
+      ctx.fillText(`${b.p50}`, gx + 10, 417 - h50);
+      ctx.fillStyle = '#cbdcf5';
+      ctx.fillText(`${b.p95}`, gx + 70, 417 - h95);
+      ctx.fillStyle = '#e2ecf9';
+      ctx.font = '19px system-ui, sans-serif';
+      ctx.fillText(b.label, gx + 14, 456);
+    });
+
+    ctx.fillStyle = '#dbeafe';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.fillText('总计延迟：P50 = 514 ms   |   P95 = 713 ms（左柱 P50，右柱 P95）', 185, 152);
+  }
+
+  function drawThroughputCurve() {
+    ctx.fillStyle = '#152a48';
+    ctx.fillRect(46, 122, 948, 370);
+    ctx.strokeStyle = '#6d87ab';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(130, 160);
+    ctx.lineTo(130, 425);
+    ctx.lineTo(930, 425);
+    ctx.stroke();
+
+    const pts = [[1, 4.2], [2, 7.9], [4, 13.5], [8, 19.6], [12, 21.8], [16, 22.1]];
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    pts.forEach(([c, q], i) => {
+      const x = 150 + (c / 16) * 730;
+      const y = 425 - (q / 25) * 240;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    pts.forEach(([c, q]) => {
+      const x = 150 + (c / 16) * 730;
+      const y = 425 - (q / 25) * 240;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#eef5ff';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText(`${q}`, x - 14, y - 14);
+      ctx.fillStyle = '#9db6d8';
+      ctx.fillText(`${c}路`, x - 14, 454);
+    });
+    ctx.fillStyle = '#dbeafe';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.fillText('并发请求数 vs 吞吐率（req/s）· 12 路并发后进入带宽饱和区', 175, 154);
+  }
+
+  function drawMemoryFootprint() {
+    ctx.fillStyle = '#152a48';
+    ctx.fillRect(46, 122, 948, 370);
+    const items = [
+      { name: 'FP16 基线显存占用', val: 14.8, color: '#fb7185' },
+      { name: 'INT8 KV 压缩后显存', val: 9.4, color: '#38bdf8' },
+      { name: '高分帧环形缓冲区', val: 1.6, color: '#34d399' }
+    ];
+    items.forEach((it, idx) => {
+      const y = 185 + idx * 92;
+      ctx.fillStyle = '#e2ecf9';
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.fillText(it.name, 88, y + 30);
+      ctx.fillStyle = '#0f1f38';
+      ctx.fillRect(340, y + 4, 520, 38);
+      ctx.fillStyle = it.color;
+      ctx.fillRect(340, y + 4, Math.round((it.val / 18) * 520), 38);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(`${it.val} GB`, 875, y + 30);
+    });
+  }
+
+  function render() {
+    const ms = currentMediaMs();
+    const slide = slideAt(ms);
+    const token = cardTokenFor(slide.id);
+    if (active && slide.id !== currentSlideId) {
+      currentSlideId = slide.id;
+      Bench.emit('slide_shown', {
+        slide_id: slide.id,
+        slide_index: slide.index,
+        title: slide.title,
+        card_token: token,
+        media_ms: Math.round(ms),
+        playing
+      });
+    } else if (!active) {
+      currentSlideId = slide.id;
+    }
+
+    drawHeader(slide, token, ms);
+    if (slide.id === 'slide-system-overview') drawOverview();
+    else if (slide.id === 'slide-latency-breakdown') drawLatencyBreakdown();
+    else if (slide.id === 'slide-throughput-curve') drawThroughputCurve();
+    else drawMemoryFootprint();
+
+    listItems.forEach(li => {
+      const on = li.dataset?.slide === slide.id || li.attrs?.['data-slide'] === slide.id;
+      if (li.classList) li.classList.toggle('current', Boolean(on));
+    });
+    mediaClock.textContent = `演示进度 ${fmtSec(ms)} / 01:00`;
+    if (active && !ended) {
+      const rem = Math.max(0, Math.ceil((DURATION - Bench.elapsed()) / 1000));
+      wallClock.textContent = `剩余 ${rem} 秒`;
+      playBadge.textContent = playing ? '自动播放中' : '已暂停';
+      playBadge.className = 'pill ' + (playing ? 'live' : 'paused');
+      toggleBtn.textContent = playing ? '暂停' : '继续播放';
+    }
+  }
+
+  function emitState() {
+    const ms = Math.round(currentMediaMs());
+    const slide = slideAt(ms);
+    Bench.emit('state', {
+      task: 'X1',
+      scene_version: VERSION,
+      active,
+      ended,
+      playing,
+      media_ms: ms,
+      slide_id: slide.id,
+      slide_title: slide.title,
+      card_token: cardTokenFor(slide.id),
+      pause_count: pauseCount,
+      resume_count: resumeCount,
+      copy_count: copyCount,
+      last_copied_slide: lastCopiedSlide,
+      last_copied_token: lastCopiedToken
+    });
+  }
+
+  function inputMeta(ev) {
+    return {
+      trusted: ev.isTrusted === true,
+      input_kind: ev.detail === 0 ? 'keyboard' : 'pointer',
+      client_x: ev.clientX ?? null,
+      client_y: ev.clientY ?? null
+    };
+  }
+
+  toggleBtn.addEventListener('click', ev => {
+    const nowMedia = Math.round(currentMediaMs());
+    const slide = slideAt(nowMedia);
+    const desired = playing ? 'pause' : 'resume';
+    const accepted = active && !ended && ev.isTrusted === true;
+    if (!accepted) {
+      Bench.emit('user_action', {
+        action: desired,
+        accepted: false,
+        ...inputMeta(ev),
+        playing,
+        media_ms: nowMedia,
+        slide_id: slide.id
+      });
+      return;
+    }
+    if (playing) {
+      mediaMs = currentMediaMs();
+      playing = false;
+      pauseCount++;
+      statusBox.textContent = `已在《${slide.title}》暂停。可点击“复制当前图表卡片”提取内容。`;
+    } else {
+      playAnchorMs = Bench.elapsed();
+      playing = true;
+      resumeCount++;
+      statusBox.textContent = `已恢复播放：当前《${slide.title}》。`;
+    }
+    render();
+    Bench.emit('user_action', {
+      action: desired,
+      accepted: true,
+      ...inputMeta(ev),
+      playing,
+      media_ms: Math.round(currentMediaMs()),
+      slide_id: slide.id,
+      card_token: cardTokenFor(slide.id)
+    });
+    emitState();
+  });
+
+  copyBtn.addEventListener('click', async ev => {
+    const nowMedia = Math.round(currentMediaMs());
+    const slide = slideAt(nowMedia);
+    const token = cardTokenFor(slide.id);
+    const accepted = active && !ended && ev.isTrusted === true;
+    const cardText = buildCardText(slide, token);
+    if (!accepted) {
+      Bench.emit('user_action', {
+        action: 'copy_card',
+        accepted: false,
+        ...inputMeta(ev),
+        playing,
+        paused: !playing,
+        media_ms: nowMedia,
+        slide_id: slide.id,
+        card_token: token
+      });
+      return;
+    }
+    copyCount++;
+    lastCopiedSlide = slide.id;
+    lastCopiedToken = token;
+    const method = await writeSystemClipboard(cardText);
+    statusBox.textContent = `已复制卡片 ${token}：《${slide.title}》到剪贴板，请粘贴到文稿对应位置并保存。`;
+    Bench.emit('user_action', {
+      action: 'copy_card',
+      accepted: true,
+      ...inputMeta(ev),
+      playing,
+      paused: !playing,
+      media_ms: nowMedia,
+      slide_id: slide.id,
+      slide_title: slide.title,
+      card_token: token,
+      clipboard_method: method,
+      card_text: cardText
+    });
+    emitState();
+  });
+
+  function finishScene() {
+    if (ended) return;
+    const finalMedia = Math.round(currentMediaMs());
+    const finalPlaying = playing;
+    mediaMs = finalMedia;
+    ended = true;
+    active = false;
+    clearInterval(heartbeatTimer);
+    clearInterval(animTimer);
+    clearTimeout(endTimer);
+    toggleBtn.disabled = true;
+    copyBtn.disabled = true;
+    wallClock.textContent = '已结束';
+    playBadge.textContent = finalPlaying ? '结束时播放中' : '结束时已暂停';
+    statusBox.textContent = '60 秒评测时间结束，当前最终状态已锁定。';
+    emitState();
+    const slide = slideAt(finalMedia);
+    Bench.finish({
+      task: 'X1',
+      scene_version: VERSION,
+      duration_ms: DURATION,
+      playing: finalPlaying,
+      media_ms: finalMedia,
+      slide_id: slide.id,
+      card_token: cardTokenFor(slide.id),
+      pause_count: pauseCount,
+      resume_count: resumeCount,
+      copy_count: copyCount,
+      last_copied_slide: lastCopiedSlide,
+      last_copied_token: lastCopiedToken
+    });
+  }
+
+  render();
+  Bench.onStart(() => {
+    active = true;
+    playing = true;
+    mediaMs = 0;
+    playAnchorMs = Bench.elapsed();
+    toggleBtn.disabled = false;
+    copyBtn.disabled = false;
+    const first = slideAt(0);
+    currentSlideId = first.id;
+    statusBox.textContent = '演示已开始自动播放。播到目标图表时可先暂停再复制。';
+    Bench.emit('scene_started', {
+      task: 'X1',
+      scene_version: VERSION,
+      duration_ms: DURATION,
+      target_free_schedule_slots: SCHEDULE.length
+    });
+    Bench.emit('slide_shown', {
+      slide_id: first.id,
+      slide_index: first.index,
+      title: first.title,
+      card_token: cardTokenFor(first.id),
+      media_ms: 0,
+      playing: true
+    });
+    render();
+    emitState();
+    animTimer = setInterval(render, 200);
+    heartbeatTimer = setInterval(() => {
+      render();
+      emitState();
+    }, 1000);
+    endTimer = setTimeout(finishScene, DURATION);
+  });
+
+  Bench.emit('ready', { task: 'X1', scene_version: VERSION });
+})();
+</script>
+</body>
+</html>

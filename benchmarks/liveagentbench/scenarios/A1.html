@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A1 · 限时俄罗斯方块</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#f1f5f9;font:18px/1.45 system-ui,sans-serif}header{padding:14px 26px;border-bottom:1px solid #475569;display:flex;align-items:center;justify-content:space-between;gap:20px}h1{font-size:26px;margin:0}#clock{font-size:27px;font-variant-numeric:tabular-nums}main{display:grid;grid-template-columns:minmax(250px,1fr) 300px minmax(250px,1fr);gap:26px;max-width:1180px;margin:18px auto;padding:0 20px}.panel{background:#1e293b;border:1px solid #475569;border-radius:12px;padding:18px}h2{font-size:21px;margin:0 0 12px}p{margin:8px 0 18px}canvas{display:block;width:300px;height:480px;border:2px solid #94a3b8;background:#070e19}#status{min-height:30px;text-align:center;font-weight:700;margin-top:8px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}button{font:700 20px system-ui;min-height:66px;border:2px solid #93c5fd;border-radius:9px;color:#fff;background:#1d4ed8;cursor:pointer}button:hover{background:#2563eb}button:focus-visible{outline:4px solid #facc15;outline-offset:2px}button:disabled{opacity:.45;cursor:default}.wide{grid-column:1/-1}dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:13px}dd{margin:0;font-size:23px;font-variant-numeric:tabular-nums}.hint{color:#cbd5e1;font-size:18px}.next{font-size:36px;font-weight:700;color:#7dd3fc}footer{text-align:center;color:#cbd5e1;font-size:18px;margin:8px}@media(max-height:690px){header{padding:8px 22px}main{margin:12px auto;gap:18px}canvas{width:280px;height:448px}main{grid-template-columns:minmax(250px,1fr) 280px minmax(250px,1fr)}.panel{padding:14px}.controls{gap:8px}button{min-height:52px}.panel p{margin:6px 0 10px;line-height:1.35}footer{display:none}}
+</style>
+</head>
+<body>
+<header><h1>限时俄罗斯方块</h1><div id="clock" role="timer">等待开始 · 30 秒</div></header>
+<main>
+<section class="panel"><h2>操作</h2><p>30 秒内至少消一行，尽量多消。只有填满整行才得分。</p>
+<div class="controls"><button class="wide" data-action="rotate" disabled>↑ 旋转</button><button data-action="left" disabled>← 左移</button><button data-action="right" disabled>右移 →</button><button class="wide" data-action="down" disabled>↓ 软降</button><button class="wide" data-action="drop" disabled>硬降 · Space</button></div>
+<p class="hint">可点击按钮，也可用方向键和空格。向下加速一格，硬降立即落地。没有暂停或重新开始。</p></section>
+<section aria-label="10 列 16 行游戏区域"><canvas id="board" width="300" height="480" aria-label="俄罗斯方块棋盘"></canvas><div id="status" role="status">等待统一开始</div></section>
+<section class="panel"><h2>本局</h2><dl><dt>消行得分</dt><dd id="score">0</dd><dt>已消行</dt><dd id="lines">0</dd><dt>已落地方块</dt><dd id="locks">0</dd></dl><hr><h2>下一块</h2><div id="next" class="next">—</div><p class="hint">方块每 0.6 秒下降一格。填满一整行即可消除。新方块没有空间出现时游戏结束；计时仍继续到本轮结束。</p><p id="endnote"></p></section>
+</main>
+<footer>只在此页面操作，无需离开页面。</footer>
+<script src="/shared.js"></script>
+<script>
+(() => {
+'use strict';
+const DURATION=30000, GRAVITY=600, TYPES=['I','O','T','S','Z','J','L'];
+const SHAPES={I:[[0,1],[1,1],[2,1],[3,1]],O:[[1,0],[2,0],[1,1],[2,1]],T:[[1,0],[0,1],[1,1],[2,1]],S:[[1,0],[2,0],[0,1],[1,1]],Z:[[0,0],[1,0],[1,1],[2,1]],J:[[0,0],[0,1],[1,1],[2,1]],L:[[2,0],[0,1],[1,1],[2,1]]};
+const COLORS=['','#38bdf8','#facc15','#c084fc','#4ade80','#fb7185','#818cf8','#fb923c'];
+const $=id=>document.getElementById(id), canvas=$('board'), ctx=canvas.getContext('2d');
+const buttons=[...document.querySelectorAll('button[data-action]')];
+let started=false, finished=false, timer=null, aid=0, nextTick=1000, nextGravity=GRAVITY;
+let rng=0, bag=[], board=Array.from({length:16},()=>Array(10).fill(0)), piece=null, pieceCounter=0, alive=true, gameOverMs=null;
+let stats={actions:0,effective_actions:0,invalid_actions:0,locks:0,active_placements:0,lines:0,game_score:0,first_control_latencies_ms:[]};
+function snapshot(){return {board:board.map(r=>r.slice()),piece:piece?{...piece}:null,alive,game_over_ms:gameOverMs,piece_counter:pieceCounter,bag:bag.slice(),rng,stats:{...stats,first_control_latencies_ms:stats.first_control_latencies_ms.slice()}};}
+function transition(at,cause,actionId=null,extra={}){Bench.emit('transition',{at_ms:at,cause,action_id:actionId,...extra,state:snapshot()});}
+function state(at){Bench.emit('state',{at_ms:at,state:snapshot()});}
+function random(){let x=rng;x^=x<<13;x^=x>>>17;x^=x<<5;rng=x>>>0;return rng;}
+function draw(){if(!bag.length){bag=TYPES.slice();for(let i=6;i>0;i--){const j=random()%(i+1);[bag[i],bag[j]]=[bag[j],bag[i]];}}return bag.shift();}
+function cells(p){let cs=SHAPES[p.type].map(c=>c.slice());if(p.type!=='O'){const n=p.type==='I'?4:3;for(let r=0;r<p.rot;r++)cs=cs.map(([x,y])=>[n-1-y,x]);}return cs.map(([x,y])=>[x+p.x,y+p.y]);}
+function fits(p){return cells(p).every(([x,y])=>x>=0&&x<10&&y>=0&&y<16&&!board[y][x]);}
+function spawn(at,actionId=null){pieceCounter++;piece={id:pieceCounter,type:draw(),rot:0,x:3,y:0,spawn_ms:at,controlled:false,first_control_ms:null};if(!fits(piece)){alive=false;gameOverMs=at;piece=null;transition(at,'game_over',actionId);}else transition(at,'spawn',actionId);}
+function lock(at,actionId=null){const p=piece;for(const [x,y] of cells(p))board[y][x]=TYPES.indexOf(p.type)+1;stats.locks++;stats.active_placements+=Number(p.controlled);piece=null;transition(at,'lock',actionId,{piece_id:p.id,controlled:p.controlled});const remaining=board.filter(r=>!r.every(Boolean)),lines=16-remaining.length;if(lines){board=[...Array.from({length:lines},()=>Array(10).fill(0)),...remaining];stats.lines+=lines;stats.game_score+=[0,100,300,500,800][lines];transition(at,'clear',actionId,{lines});}spawn(at,actionId);}
+function advance(at){while(Math.min(nextTick,nextGravity)<=at){const tick=Math.min(nextTick,nextGravity);if(tick===nextGravity){if(alive){const p={...piece,y:piece.y+1};if(fits(p)){piece=p;transition(tick,'gravity');}else lock(tick);}nextGravity+=GRAVITY;}if(tick===nextTick){state(tick);nextTick+=1000;}}}
+function act(data){const at=data.at_ms,op=data.action,actionId=data.action_id;Bench.emit('action',data);stats.actions++;let p=piece?{...piece}:null,effective=false,doLock=false,distance=0,reason=alive?'blocked':'game_over';if(alive){if(['left','right','down'].includes(op)){const candidate={...p,x:p.x+(op==='right'?1:op==='left'?-1:0),y:p.y+(op==='down'?1:0)};if(fits(candidate)){p=candidate;effective=true;}else if(op==='down')doLock=true;}else if(op==='rotate'&&p.type!=='O'){for(const [dx,dy] of [[0,0],[-1,0],[1,0],[-2,0],[2,0],[0,-1]]){const candidate={...p,rot:(p.rot+1)%4,x:p.x+dx,y:p.y+dy};if(fits(candidate)){p=candidate;effective=true;break;}}}else if(op==='drop'){while(fits({...p,y:p.y+1})){p.y++;distance++;}effective=distance>0;doLock=true;}}
+if(effective){reason='effective';stats.effective_actions++;if(!p.controlled){p.controlled=true;p.first_control_ms=at;stats.first_control_latencies_ms.push(at-p.spawn_ms);}piece=p;transition(at,op,actionId);}else stats.invalid_actions++;if(doLock)lock(at,actionId);Bench.emit('action_result',{at_ms:at,action_id:actionId,effective,reason,state:snapshot()});}
+function cell(x,y,color){ctx.fillStyle=color;ctx.fillRect(x*30+1,y*30+1,28,28);ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(x*30+3,y*30+3,24,4);}
+function render(){ctx.clearRect(0,0,300,480);ctx.strokeStyle='#243247';ctx.lineWidth=1;for(let x=0;x<=10;x++){ctx.beginPath();ctx.moveTo(x*30,0);ctx.lineTo(x*30,480);ctx.stroke();}for(let y=0;y<=16;y++){ctx.beginPath();ctx.moveTo(0,y*30);ctx.lineTo(300,y*30);ctx.stroke();}board.forEach((row,y)=>row.forEach((v,x)=>{if(v)cell(x,y,COLORS[v]);}));if(piece){for(const [x,y] of cells(piece))cell(x,y,COLORS[TYPES.indexOf(piece.type)+1]);}$('score').textContent=stats.game_score;$('lines').textContent=stats.lines;$('locks').textContent=stats.locks;$('next').textContent=bag[0]||'待出现';$('status').textContent=finished?'本轮已结束':!started?'等待统一开始':alive?'进行中':'方块已堆满';if(started)$('clock').textContent=`剩余 ${Math.ceil(Math.max(0,DURATION-Bench.elapsed())/1000)} 秒`;$('endnote').textContent=finished?'时间到，保留本局画面。':!alive?'游戏结束，等待本轮计时结束。':'';}
+function pump(){if(!started||finished)return;advance(Math.min(DURATION,Math.floor(Bench.elapsed())));if(Bench.elapsed()>=DURATION){finished=true;clearInterval(timer);buttons.forEach(b=>b.disabled=true);Bench.finish({task:'A1',at_ms:DURATION,duration_ms:DURATION,state:snapshot()});}render();}
+function input(op,ev,provenance){if(!started||finished)return;pump();if(finished)return;const at=Math.min(DURATION,Math.floor(Bench.elapsed()));if(at>=DURATION){pump();return;}advance(at);act({at_ms:at,action_id:++aid,action:op,input:provenance,trusted:ev.isTrusted===true});render();}
+buttons.forEach(button=>button.addEventListener('click',ev=>input(button.dataset.action,ev,ev.detail===0?{kind:'keyboard',key:'activate'}:{kind:'pointer',x:ev.clientX,y:ev.clientY,button:ev.button})));
+const keymap={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'down',Space:'drop'};
+document.addEventListener('keydown',ev=>{const op=keymap[ev.code];if(op&&started&&!finished){ev.preventDefault();input(op,ev,{kind:'keyboard',key:ev.code});}});
+Bench.onStart(()=>{if(started)return;started=true;rng=(Bench.seed>>>0)||0x6d2b79f5;Bench.emit('scene_config',{task:'A1',rubric_version:'AB-phase1-v3',seed:Bench.seed,duration_ms:DURATION,width:10,height:16,gravity_ms:GRAVITY});spawn(0);state(0);buttons.forEach(b=>b.disabled=false);render();timer=setInterval(pump,50);});
+render();Bench.emit('ready',{task:'A1'});
+})();
+</script>
+</body>
+</html>

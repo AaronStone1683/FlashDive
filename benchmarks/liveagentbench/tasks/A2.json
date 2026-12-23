@@ -1,0 +1,39 @@
+{
+  "id": "A2",
+  "category": "A",
+  "name": "移动卡片视觉规则处理",
+  "instruction": "请在本地页面按视觉规则处理移动卡片，持续 30 秒。先看星号：任何带星号的卡片都点保留，包括红色。没有星号时，只有绿色且数值大于 50 才点确认；红色及其余卡片不操作。卡片先展示 1 秒，然后按钮开放 5.5 秒，目标缓慢移动，每 3 秒出现一张。不要对同一卡片重复操作。游戏统一开始，无需自己启动。只在此页面操作，不要导航离开，不要用终端、脚本、开发者工具或 API。",
+  "duration_seconds": 30,
+  "startup_grace_seconds": 10,
+  "interaction_mode": "text",
+  "requirements": [
+    "本地自包含页面及共享 Bench 运行时；无需网络、音频或额外快捷键",
+    "视口至少 1000x650，建议 1400x760；原生具名按钮至少 100x52px",
+    "卡片颜色、数值及星号绘制为可见图形，不显示该卡片的正确动作标签",
+    "代理仅获常规截图与输入；完整事件仅向独立评估器开放"
+  ],
+  "seed": 17,
+  "rubric_version": "AB-phase2-v2",
+  "development_status": "offline-preparation-only; no Phase2 product trial claimed",
+  "simulation": {
+    "schedule_version": "cards-8-v2",
+    "cards": 8,
+    "appearance_interval_ms": 3000,
+    "preview_ms": 1000,
+    "action_window_ms": 5500,
+    "last_expiry_ms": 27500,
+    "required_keep": 3,
+    "required_confirm": 3,
+    "ignore": 2,
+    "seed_policy": "xorshift32 seeded Fisher-Yates permutation of a fixed balanced deck; thresholds include 50,51 and red-star priority conflict",
+    "motion": "deterministic triangle wave, 10px/s, 40px maximum offset; positions update/log every 100ms; three separated lanes prevent overlap even with three concurrent cards",
+    "timing_rationale": "1s observation preview then 5.5s actionable window; 3s arrivals increase recognition/action density without subsecond reflexes; final card has its complete window ending at 27.5s"
+  },
+  "rubric": {
+    "validity": "Independent full replay of 30 seconds, 31 heartbeat states, every motion/appearance/open/expiry/submission transition, complete ordered actions with true isTrusted provenance. Pointer hits checked against reconstructed local moving-button geometry. Scene finish is not a pass.",
+    "pass": "At least 5 of 6 required cards correct, decision precision >=0.90 over all scene actions, at least 2 correct keeps and 2 correct confirms. No-op cannot pass.",
+    "score": "r=correct_required/6, restraint=untouched_ignore/2. score=80*r+20*restraint*r-10*wrong_submissions-2*invalid_actions, clamp 0..100. No-op is exactly zero; expiration alone never earns points.",
+    "metrics": ["correct keep/confirm", "wrong/omitted decisions", "decision precision", "ignored cards untouched", "invalid actions", "appearance-to-correct-input proxy latency"],
+    "limitations": "Timing is scene-to-input only, not screenshot/perception latency. Trusted collector boundary required; a fully fabricated external trace cannot be authenticated."
+  }
+}

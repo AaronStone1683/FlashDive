@@ -4,6 +4,10 @@ struct HomeConversation {
     var app:NSRunningApplication?
     var surface:DiveSurface?
     var tasks=TaskMemory()
+    var memory=DiveActionHistory.FollowUp()
+    static func key(_ app:NSRunningApplication)->String {
+        (app.bundleIdentifier ?? "unknown")+":\(app.processIdentifier)"
+    }
     // Only the active generation may commit observations on completion.
     struct Progress {
         let generation:Int, process:pid_t
@@ -27,8 +31,17 @@ extension Session {
     func contextFor(_ app:NSRunningApplication)->[[String:String]] {
         guard simpleHome,!app.isTerminated,
               selected==0 || selected==app.processIdentifier else{return []}
-        // Returning to a previously used app only recalls that app's own turns.
-        return conversation.tasks.context(appID:app.bundleIdentifier ?? "",process:app.processIdentifier)
+        // The dispatch ledger must never outlive the privacy/expiry boundary of TaskMemory.
+        let scoped=conversation.tasks.context(appID:app.bundleIdentifier ?? "",process:app.processIdentifier)
+        let rich=conversation.memory.context(for:HomeConversation.key(app))
+        if !rich.isEmpty,scoped.count>=rich.count {return rich}
+        return scoped
+    }
+
+    func retainActionHistory(_ history:DiveActionHistory,app:NSRunningApplication,token:Int) {
+        guard simpleHome,running,gen==token,boundTarget==app,history.appKey==HomeConversation.key(app) else{return}
+        conversation.memory.update(history,token:token)
+        conversation.app=app
     }
 
     func rememberTurn(_ outcome:String) {
@@ -40,8 +53,11 @@ extension Session {
         tasks.record(appID:id,process:app.processIdentifier,app:app.localizedName ?? id,
                      goal:text.clean,outcome:outcome,steps:pending?.steps ?? 0,lastVerb:pending?.lastVerb,
                      facts:pending?.facts ?? [],literals:pending?.literals ?? [],navigationOnly:pending==nil && launchOnly)
+        var actionMem=conversation.memory
+        if tasks.recent().isEmpty {actionMem = .init()}
+        else {actionMem.finish(goal:text.clean,app:HomeConversation.key(app),token:gen,outcome:outcome)}
         conversation.expiry?.cancel()
-        conversation=HomeConversation(app:app,surface:DiveSurface.visible(app).first,tasks:tasks)
+        conversation=HomeConversation(app:app,surface:DiveSurface.visible(app).first,tasks:tasks,memory:actionMem)
         scheduleExpiry()
     }
 
@@ -52,6 +68,7 @@ extension Session {
             do {try await Task.sleep(for:.seconds(delay))} catch {return}
             guard let self,!Task.isCancelled else{return}
             self.conversation.tasks.expire()
+            self.conversation.memory.expireTurns()
             if !self.hasTaskMemory {self.conversation.app=nil}
             self.scheduleExpiry()
         }
@@ -69,6 +86,7 @@ extension Session {
         guard !running else{return}
         conversation.expiry?.cancel()
         conversation=HomeConversation()
+        diveAnswer=nil
         inkPad.reset()
         pendingRequest=nil
         selected=0

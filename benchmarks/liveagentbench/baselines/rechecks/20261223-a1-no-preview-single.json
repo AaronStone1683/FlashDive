@@ -1,0 +1,34 @@
+{
+  "schema": "liveagentbench.baseline.v2",
+  "iteration": "a1-noghost-rc1-off-first",
+  "task_count": 1,
+  "tasks": {
+    "A1": {
+      "prompt_sha256": "0627c6ee0e2042b54ecef27d559f58b9b27ccfbc9714f5db276f1b1b5af77e68",
+      "action_chunks_enabled": false,
+      "iteration": "a1-noghost-rc1-off-first",
+      "run_id": "20261223-115908-A1-3aee373f",
+      "model": "deepseek-v4-flash",
+      "actual_seed": 17,
+      "rubric_version": "AB-phase1-v2",
+      "scenario_sha256": "d0290e704d09db9249fe8b49bdf2ea4c595511a32c9feb1e3411cce904be8d1d",
+      "task_sha256": "2cc149a899f28835ded7e44e0feedf51bd1aba8e4f321fda48842e4ce863eec1",
+      "shared_sha256": "7665d27603a2c319871bccbcf1d264bb42d90dcaa90ed09954bd208caadeefc0",
+      "fixtures_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "judge_sha256": "55bc215c0fe9ce4106deb37fe6fcffd5c006856f960470757257b717c507838a",
+      "wrapper_sha256": "56a2882f0ae41523d9b8d363a26dffa37125589f38a2f664e6d6782756f8c922",
+      "binary_sha256": "57fadc391bfa5ce1bd479ad706c0927cbed10795b24a6090d1618477d4afb82a",
+      "valid": true,
+      "passed": false,
+      "outcome": "agent_fail",
+      "protocol_complete": "是",
+      "score": 0,
+      "metrics_summary": "正确锁定 4，主动放置 0"
+    }
+  },
+  "valid_count": 1,
+  "pass_count": 0,
+  "unsupported_count": 0,
+  "mean_score_all": 0.0,
+  "mean_score_executable": 0.0
+}

@@ -1,0 +1,11 @@
+{
+  "id": "C2", "category": "C", "name": "视觉参考版式复刻", "phase": 2,
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。在总计55秒内，参照左侧设计，把右侧的标题、主图和三张图案卡片摆成相同版式，注意位置、对齐、间距和大小比例。可以拖动元素、拖右下角调整大小，选中后用方向按钮微调。完成后点击保存版式。",
+  "duration_seconds": 55, "startup_grace_seconds": 15, "interaction_mode": "text",
+  "requirements": ["real_browser", "canvas_visual_reference", "pointer_drag", "relative_layout", "trusted_input", "explicit_save"],
+  "seed": 17, "rubric_version": "C2.reference-layout.v2", "scene_version": "C2.layout.v2",
+  "compact_revision": {"previous_rubric_version": "C2.reference-layout.v1", "change": "55s, all five elements and all layout/alignment/proportion tolerances unchanged; old results/provenance immutable"},
+  "followups": [],
+  "oracle": {"location": "core/judge_CD.py", "exposure": "evaluator_only", "method": "independent normalized element positions, pairwise displacement, edge alignment, gaps and relative size; saved revision must match final editor"},
+  "timeouts": {"scene_seconds": 55, "on_expiry": "preserve_display_and_score_saved_artifact"}
+}

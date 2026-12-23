@@ -104,7 +104,7 @@ struct EntryHit {
     // The full display stays local. Only the selected application window can
     // subsequently enter the normal image planner. Never persist an image.
     static func find(_ intent:EntryIntent,restrictTo:Set<pid_t>?=nil)async throws->Match? {
-        let share=try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
+        let share=try await ScreenOnly.content(excludingDesktop:false)
         let own=share.windows.filter{$0.owningApplication?.processID==getpid()}
         var hits=[(Int,Match)]()
         for screen in share.displays {
@@ -112,7 +112,7 @@ struct EntryHit {
             let rect=CGDisplayBounds(screen.displayID)
             guard rect.width>0,rect.height>0 else{continue}
             let filter=SCContentFilter(display:screen,excludingWindows:own)
-            let config=SCStreamConfiguration()
+            let config=ScreenOnly.configuration()
             let scale=min(2,3200/max(rect.width,rect.height))
             config.width=Int(rect.width*scale);config.height=Int(rect.height*scale);config.showsCursor=false
             let image=try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)
@@ -172,13 +172,13 @@ extension DesktopEntry {
     // A per-window stream can replace the traffic lights with a screen
     // sharing badge. Inspect the actual display before starting a stream.
     static func windowButton(_ surface:DiveSurface)async throws->CGPoint? {
-        let share=try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
+        let share=try await ScreenOnly.content(excludingDesktop:false)
         let corner=CGRect(origin:surface.rect.origin,size:CGSize(width:min(120,surface.rect.width),height:min(62,surface.rect.height)))
         guard let screen=share.displays.first(where:{CGDisplayBounds($0.displayID).contains(corner)}) else{return nil}
         let display=CGDisplayBounds(screen.displayID)
         let own=share.windows.filter{$0.owningApplication?.processID==getpid()}
         let filter=SCContentFilter(display:screen,excludingWindows:own)
-        let config=SCStreamConfiguration()
+        let config=ScreenOnly.configuration()
         config.sourceRect=corner.offsetBy(dx:-display.minX,dy:-display.minY)
         config.width=Int(corner.width*2);config.height=Int(corner.height*2);config.showsCursor=false
         let image=try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)

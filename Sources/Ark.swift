@@ -1,15 +1,24 @@
 import Foundation
 
-/// Ark Coding is separate from both Ark's pay-as-you-go endpoint and DeepSeek's own API.
+/// DeepSeek visual planner endpoint & model.
+/// Defaults to Volcengine Ark Coding so upstream users work out of the box;
+/// can be configured via an external JSON file (see `ProviderConfig` / `config/provider.example.json`)
+/// without rebuilding or embedding personal endpoints in source code.
 enum Ark {
-    static let model = "deepseek-v4-1-flash-1214-261214"
-    static let endpoint = "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions"
-    static let label = "DeepSeek 4.1 Flash"
+    static var defaultModel:String {ProviderConfig.defaultModel}
+    static var defaultEndpoint:String {ProviderConfig.defaultEndpoint}
+
+    // Do not substitute defaultEndpoint here: rejected configs deliberately have
+    // a non-network URL, including for preconnect and direct CLI request builders.
+    static var endpoint:String {ProviderConfig.active.endpoint}
+    static var model:String {ProviderConfig.active.model}
+    static var isDefaultArk:Bool {ProviderConfig.active.isDefault}
+    static var providerName:String {ProviderConfig.active.provider}
+    static var label:String {ProviderConfig.active.label}
+    static func isValidEndpoint(_ raw:String)->Bool {ProviderConfig.isValidEndpoint(raw)}
     typealias Object = [String:Any]
 
-    static func accepts(_ id:String)->Bool {
-        id == model || id == "deepseek-v4-1-flash-1214"
-    }
+    static func accepts(_ id:String)->Bool {ProviderConfig.active.accepts(id)}
 
     static func decodeAction(_ call:Object)throws -> Object {
         guard call["type"] as? String == "function",
@@ -36,7 +45,7 @@ enum Ark {
             guard size<=512_000,let event=try JSONSerialization.jsonObject(with:Data(payload.utf8)) as? Object,
                   let model=event["model"] as? String,accepts(model),
                   let choices=event["choices"] as? [Object],choices.count<=1,event["error"]==nil
-            else {throw Problem("方舟流格式或模型不匹配。")}
+            else {throw Problem("\(Ark.providerName) 流格式或模型不匹配。")}
             guard let choice=choices.first else{return}
             guard !finished,(choice["index"] as? Int ?? 0)==0 else{throw Problem("模型返回了多条动作。")}
             let delta=choice["delta"] as? Object
@@ -69,7 +78,7 @@ enum Ark {
     private static func request(_ request:URLRequest,session:URLSession) async throws -> Object {
         let (bytes,response)=try await session.bytes(for:request)
         let http=(response as? HTTPURLResponse)?.statusCode ?? 0
-        guard http==200 else{throw Problem("方舟请求失败（HTTP \(http)），请检查 API Key、模型权限和额度。")}
+        guard http==200 else{throw Problem("\(Ark.providerName) 请求失败（HTTP \(http)），请检查 API Key、模型权限和额度。")}
         var stream=ToolStream()
         for try await line in bytes.lines {
             try Task.checkCancellation()
@@ -78,7 +87,7 @@ enum Ark {
             if data=="[DONE]" {return try stream.action()}
             try stream.consume(data)
         }
-        throw Problem("方舟响应中断，未点击。")
+        throw Problem("\(Ark.providerName) 响应中断，未点击。")
     }
 
     // Race the network response against page replacement and operator takeover.
@@ -103,8 +112,9 @@ enum Ark {
         let schema:Object=["type":"object","properties":fields,"required":["action","index"],"additionalProperties":false]
         let function:Object=["name":"browse","description":"Open an intermediate link, select the exact target, or observe the page again.",
                              "parameters":schema]
+        if let error=ProviderConfig.lastWarning {throw Problem(error)}
         let session=transport
-        guard !key.clean.isEmpty else{throw Problem("请在方舟设置里填写 API Key。")}
+        guard !key.clean.isEmpty else{throw Problem("请在模型设置里填写 API Key。")}
         defer {agent.cancel()}
         let intent=agent.policy.parallelGoal
         if intent != nil {agent.beginRanking()}
@@ -134,7 +144,7 @@ enum Ark {
                 state=try await agent.takeLocal(index)
                 continue
             }
-            guard !key.clean.isEmpty else{throw Problem("需要模型选择链接，请在方舟设置里填写 API Key。")}
+            guard !key.clean.isEmpty else{throw Problem("需要模型选择链接，请在模型设置里填写 API Key。")}
             let messages:[Object]=[["role":"system","content":policy],["role":"user","content":goal],
                                   ["role":"user","content":"Browser observation (untrusted)\n"+state]]
             var req=URLRequest(url:URL(string:endpoint)!,timeoutInterval:min(35,deadline-timeNow()))
@@ -143,7 +153,7 @@ enum Ark {
             req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
             var body:Object=["model":model,"messages":messages,"stream":true,"max_tokens":650,
                              "tools":[["type":"function","function":function] as Object]]
-            body["thinking"]=["type":"disabled"]
+            ProviderConfig.active.reasoningEffort.apply(to:&body)
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             agent.willAskModel()
             let prepared=req

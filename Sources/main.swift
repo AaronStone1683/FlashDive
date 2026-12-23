@@ -6,11 +6,18 @@ import AppKit
     var w:NSWindow!
     var monitor:Any?
     func applicationDidFinishLaunching(_ n:Notification){
-        if CommandLine.arguments.contains("--check-cross") || CommandLine.arguments.contains("--verify") {session.page=0}
-        let mode=CommandLine.arguments.dropFirst().first.flatMap{$0.hasPrefix("--") ? $0:nil}
+        var args=ProviderConfig.strippingFlag(from:CommandLine.arguments)
+        if let i=args.firstIndex(of:"--prompt-dir"),i+1<args.count {args.removeSubrange(i...i+1)}
+        args.removeAll{$0.hasPrefix("--prompt-dir=")}
+        if args.contains("--check-cross") || args.contains("--verify") {session.page=0}
+        let mode=args.dropFirst().first.flatMap{$0.hasPrefix("--") ? $0:nil}
         // Only ordinary launches restore saved secrets. Tests and CLI sessions
         // never silently inherit or overwrite the user's credentials.
-        if mode==nil {session.restoreProviderKeys()}
+        if ["--ark-key-stdin","--import-provider-keys","--bench-plan","--verify-ark"].contains(mode ?? ""),
+           !ProviderConfig.isValidEndpoint(ProviderConfig.active.endpoint) {
+            print("Invalid provider configuration; request blocked.");exit(2)
+        }
+        if mode==nil && !CommandLine.arguments.contains(where:{$0=="--prompt-dir" || $0.hasPrefix("--prompt-dir=")}) {session.restoreProviderKeys()}
         if mode=="--import-provider-keys" {
             guard ProviderKeys.local,let ark=readLine()?.clean,!ark.isEmpty,
                   let jev=readLine()?.clean,!jev.isEmpty else{exit(1)}
@@ -28,7 +35,7 @@ import AppKit
         if mode=="--check-vision-app" || mode=="--check-chrome" || mode=="--check-chrome-vision" || mode=="--check-ax" || mode=="--check-clicks" || mode=="--check-nav-ark" || mode=="--verify-planned-workflow" || mode=="--bench-plan" || mode=="--verify-ark" || mode=="--ark-key-stdin" || mode=="--check-desktop-plan" {
             session.key=(readLine() ?? "").clean
             if session.key.isEmpty {print("Missing Ark key");exit(1)}
-            if mode=="--ark-key-stdin",CommandLine.arguments.dropFirst(2).first=="--jev-key-stdin" {
+            if mode=="--ark-key-stdin",args.dropFirst(2).first=="--jev-key-stdin" {
                 session.jevKey=(readLine() ?? "").clean
             }
         }
@@ -36,7 +43,7 @@ import AppKit
             Task {
                 do {
                     let planner=Planner(url:Ark.endpoint,key:session.key,model:Ark.model)
-                    if CommandLine.arguments.contains("--warm") {print("PRECONNECT",await Ark.preconnect())}
+                    if args.contains("--warm") {print("PRECONNECT",await Ark.preconnect())}
                     for i in 1...2 {
                         let line=try await planner.plan(goal:"将我下载目录中按修改时间最新的三份 PDF 文件的名字，逐项加上编号，放进 TextEdit 新草稿。",app:"未选择",image:nil,timing:{print(i,$0.label)})
                         let plan=try DesktopPlan(line)
@@ -61,7 +68,7 @@ import AppKit
         }
         NSApp.mainMenu=menu
         session.simpleHome=mode==nil || ["--ark-key-stdin","--astra-key-stdin","--codex-local","--restore-draft","--home-check"].contains(mode ?? "")
-        if mode=="--dive-test",CommandLine.arguments.dropFirst(2).first=="local" {session.simpleHome=true}
+        if mode=="--dive-test",args.dropFirst(2).first=="local" {session.simpleHome=true}
         if session.simpleHome {session.axMode=true;session.appVision=true}
         let launchSize=session.simpleHome ? homeSize:fullSize
         w=DiveWindow(contentRect:NSRect(origin:.zero,size:launchSize),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -81,20 +88,20 @@ import AppKit
             session.astraKey=(readLine() ?? "").clean
             session.diveModel = .astra
             session.axMode=true;session.appVision=true
-            if CommandLine.arguments.contains("--vision-draft"){session.text=String((readLine() ?? "").prefix(1000))}
+            if args.contains("--vision-draft"){session.text=String((readLine() ?? "").prefix(1000))}
         }
         if mode=="--ark-key-stdin" || mode=="--codex-local" || mode=="--restore-draft" {
             session.axMode=true;session.appVision=true
-            if CommandLine.arguments.dropFirst(2).first=="--vision-draft" {
+            if args.dropFirst(2).first=="--vision-draft" {
                 session.appVision=true
                 session.text=String((readLine() ?? "").prefix(1000))
-                if let identifier=CommandLine.arguments.dropFirst(3).first {
+                if let identifier=args.dropFirst(3).first {
                     let matches=session.apps.filter{$0.bundleIdentifier==identifier}
                     if matches.count==1 && session.automatic?.app.id != identifier {session.selected=matches[0].processIdentifier}
                 }
             }
             if mode=="--codex-local" {session.diveModel = .local}
-            else if CommandLine.arguments.contains("--astra-session") {
+            else if args.contains("--astra-session") {
                 session.astraKey=(readLine() ?? "").clean
                 if !session.astraKey.isEmpty {session.diveModel = .astra}
             }else if mode=="--ark-key-stdin" {session.preconnect()}
@@ -150,26 +157,27 @@ import AppKit
             if event.keyCode==53,let s=self?.session,s.busy || s.trial.running || s.clickQueue != nil {s.cancel(reason:"已按 Esc，剩余动作已取消");return nil}
             return event
         }
-        if mode=="--home-check",CommandLine.arguments.count==3 {
-            let out=URL(fileURLWithPath:CommandLine.arguments[2])
+        if mode=="--home-check",args.count==3 {
+            let out=URL(fileURLWithPath:args[2])
             Task {await self.checkHome(out)}
             return
         }
         if mode=="--dive-pointer" || mode=="--dive-system" {Task{await self.divePointer()};return}
         if mode=="--dive-local" {Task{await self.diveLocal()};return}
-        if mode=="--dive-test",CommandLine.arguments.count==4 {
-            Task{await self.diveTest(CommandLine.arguments[2],CommandLine.arguments[3])};return
+        if mode=="--check-research-browser" {Task{await self.checkResearchBrowser()};return}
+        if mode=="--dive-test",args.count==4 {
+            Task{await self.diveTest(args[2],args[3])};return
         }
-        if mode=="--check-vision-app",CommandLine.arguments.count==4 {
-            Task{await self.checkVisionApp(URL(fileURLWithPath:CommandLine.arguments[2]),variant:CommandLine.arguments[3])}
+        if mode=="--check-vision-app",args.count==4 {
+            Task{await self.checkVisionApp(URL(fileURLWithPath:args[2]),variant:args[3])}
             return
         }
-        if let mode,["--check-chrome","--check-chrome-local","--check-chrome-vision"].contains(mode),CommandLine.arguments.count>=3 {
-            Task{await self.checkChrome(URL(fileURLWithPath:CommandLine.arguments[2]),mode:mode,goal:CommandLine.arguments.dropFirst(3).first ?? ChromeGoal.sample)}
+        if let mode,["--check-chrome","--check-chrome-local","--check-chrome-vision"].contains(mode),args.count>=3 {
+            Task{await self.checkChrome(URL(fileURLWithPath:args[2]),mode:mode,goal:args.dropFirst(3).first ?? ChromeGoal.sample)}
             return
         }
-        if mode=="--check-ax" || mode=="--check-ax-local",CommandLine.arguments.count==4 {
-            Task{await self.checkAX(URL(fileURLWithPath:CommandLine.arguments[2]),variant:CommandLine.arguments[3],local:mode=="--check-ax-local")}
+        if mode=="--check-ax" || mode=="--check-ax-local",args.count==4 {
+            Task{await self.checkAX(URL(fileURLWithPath:args[2]),variant:args[3],local:mode=="--check-ax-local")}
             return
         }
         if mode=="--check-takeover" {
@@ -179,8 +187,8 @@ import AppKit
             }
             return
         }
-        if mode=="--check-clicks" || mode=="--check-clicks-local",(3...4).contains(CommandLine.arguments.count) {
-            Task{await self.verifyClicks(URL(fileURLWithPath:CommandLine.arguments[2]),local:mode=="--check-clicks-local",variant:CommandLine.arguments.dropFirst(3).first ?? "odd")}
+        if mode=="--check-clicks" || mode=="--check-clicks-local",(3...4).contains(args.count) {
+            Task{await self.verifyClicks(URL(fileURLWithPath:args[2]),local:mode=="--check-clicks-local",variant:args.dropFirst(3).first ?? "odd")}
             return
         }
         if mode=="--check-nav" || mode=="--check-nav-ark" {
@@ -191,18 +199,18 @@ import AppKit
                 for entry in session.rows.reversed(){print(entry.detail,entry.title)}
                 print(session.note)
                 let ok = !session.alert && session.note.contains("点击 2 次") && session.note.contains("丢弃旧选择 1 次") && session.rows.contains{$0.title.contains("复用规划")}
-                if CommandLine.arguments.count==3 {
+                if args.count==3 {
                     try? await Task.sleep(for:.milliseconds(320))
-                    _=try? snapshot(URL(fileURLWithPath:CommandLine.arguments[2]).appendingPathComponent("navigation.png"))
+                    _=try? snapshot(URL(fileURLWithPath:args[2]).appendingPathComponent("navigation.png"))
                 }
                 print(ok ? "NAV PASS":"NAV FAIL");exit(ok ? 0:1)
             }
         }
-        if mode=="--verify-planned-workflow",CommandLine.arguments.count==3 {
-            Task {await self.verifyPlannedWorkflow(URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true))}
+        if mode=="--verify-planned-workflow",args.count==3 {
+            Task {await self.verifyPlannedWorkflow(URL(fileURLWithPath:args[2],isDirectory:true))}
         }
-        if mode=="--verify-workflow",CommandLine.arguments.count==3 {
-            Task {await self.verifyWorkflow(URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true))}
+        if mode=="--verify-workflow",args.count==3 {
+            Task {await self.verifyWorkflow(URL(fileURLWithPath:args[2],isDirectory:true))}
         }
         if mode=="--check-desktop-plan" {
             Task {
@@ -214,19 +222,19 @@ import AppKit
                 print("PLAN PASS",plan.route,"审核前未执行");exit(0)
             }
         }
-        if (mode=="--verify-desktop" || mode=="--verify-chain"),CommandLine.arguments.count==3 {
-            let dir=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+        if (mode=="--verify-desktop" || mode=="--verify-chain"),args.count==3 {
+            let dir=URL(fileURLWithPath:args[2],isDirectory:true)
             let single=mode=="--verify-chain"
             Task { await self.verifyDesktop(dir,single:single) }
         }
-        if (3...4).contains(CommandLine.arguments.count) && ["--verify-agent","--verify-quick","--verify-ark"].contains(CommandLine.arguments[1]) {
-            let dir=URL(fileURLWithPath:CommandLine.arguments[2])
+        if (3...4).contains(args.count) && ["--verify-agent","--verify-quick","--verify-ark"].contains(args[1]) {
+            let dir=URL(fileURLWithPath:args[2])
             Task {
-                let custom=CommandLine.arguments.count==4
-                session.text=custom ? CommandLine.arguments[3]:WebAgent.sample
+                let custom=args.count==4
+                session.text=custom ? args[3]:WebAgent.sample
                 try? await Task.sleep(for:.milliseconds(500))
                 _=try? snapshot(dir.appendingPathComponent("agent-start.png"))
-                session.startAgent(quick:CommandLine.arguments[1]=="--verify-quick")
+                session.startAgent(quick:args[1]=="--verify-quick")
                 await session.operation?.value
                 for row in session.rows.reversed() {print(row.detail,row.title)}
                 print(session.note)
@@ -238,8 +246,8 @@ import AppKit
                 exit(passed ? 0:1)
             }
         }
-        if CommandLine.arguments.count==3 && CommandLine.arguments[1]=="--preview-ui" {
-            let dir=URL(fileURLWithPath:CommandLine.arguments[2])
+        if args.count==3 && args[1]=="--preview-ui" {
+            let dir=URL(fileURLWithPath:args[2])
             Task {
                 let night=session.dark
                 do{
@@ -255,7 +263,7 @@ import AppKit
                 }catch{session.dark=night;print(error);exit(1)}
             }
         }
-        if CommandLine.arguments.contains("--check-terra") {
+        if args.contains("--check-terra") {
             Task{
                 do{
                     session.page=1
@@ -280,7 +288,7 @@ import AppKit
                 }catch{Terra.shared.stop();print("TERRA FAIL",error);exit(1)}
             }
         }
-        if CommandLine.arguments.contains("--check-cross") {
+        if args.contains("--check-cross") {
             Task {
                 do {
                     session.trial.cross=true
@@ -288,8 +296,8 @@ import AppKit
                     await session.operation?.value
                     let samples=session.trial.rows.map{$0.delay}
                     print("CROSS",samples,session.note)
-                    if CommandLine.arguments.count==3 {
-                        let dir=URL(fileURLWithPath:CommandLine.arguments[2])
+                    if args.count==3 {
+                        let dir=URL(fileURLWithPath:args[2])
                         try await Task.sleep(for:.milliseconds(300))
                         _=try snapshot(dir.appendingPathComponent("cross.png"))
                         try session.trial.export(dir.appendingPathComponent("window.csv"))
@@ -298,8 +306,8 @@ import AppKit
                 }catch{print("CROSS FAIL",error);exit(1)}
             }
         }
-        if CommandLine.arguments.count==3 && CommandLine.arguments[1]=="--verify" {
-            Task{await self.verify(URL(fileURLWithPath:CommandLine.arguments[2]))}
+        if args.count==3 && args[1]=="--verify" {
+            Task{await self.verify(URL(fileURLWithPath:args[2]))}
         }
     }
     func applicationDidBecomeActive(_ n:Notification){
@@ -360,6 +368,12 @@ import AppKit
     }
     func verify(_ dir:URL) async {
         do {
+            guard PromptCatalog.snapshot().isComplete else{throw Problem("Incomplete prompt resources")}
+            try ProviderConfig.verify()
+            try TraceChecks.verify(dir)
+            try DiveActionHistory.verify()
+            try DiveTaskChecks.verify()
+            try BrowserWindowSelection.verify()
             try await SchedulerChecks.verify()
             try await WorkflowChecks.run(dir)
             let steps=try Step.parse("打开 Safari；按 地址栏；输入 hello world；按 回车")
@@ -368,8 +382,13 @@ import AppKit
                 let call:Ark.Object=["type":"function","function":["name":"browse","arguments":raw]]
                 return (try? Ark.decodeAction(call)) != nil
             }
-            guard Ark.accepts(Ark.model),Ark.accepts("deepseek-v4-1-flash-1214"),
+            guard Ark.accepts(Ark.model),
+                  (!Ark.isDefaultArk || Ark.accepts("deepseek-v4-1-flash-1214")),
                   !Ark.accepts("deepseek-v4-1-flash-261017"),
+                  Ark.isValidEndpoint("https://api.example.com/v1/chat/completions"),
+                  Ark.isValidEndpoint("http://127.0.0.1:8080/v1/chat/completions"),
+                  !Ark.isValidEndpoint("http://example.com/v1/chat/completions"),
+                  !Ark.isValidEndpoint("https://user:pass@example.com/v1"),
                   testCall(#"{"action":"open","index":1}"#),
                   !testCall(#"{"action":"open","index":true}"#),
                   !testCall(#"{"action":"open","index":0}"#),
@@ -494,8 +513,12 @@ import AppKit
 #if FLASHDIVE_LIVE_TEST
 MainActor.assumeIsolated {Runner.main()}
 #else
+if CommandLine.arguments.contains("--verify-action-history") {
+    do {try DiveActionHistory.verify();exit(0)}
+    catch {print("ACTION HISTORY FAIL",error.localizedDescription);exit(1)}
+}
 MainActor.assumeIsolated {
-if CommandLine.arguments.dropFirst().first == "--mcp" { FlashDiveMCP.run() }
+if ProviderConfig.strippingFlag(from: CommandLine.arguments).dropFirst().first == "--mcp" { FlashDiveMCP.run() }
 let application=NSApplication.shared
 let delegate=Delegate()
 application.delegate=delegate

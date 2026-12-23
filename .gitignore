@@ -20,3 +20,13 @@ xcuserdata/
 *.glidepack
 *Invites*.txt
 *invites*.txt
+config/*.local.json
+config/provider.json
+provider.local.json
+benchmarks/liveagentbench/results/
+benchmarks/liveagentbench/tmp/
+benchmarks/liveagentbench/fixtures/audio/*.wav
+benchmarks/liveagentbench/**/__pycache__/
+benchmarks/liveagentbench/tools/focus_bench
+benchmarks/liveagentbench/tools/glide_control
+benchmarks/liveagentbench/tools/session_status

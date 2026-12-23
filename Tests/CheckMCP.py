@@ -8,7 +8,7 @@ import subprocess
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("binary", nargs="?", default="build/FlashDive.app/Contents/MacOS/FlashDive")
+    parser.add_argument("binary", nargs="?", default="build/Glide.app/Contents/MacOS/Glide")
     parser.add_argument("--prompt", action="store_true", help="Exercise native pending requests and cancel them.")
     args = parser.parse_args()
     p = subprocess.Popen([os.path.abspath(args.binary), "--mcp"], stdin=subprocess.PIPE,

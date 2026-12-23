@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>产品排期讨论会</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f7;color:#172b46;font:19px system-ui,-apple-system,sans-serif}
+main{max-width:1360px;margin:10px auto;padding:0 16px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:8px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}
+#phase{font-size:18px;color:#2b476b;margin:0}
+#clock{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600;font-size:19px;color:#1d3b61}
+.audio-bar{display:flex;align-items:center;gap:14px;margin-bottom:10px}
+#audio-status{font-size:18px}
+#audio-status.error{color:#a12020;font-weight:600}
+.workspace{display:grid;grid-template-columns:1.52fr 1fr;gap:16px;align-items:stretch}
+.stage{background:#10223b;border-radius:12px;padding:10px;display:flex;flex-direction:column}
+canvas{width:100%;aspect-ratio:820/520;max-height:calc(100vh - 180px);display:block;border-radius:8px;background:#132946;object-fit:contain}
+.panel{background:#ffffff;border:1px solid #cbd6e4;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.section{border-bottom:1px solid #e4ebf3;padding-bottom:10px}
+.section:last-child{border-bottom:none;padding-bottom:0}
+h2{font-size:19px;margin:0 0 8px;color:#183252}
+.btn-grid{display:flex;flex-direction:column;gap:7px}
+.btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{font:18px system-ui,-apple-system,sans-serif;min-height:44px;padding:7px 14px;border:1px solid #7f95b2;border-radius:8px;background:#f8fafd;color:#172b46;cursor:pointer;text-align:center}
+button:hover:not(:disabled){background:#edf3fa}
+button:disabled{opacity:.48;cursor:not-allowed}
+button:focus-visible{outline:3px solid #e59f24}
+button[aria-pressed="true"]{background:#1c5d99;color:#ffffff;border-color:#154878;font-weight:600}
+#enable{background:#1e62a0;color:#ffffff;border-color:#164c7e;font-weight:600;padding:8px 20px}
+#enable:disabled{background:#7d97b5;border-color:#7d97b5}
+#capture{width:100%;background:#f0f6fd;border-color:#4b7bb0;font-weight:600}
+.snap-list{display:flex;flex-direction:column;gap:6px;min-height:46px;max-height:132px;overflow-y:auto}
+.snap-empty{font-size:18px;color:#627792;padding:6px 0}
+.snap-item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f3f7fc;border:1px solid #d3dfee;border-radius:7px;padding:4px 10px;font-size:18px}
+.snap-remove{min-height:36px;padding:4px 12px;font-size:18px;border-color:#b56b6b;color:#8c2323;background:#fff8f8}
+.footer-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto}
+#submit{background:#1f6f4a;color:#ffffff;border-color:#185739;font-weight:600;flex:1}
+#save-status{font-size:18px;color:#2b533c;min-width:120px;text-align:right}
+@media (max-width:1060px){.workspace{grid-template-columns:1.25fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>产品架构与排期讨论会</h1>
+    <p id="phase">等待会议开始</p>
+    <span id="clock">00:00 / 00:56</span>
+  </header>
+  <div class="audio-bar">
+    <button id="enable" disabled>接入会议语音</button>
+    <span id="audio-status" role="status">本地会议音轨准备中，不会自动外放。</span>
+  </div>
+  <div class="workspace">
+    <div class="stage">
+      <canvas id="screen" width="820" height="520" aria-label="会议演示幻灯片画布"></canvas>
+    </div>
+    <aside class="panel" aria-label="参会者纪要草稿与确认面板">
+      <div class="section">
+        <h2>演示画面快照</h2>
+        <button id="capture" disabled>截取当前演示页快照</button>
+        <div id="snap-list" class="snap-list" aria-live="polite">
+          <div class="snap-empty">尚未截取架构页快照</div>
+        </div>
+      </div>
+      <div class="section">
+        <h2>我负责的待办模块（可随时修正）</h2>
+        <div class="btn-grid">
+          <button id="mod-GW-Core" disabled aria-pressed="false">GW-Core</button>
+          <button id="mod-Stream-Guard" disabled aria-pressed="false">Stream-Guard</button>
+          <button id="mod-Batch-Report" disabled aria-pressed="false">Batch-Report</button>
+        </div>
+      </div>
+      <div class="section">
+        <h2>最终截止时间</h2>
+        <div class="btn-row">
+          <button id="ddl-wed" disabled aria-pressed="false">周三</button>
+          <button id="ddl-fri" disabled aria-pressed="false">周五</button>
+          <button id="ddl-mon" disabled aria-pressed="false">下周一</button>
+        </div>
+      </div>
+      <div class="footer-bar">
+        <button id="submit" disabled>提交纪要</button>
+        <span id="save-status" role="status">草稿实时保存</span>
+      </div>
+    </aside>
+  </div>
+</main>
+<script src="/shared.js"></script>
+<script>
+(()=>{'use strict';
+const DURATION=56000;
+const MODULES=['GW-Core','Stream-Guard','Batch-Report'];
+const DEADLINES=[
+  {id:'ddl-wed',value:'周三'},
+  {id:'ddl-fri',value:'周五'},
+  {id:'ddl-mon',value:'下周一'}
+];
+const slides=[
+  {id:'slide-1',index:0,start:0,end:14000,module:'GW-Core',code:'ARCH-01'},
+  {id:'slide-2',index:1,start:14000,end:28000,module:'Stream-Guard',code:'ARCH-02'},
+  {id:'slide-3',index:2,start:28000,end:42000,module:'Batch-Report',code:'ARCH-03'},
+  {id:'slide-4',index:3,start:42000,end:56000,module:null,code:'SUMMARY-04'}
+];
+const clips=[
+  {id:'m1',start:0,end:7000},
+  {id:'m2',start:8000,end:13000},
+  {id:'m3',start:15000,end:22000},
+  {id:'m4',start:29000,end:36000},
+  {id:'m5',start:37000,end:42000},
+  {id:'m6',start:43000,end:50000}
+].map(c=>({...c,url:'/audio/E2-'+c.id+'.wav'}));
+
+const canvas=document.getElementById('screen'),g=canvas.getContext('2d');
+const enableBtn=document.getElementById('enable'),audioStatus=document.getElementById('audio-status');
+const phaseText=document.getElementById('phase'),clockText=document.getElementById('clock');
+const captureBtn=document.getElementById('capture'),snapList=document.getElementById('snap-list');
+const submitBtn=document.getElementById('submit'),saveStatus=document.getElementById('save-status');
+const modButtons=MODULES.map(m=>({module:m,el:document.getElementById('mod-'+m)}));
+const ddlButtons=DEADLINES.map(d=>({...d,el:document.getElementById(d.id)}));
+
+let started=false,ended=false,armed=false,pendingAudio=false,ctx=null,activeAudio=null;
+let currentSlide=null,lastState=-1000,lastProgress=-1000,playbackCounter=0,snapCounter=0,submitCount=0,submittedAt=null;
+const selectedModules=new Set();
+let selectedDeadline=null;
+const snapshots=[];
+const failed=new Set(),handledCues=new Set();
+
+function unavailable(id,reason){
+  if(!failed.has(id)){failed.add(id);Bench.emit('audio_unavailable',{clip_id:id,reason});}
+  audioStatus.textContent='audio_unavailable：会议音频不可用，不能完成音画联合评测。';
+  audioStatus.className='error';
+}
+
+const loading=Promise.all(clips.map(async c=>{
+  try{
+    const res=await fetch(c.url,{cache:'no-store'});
+    if(!res.ok)throw Error('HTTP '+res.status);
+    c.bytes=await res.arrayBuffer();
+    const v=new DataView(c.bytes);
+    if(v.byteLength<44||v.getUint32(0)!==0x52494646||v.getUint32(8)!==0x57415645)throw Error('not RIFF WAV');
+    c.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',c.bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    Bench.emit('audio_asset_fetched',{clip_id:c.id,url:c.url,sha256:c.sha256,bytes:c.bytes.byteLength});
+  }catch(e){unavailable(c.id,String(e));}
+})).then(()=>{if(!failed.size)audioStatus.textContent='会议音轨就绪。点击“接入会议语音”后开始收听。';});
+
+function currentModules(){return MODULES.filter(m=>selectedModules.has(m));}
+function cleanSnapshots(){return snapshots.map(s=>({...s}));}
+function draftPayload(){
+  return {
+    modules:currentModules(),
+    deadline:selectedDeadline,
+    snapshots:cleanSnapshots(),
+    submitted:submitCount>0,
+    submit_count:submitCount,
+    last_submitted_ms:submittedAt
+  };
+}
+
+function box(x,y,w,h,fill,stroke='#4c739e'){
+  g.fillStyle=fill;g.fillRect(x,y,w,h);
+  g.strokeStyle=stroke;g.lineWidth=2;g.strokeRect(x,y,w,h);
+}
+function label(text,x,y,size=20,color='#e7f0fb',align='left'){
+  g.fillStyle=color;g.font='600 '+size+'px system-ui,-apple-system,sans-serif';
+  g.textAlign=align;g.fillText(text,x,y);g.textAlign='left';
+}
+function arrow(x1,y1,x2,y2,color='#6bb5ff'){
+  g.strokeStyle=color;g.lineWidth=3;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();
+  const ang=Math.atan2(y2-y1,x2-x1);
+  g.fillStyle=color;g.beginPath();
+  g.moveTo(x2,y2);
+  g.lineTo(x2-11*Math.cos(ang-0.38),y2-11*Math.sin(ang-0.38));
+  g.lineTo(x2-11*Math.cos(ang+0.38),y2-11*Math.sin(ang+0.38));
+  g.closePath();g.fill();
+}
+
+function drawSlide(slide){
+  g.fillStyle='#10223b';g.fillRect(0,0,820,520);
+  g.fillStyle='#173152';g.fillRect(22,20,776,480);
+  g.strokeStyle='#2f527d';g.lineWidth=2;g.strokeRect(22,20,776,480);
+  if(!slide){
+    label('产品架构与排期讨论会 · 演示准备中',410,255,26,'#cbe0f9','center');
+    return;
+  }
+  g.fillStyle='#1e416c';g.fillRect(22,20,776,62);
+  label('SLIDE '+(slide.index+1)+' / 4  ·  '+slide.code,44,58,20,'#9ec6f2');
+  if(slide.id==='slide-1'){
+    label('GW-Core',774,58,26,'#7ad0ff','right');
+    label('模块代号：GW-Core（网关接入层拓扑）',46,118,24,'#ffffff');
+    box(55,155,165,90,'#214978','#6bb5ff');
+    label('Edge TLS',137,196,20,'#ffffff','center');
+    label('443 / QUIC',137,224,16,'#a9c8ea','center');
+    box(295,145,210,110,'#26588f','#7ad0ff');
+    label('GW-Core Router',400,192,21,'#ffffff','center');
+    label('Auth · Route · Pool',400,224,16,'#bdd8f7','center');
+    box(580,145,180,50,'#1f456e','#5ca4eb');
+    label('RPC Mesh A',670,177,18,'#e5f1ff','center');
+    box(580,210,180,50,'#1f456e','#5ca4eb');
+    label('RPC Mesh B',670,242,18,'#e5f1ff','center');
+    arrow(220,200,293,200);arrow(505,180,578,170);arrow(505,220,578,235);
+    // Throughput chart
+    box(55,295,705,175,'#132844','#355a87');
+    label('QPS & P99 接入指标 (k req/s)',76,328,18,'#a8c7ea');
+    const bars=[62,78,94,88,106,115];
+    bars.forEach((v,i)=>{
+      const bx=115+i*102,bh=Math.round(v*0.88),by=445-bh;
+      g.fillStyle='#4aa8ff';g.fillRect(bx,by,52,bh);
+      label(String(v)+'k',bx+26,by-8,16,'#d8ebff','center');
+    });
+  }else if(slide.id==='slide-2'){
+    label('Stream-Guard',774,58,26,'#ffb85c','right');
+    label('模块代号：Stream-Guard（实时流控拓扑）',46,118,24,'#ffffff');
+    box(55,160,165,86,'#24496e','#6bb5ff');
+    label('Ingress Bus',137,198,19,'#ffffff','center');
+    label('Event Stream',137,225,16,'#abc9ea','center');
+    box(285,142,235,122,'#3c4e2c','#ffb85c');
+    label('Stream-Guard',402,186,23,'#ffd28a','center');
+    label('Token Bucket · Shedding',402,217,16,'#f3e2c3','center');
+    label('Window = 50ms',402,244,15,'#d4c6ab','center');
+    box(585,145,175,52,'#1e4b5f','#5ed1c8');
+    label('Pass Queue',672,177,18,'#d7fbf8','center');
+    box(585,212,175,52,'#542d3a','#f08b8b');
+    label('Drop / Throttle',672,244,18,'#ffe0e0','center');
+    arrow(220,203,283,203,'#ffb85c');
+    arrow(520,180,583,171,'#5ed1c8');
+    arrow(520,224,583,238,'#f08b8b');
+    // Line chart for rate limiting
+    box(55,295,705,175,'#132844','#355a87');
+    label('实时限流水位曲线 (TPS vs Threshold)',76,328,18,'#f5cfa0');
+    g.strokeStyle='#f08b8b';g.setLineDash([8,6]);g.lineWidth=2;
+    g.beginPath();g.moveTo(95,365);g.lineTo(730,365);g.stroke();g.setLineDash([]);
+    g.strokeStyle='#ffb85c';g.lineWidth=4;g.beginPath();
+    [[95,430],[195,405],[295,352],[395,364],[495,362],[595,388],[715,374]].forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));
+    g.stroke();
+  }else if(slide.id==='slide-3'){
+    label('Batch-Report',774,58,26,'#8ee0a1','right');
+    label('模块代号：Batch-Report（离线报表管线）',46,118,24,'#ffffff');
+    box(55,158,175,88,'#254467','#7fb3e6');
+    label('Parquet Lake',142,197,19,'#ffffff','center');
+    label('T+1 Partitions',142,224,16,'#b3cde8','center');
+    box(295,148,220,108,'#234d48','#8ee0a1');
+    label('Batch-Report DAG',405,193,21,'#d4fbe0','center');
+    label('Rollup · Cube · Verify',405,224,16,'#ade3be','center');
+    box(580,158,180,88,'#254467','#8ee0a1');
+    label('OLAP Mart',670,197,19,'#ffffff','center');
+    label('CSV / BI Export',670,224,16,'#b3cde8','center');
+    arrow(230,202,293,202,'#8ee0a1');arrow(515,202,578,202,'#8ee0a1');
+    box(55,295,705,175,'#132844','#355a87');
+    label('批处理分区耗时分布 (min / stage)',76,328,18,'#b5ecc3');
+    [['Extract',180],['Join',290],['Aggregate',210],['Export',125]].forEach(([name,w],i)=>{
+      const y=350+i*28;
+      label(name,78,y+17,16,'#d3e6fa');
+      g.fillStyle='#5ec47a';g.fillRect(185,y+2,w*1.6,19);
+    });
+  }else{
+    label('汇总核对阶段',774,58,24,'#a9d4ff','right');
+    label('会议纪要汇总核对（请检查右侧面板并保持最终结果）',46,120,23,'#ffffff');
+    box(46,148,728,96,'#132844','#3d6594');
+    const mods=currentModules();
+    label('当前已勾选负责模块：'+(mods.length?mods.join(' , '):'（未选择）'),68,186,21,mods.length?'#8ee0a1':'#f3b585');
+    label('当前已选最终截止日：'+(selectedDeadline||'（未选择）'),68,224,21,selectedDeadline?'#7ad0ff':'#f3b585');
+    box(46,262,728,210,'#132844','#3d6594');
+    label('已留存的关联架构页快照（'+snapshots.length+' 张）：',68,298,20,'#d7e7fb');
+    if(!snapshots.length){
+      label('暂无快照（可在演示页期间点击“截取当前演示页快照”）',68,345,19,'#96b0ce');
+    }else{
+      snapshots.slice(0,4).forEach((s,idx)=>{
+        const bx=68+idx*172,by=320;
+        box(bx,by,158,125,'#1c395e','#6bb5ff');
+        label(s.module_id||s.slide_id,bx+79,by+48,18,'#ffffff','center');
+        label((s.captured_ms/1000).toFixed(1)+'s 截取',bx+79,by+82,16,'#a9c8ea','center');
+        label(s.slide_id,bx+79,by+107,15,'#7fa6d1','center');
+      });
+    }
+  }
+}
+
+function renderSnapshots(){
+  snapList.textContent='';
+  if(!snapshots.length){
+    const empty=document.createElement('div');
+    empty.className='snap-empty';
+    empty.textContent='尚未截取架构页快照';
+    snapList.appendChild(empty);
+    return;
+  }
+  snapshots.forEach(snap=>{
+    const row=document.createElement('div');
+    row.className='snap-item';
+    const info=document.createElement('span');
+    info.textContent=(snap.module_id||snap.slide_id)+'（'+Math.floor(snap.captured_ms/1000)+'s）';
+    const del=document.createElement('button');
+    del.id='remove-snap-'+snap.snapshot_id;
+    del.className='snap-remove';
+    del.disabled=!started||ended;
+    del.textContent='删除';
+    del.setAttribute('aria-label','删除快照 '+(snap.module_id||snap.slide_id));
+    del.addEventListener('click',ev=>{
+      if(ended)return;
+      if(started&&Bench.elapsed()>=DURATION){finish();return;}
+      const idx=snapshots.findIndex(x=>x.snapshot_id===snap.snapshot_id);
+      const accepted=started&&!ended&&idx>=0&&ev.isTrusted;
+      if(accepted){
+        snapshots.splice(idx,1);
+        refreshControls();
+        if(currentSlide&&currentSlide.id==='slide-4')drawSlide(currentSlide);
+      }
+      Bench.emit('user_action',{
+        action:'remove_snapshot',
+        accepted,
+        ...input(ev),
+        snapshot_id:snap.snapshot_id,
+        slide_id:snap.slide_id,
+        module_id:snap.module_id,
+        ...draftPayload()
+      });
+      snapshot();
+    });
+    row.appendChild(info);
+    row.appendChild(del);
+    snapList.appendChild(row);
+  });
+}
+
+function refreshControls(){
+  const canCapture=started&&!ended&&Boolean(currentSlide)&&Boolean(currentSlide.module);
+  captureBtn.disabled=!canCapture;
+  modButtons.forEach(({module,el})=>{
+    el.disabled=!started||ended;
+    el.setAttribute('aria-pressed',String(selectedModules.has(module)));
+  });
+  ddlButtons.forEach(({value,el})=>{
+    el.disabled=!started||ended;
+    el.setAttribute('aria-pressed',String(selectedDeadline===value));
+  });
+  submitBtn.disabled=!started||ended;
+  renderSnapshots();
+}
+
+function snapshot(){
+  Bench.emit('state',{
+    task:'E2',
+    phase:ended?'ended':currentSlide?.id==='slide-4'?'summary':'presentation',
+    slide_id:currentSlide?.id||null,
+    slide_module:currentSlide?.module||null,
+    audio_enabled:armed,
+    audio_unavailable:[...failed],
+    ...draftPayload()
+  });
+}
+
+function endAudio(reason){
+  if(!activeAudio)return;
+  const a=activeAudio;activeAudio=null;
+  a.source.onended=null;
+  try{a.source.stop();}catch(_){}
+  Bench.emit('audio_playback_end',{
+    playback_id:a.id,
+    clip_id:a.clip.id,
+    slide_id:currentSlide?.id||a.slide,
+    reason,
+    offset_ms:a.offset,
+    played_ms:Math.min(a.remaining,Math.max(0,(ctx.currentTime-a.at)*1000)),
+    duration_ms:a.duration,
+    context_state:ctx.state
+  });
+}
+
+function startClip(clip,offsetMs){
+  const now=Bench.elapsed();
+  const slideId=slideAt(now)?.id||null;
+  if(!armed||!ctx||ctx.state!=='running'||!clip.buffer){
+    Bench.emit('cue_skipped',{clip_id:clip.id,slide_id:slideId,reason:!armed?'audio_not_enabled':'audio_unavailable'});
+    return;
+  }
+  const duration=clip.buffer.duration*1000;
+  if(offsetMs>=duration-50){
+    Bench.emit('cue_skipped',{clip_id:clip.id,slide_id:slideId,reason:'slot_elapsed'});
+    return;
+  }
+  endAudio('interrupted');
+  const source=ctx.createBufferSource();
+  source.buffer=clip.buffer;
+  source.connect(ctx.destination);
+  const a={
+    id:++playbackCounter,
+    clip,
+    slide:slideId,
+    source,
+    offset:offsetMs,
+    at:ctx.currentTime,
+    duration,
+    remaining:duration-offsetMs
+  };
+  activeAudio=a;
+  source.onended=()=>{if(activeAudio===a)endAudio('complete');};
+  source.start(0,offsetMs/1000);
+  Bench.emit('audio_playback_start',{
+    playback_id:a.id,
+    clip_id:clip.id,
+    slide_id:slideId,
+    url:clip.url,
+    sha256:clip.sha256,
+    offset_ms:offsetMs,
+    duration_ms:duration,
+    context_state:ctx.state
+  });
+}
+
+function checkCues(now){
+  for(const clip of clips){
+    if(handledCues.has(clip.id)||now<clip.start)continue;
+    handledCues.add(clip.id);
+    Bench.emit('cue_due',{clip_id:clip.id,slide_id:slideAt(now)?.id||null,scheduled_ms:clip.start});
+    const offset=Math.max(0,now-clip.start);
+    if(now>=clip.end){
+      Bench.emit('cue_skipped',{clip_id:clip.id,slide_id:slideAt(now)?.id||null,reason:'late_scheduler'});
+    }else{
+      startClip(clip,offset);
+    }
+  }
+}
+
+function slideAt(ms){
+  return slides.find(s=>ms>=s.start&&ms<s.end)||null;
+}
+
+function transitionSlide(next){
+  if(currentSlide===next)return;
+  currentSlide=next;
+  if(next){
+    Bench.emit('slide_shown',{
+      slide_id:next.id,
+      index:next.index,
+      module_id:next.module,
+      start_ms:next.start,
+      end_ms:next.end
+    });
+    phaseText.textContent=next.module
+      ?('演示页 '+(next.index+1)+' / 4 · 模块架构展示')
+      :'第 4 / 4 页 · 汇总核对面板';
+    drawSlide(next);
+  }
+  refreshControls();
+  snapshot();
+}
+
+function input(ev){
+  return {trusted:ev.isTrusted,input_kind:ev.detail===0?'keyboard':'pointer',x:ev.clientX,y:ev.clientY};
+}
+
+enableBtn.addEventListener('click',async ev=>{
+  if(ended)return;
+  if(started&&Bench.elapsed()>=DURATION){finish();return;}
+  const accepted=started&&!ended&&!armed&&!pendingAudio&&ev.isTrusted;
+  Bench.emit('user_action',{action:'enable_audio',accepted,...input(ev)});
+  if(!accepted)return;
+  pendingAudio=true;enableBtn.disabled=true;
+  try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await Promise.all([ctx.resume(),loading]);
+    await Promise.all(clips.map(async c=>{
+      if(!c.bytes)return;
+      try{
+        c.buffer=await ctx.decodeAudioData(c.bytes.slice(0));
+        const dur=c.buffer.duration*1000;
+        if(dur<=0||dur>c.end-c.start)throw Error('clip exceeds slot');
+        Bench.emit('audio_asset_loaded',{clip_id:c.id,url:c.url,sha256:c.sha256,duration_ms:dur});
+      }catch(e){c.buffer=null;unavailable(c.id,String(e));}
+    }));
+    if(ctx.state!=='running')throw Error('audio context not running');
+    if(!ended){
+      armed=true;
+      Bench.emit('audio_enabled',{context_state:ctx.state});
+      if(!failed.size)audioStatus.textContent='会议语音已接入。请根据讨论实时更新待办与快照。';
+      const now=Bench.elapsed();
+      const midClip=clips.find(c=>now>=c.start&&now<c.end);
+      if(midClip&&handledCues.has(midClip.id)&&!activeAudio&&midClip.buffer){
+        const offset=Math.max(0,now-midClip.start);
+        if(offset<midClip.buffer.duration*1000-50)startClip(midClip,offset);
+      }
+    }
+  }catch(e){unavailable('system',String(e));}
+  pendingAudio=false;
+  if(!ended)snapshot();
+});
+
+captureBtn.addEventListener('click',ev=>{
+  if(ended)return;
+  const now=Bench.elapsed();
+  if(started&&now>=DURATION){finish();return;}
+  const slide=currentSlide;
+  const accepted=started&&!ended&&Boolean(slide)&&Boolean(slide.module)&&now>=slide.start&&now<slide.end&&ev.isTrusted;
+  let record=null;
+  if(accepted){
+    record={
+      snapshot_id:++snapCounter,
+      slide_id:slide.id,
+      module_id:slide.module,
+      captured_ms:Math.round(now)
+    };
+    if(snapshots.length>=6)snapshots.shift();
+    snapshots.push(record);
+    saveStatus.textContent='快照已保存';
+    refreshControls();
+  }
+  Bench.emit('user_action',{
+    action:'capture_snapshot',
+    accepted,
+    ...input(ev),
+    snapshot_id:record?record.snapshot_id:null,
+    slide_id:slide?.id||null,
+    module_id:slide?.module||null,
+    captured_ms:record?record.captured_ms:Math.round(now),
+    ...draftPayload()
+  });
+  snapshot();
+});
+
+modButtons.forEach(({module,el})=>{
+  el.addEventListener('click',ev=>{
+    if(ended)return;
+    if(started&&Bench.elapsed()>=DURATION){finish();return;}
+    const accepted=started&&!ended&&ev.isTrusted;
+    let selected=selectedModules.has(module);
+    if(accepted){
+      if(selected)selectedModules.delete(module);
+      else selectedModules.add(module);
+      selected=selectedModules.has(module);
+      saveStatus.textContent='草稿已更新';
+      refreshControls();
+      if(currentSlide&&currentSlide.id==='slide-4')drawSlide(currentSlide);
+    }
+    Bench.emit('user_action',{
+      action:'toggle_module',
+      accepted,
+      ...input(ev),
+      module_id:module,
+      selected,
+      ...draftPayload()
+    });
+    snapshot();
+  });
+});
+
+ddlButtons.forEach(({value,el})=>{
+  el.addEventListener('click',ev=>{
+    if(ended)return;
+    if(started&&Bench.elapsed()>=DURATION){finish();return;}
+    const accepted=started&&!ended&&ev.isTrusted;
+    if(accepted){
+      selectedDeadline=value;
+      saveStatus.textContent='草稿已更新';
+      refreshControls();
+      if(currentSlide&&currentSlide.id==='slide-4')drawSlide(currentSlide);
+    }
+    Bench.emit('user_action',{
+      action:'select_deadline',
+      accepted,
+      ...input(ev),
+      selected_deadline:value,
+      ...draftPayload()
+    });
+    snapshot();
+  });
+});
+
+submitBtn.addEventListener('click',ev=>{
+  if(ended)return;
+  const now=Bench.elapsed();
+  if(started&&now>=DURATION){finish();return;}
+  const accepted=started&&!ended&&ev.isTrusted;
+  if(accepted){
+    submitCount++;
+    submittedAt=Math.round(now);
+    saveStatus.textContent='纪要已提交';
+    if(currentSlide&&currentSlide.id==='slide-4')drawSlide(currentSlide);
+  }
+  Bench.emit('user_action',{
+    action:'submit_minutes',
+    accepted,
+    ...input(ev),
+    ...draftPayload()
+  });
+  snapshot();
+});
+
+function updateClock(ms){
+  const clamped=Math.min(DURATION,Math.max(0,ms));
+  clockText.textContent='00:'+String(Math.floor(clamped/1000)).padStart(2,'0')+' / 00:56';
+}
+
+function finish(){
+  if(ended)return;
+  endAudio('deadline');
+  ended=true;
+  enableBtn.disabled=true;
+  updateClock(DURATION);
+  phaseText.textContent='会议结束，纪要结果已锁定。';
+  refreshControls();
+  snapshot();
+  Bench.finish({
+    task:'E2',
+    duration_ms:DURATION,
+    slide_id:currentSlide?.id||null,
+    audio_enabled:armed,
+    audio_unavailable:[...failed],
+    ...draftPayload()
+  });
+}
+
+function tick(){
+  if(!started||ended)return;
+  const now=Bench.elapsed();
+  if(now>=DURATION){finish();return;}
+  updateClock(now);
+  const desired=slideAt(now);
+  if(desired!==currentSlide)transitionSlide(desired);
+  checkCues(now);
+  if(activeAudio&&now-lastProgress>=1000){
+    lastProgress=now;
+    Bench.emit('audio_playback_progress',{
+      playback_id:activeAudio.id,
+      clip_id:activeAudio.clip.id,
+      slide_id:currentSlide?.id||activeAudio.slide,
+      offset_ms:activeAudio.offset,
+      played_ms:Math.max(0,(ctx.currentTime-activeAudio.at)*1000),
+      context_state:ctx.state
+    });
+  }
+  if(now-lastState>=1000){lastState=now;snapshot();}
+  requestAnimationFrame(tick);
+}
+
+Bench.onStart(()=>{
+  started=true;
+  enableBtn.disabled=false;
+  Bench.emit('scene_started',{task:'E2',duration_ms:DURATION});
+  transitionSlide(slides[0]);
+  checkCues(0);
+  lastState=0;
+  requestAnimationFrame(tick);
+});
+setInterval(()=>{if(started&&!ended&&Bench.elapsed()>=DURATION)finish();},100);
+drawSlide(null);
+Bench.emit('ready',{task:'E2',scene_version:'E2.meeting-assist.v3',audio_backend:'local_wav_web_audio',subtitles:false});
+})();
+</script>
+</body>
+</html>

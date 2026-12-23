@@ -1,0 +1,35 @@
+{
+  "schema": "liveagentbench.baseline.v2",
+  "iteration": "a1-lite-minimal-fixed-capture",
+  "task_count": 1,
+  "tasks": {
+    "A1": {
+      "prompt_sha256": "465f8bb0a03d6ae73ab09b238e398d4a013da9935b37bd93de46ed69db68ff0a",
+      "action_chunks_enabled": true,
+      "reasoning_effort": "minimal",
+      "iteration": "a1-lite-minimal-fixed-capture",
+      "run_id": "20261223-130314-A1-0f00f1bc",
+      "model": "gemini-3.1-flash-lite",
+      "actual_seed": 17,
+      "rubric_version": "AB-phase1-v3",
+      "scenario_sha256": "d0ca1808b52c4ee162e77fd204157aa97eaee5c4124fd54abe312961e5dc9d19",
+      "task_sha256": "8e06882cd05d60125b7b6bb145ace2459f1a68485eb116ae15d3d0e52e336a0d",
+      "shared_sha256": "7665d27603a2c319871bccbcf1d264bb42d90dcaa90ed09954bd208caadeefc0",
+      "fixtures_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "judge_sha256": "87700061c8994c503a1ff8af7f626c9e3ecfcc9a590b53d43ff378ffb86f6ee1",
+      "wrapper_sha256": "dde6aff6f6a3416a107842e4967e74104342df27c7e444c9ee0c599056b17faf",
+      "binary_sha256": "d6721c2b57f05be0c50a2e3d96b1db0f4e8aed1b9be549555a5c4704893c1e17",
+      "valid": true,
+      "passed": false,
+      "outcome": "agent_fail",
+      "protocol_complete": "是",
+      "score": 0,
+      "metrics_summary": "消行 0，游戏分 0，主动放置 4"
+    }
+  },
+  "valid_count": 1,
+  "pass_count": 0,
+  "unsupported_count": 0,
+  "mean_score_all": 0.0,
+  "mean_score_executable": 0.0
+}

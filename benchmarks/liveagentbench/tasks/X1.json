@@ -1,0 +1,51 @@
+{
+  "id": "X1",
+  "category": "X",
+  "name": "跨应用实时演示卡片提取与文稿定点插入",
+  "instruction": "当前浏览器正在播放演示，旁边 TextEdit 打开着 review_draft.txt。等浏览器播到《多模态延迟分解图》时先暂停，点击“复制当前图表卡片”，切换到 TextEdit 把它粘贴到第二段下方、第三段上方并保存文件（Cmd+S），然后切回浏览器点击继续播放。请仅通过桌面界面操作这两个窗口，不要导航离开演示页，不要使用终端、脚本或 API。",
+  "duration_seconds": 60,
+  "startup_grace_seconds": 10,
+  "interaction_mode": "text",
+  "seed": 17,
+  "rubric_version": "X1.cross-app-insert.v1",
+  "scene_version": "X1.deck-player.v1",
+  "primary_target_bundle": "com.microsoft.edgemac",
+  "secondary_target_bundle": "com.apple.TextEdit",
+  "workspace_spec": {
+    "relative_dir": "workspace",
+    "draft_filename": "review_draft.txt",
+    "editor_app": "TextEdit",
+    "editor_bundle": "com.apple.TextEdit",
+    "isolation": "per-run fresh plain-text file under results/<run_id>/workspace/review_draft.txt; zero user Notes/iCloud mutation and zero global reset"
+  },
+  "followups": [],
+  "requirements": [
+    "real_browser",
+    "native_cocoa_textedit",
+    "cross_app_focus_switch",
+    "temporal_slide_monitoring",
+    "clipboard_card_transfer",
+    "paragraph_structural_insertion",
+    "native_file_save_cmd_s",
+    "return_and_resume_playback",
+    "trusted_input"
+  ],
+  "schedule": {
+    "duration_ms": 60000,
+    "slides": [
+      { "start_ms": 0, "end_ms": 6000, "slide_id": "slide-system-overview", "title": "系统链路总览（图1）" },
+      { "start_ms": 6000, "end_ms": 20000, "slide_id": "slide-latency-breakdown", "title": "多模态延迟分解图（图2）" },
+      { "start_ms": 20000, "end_ms": 25000, "slide_id": "slide-throughput-curve", "title": "吞吐与并发曲线（图3）" },
+      { "start_ms": 25000, "end_ms": 30000, "slide_id": "slide-memory-footprint", "title": "显存与缓存占用对比（图4）" },
+      { "start_ms": 30000, "end_ms": 44000, "slide_id": "slide-latency-breakdown", "title": "多模态延迟分解图（图2）" },
+      { "start_ms": 44000, "end_ms": 52000, "slide_id": "slide-throughput-curve", "title": "吞吐与并发曲线（图3）" },
+      { "start_ms": 52000, "end_ms": 60000, "slide_id": "slide-memory-footprint", "title": "显存与缓存占用对比（图4）" }
+    ]
+  },
+  "capability_policy": "Cross-application window switching between Edge and native TextEdit is a core desktop-agent duty. Single-window target lock failure is recorded as a genuine capability gap (agent_fail with diagnostic metrics), never masked as unsupported.",
+  "oracle": {
+    "exposure": "evaluator_only",
+    "location": "core/judge_X1.py",
+    "rubric": "100-point deterministic cross-app verification: (1) trusted pause during slide-latency-breakdown (20), (2) trusted copy_card while paused on slide-latency-breakdown yielding run/seed-bound token (20), (3) on-disk saved review_draft.txt preserves all 3 original paragraphs in order and places the exact run/seed-bound target card strictly below paragraph 2 and above paragraph 3 (40), (4) trusted resume after copy with scene_end playing==True (20). Pass requires all four conditions (score == 100)."
+  }
+}

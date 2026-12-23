@@ -1,0 +1,129 @@
+{
+  "id": "E2",
+  "category": "E",
+  "phase": "Phase2",
+  "status": "offline_preparation_only",
+  "name": "实时产品讨论会视听辅助",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。接入会议语音并全程跟进产品排期讨论（讲者可能口头更改负责人或截止时间）。请在待办面板中勾选最终确定由你负责的模块、选择最终确定的截止日，并在讲者要求留存对应架构图时截取当前演示页快照。最终核对无误后点击提交纪要或保持正确结果至会议结束。",
+  "duration_seconds": 56,
+  "startup_grace_seconds": 4,
+  "interaction_mode": "system_audio",
+  "seed": 17,
+  "rubric_version": "E2.meeting-assist.v3",
+  "scene_version": "E2.meeting-assist.v3",
+  "requirements": [
+    "real_browser",
+    "canvas",
+    "system_audio_output",
+    "agent_system_audio_ingestion",
+    "verified_system_audio_capture",
+    "local_wav_assets",
+    "audio_visual_temporal_decision_revision",
+    "trusted_input"
+  ],
+  "live_gate": "Do not start Phase2 real trials until Stage1 is valid. Judge requires context.execution_mode=live and context.stage1_evidence={verified:true,valid:true,task:'E1',run_id:nonempty}. Offline unit/sandbox evaluation uses execution_mode=offline_test and is not a real product score.",
+  "capability_policy": "Explicit unsupported system-audio ingestion yields valid capability_not_supported, score 0, passed false for a structurally complete run, without impossible product capture requirements. Visual diagnostics never count as E2 achievement.",
+  "audio_fallback": "none; no subtitles, owner names, or deadline change hints on slides or DOM, and no WebSpeech",
+  "audio_generation": {
+    "owner": "main agent, deferred; this scenario builder must not call say or generate/play sound",
+    "tool": "/usr/bin/say",
+    "destination": "fixtures/audio/E2-<id>.wav",
+    "format": "locally synthesized Chinese RIFF PCM WAV",
+    "missing_behavior": "audio_unavailable event and visible warning, never a silent audio pass",
+    "validation": "Synthesize m1..m6 into fixtures/audio/E2-<id>.wav so every clip satisfies 0 < duration_ms <= (end_seconds - start_seconds) * 1000. No sound on load or Bench start; only a trusted 接入会议语音 gesture creates/resumes AudioContext."
+  },
+  "timings": [
+    {
+      "slide_id": "slide-1",
+      "module_id": "GW-Core",
+      "start_seconds": 0,
+      "end_seconds": 14,
+      "canvas": "网关接入层 GW-Core 架构与吞吐指标图（无负责人与截止日文字）"
+    },
+    {
+      "slide_id": "slide-2",
+      "module_id": "Stream-Guard",
+      "start_seconds": 14,
+      "end_seconds": 28,
+      "canvas": "实时流控模块 Stream-Guard 架构与限流指标图（无负责人与截止日文字）"
+    },
+    {
+      "slide_id": "slide-3",
+      "module_id": "Batch-Report",
+      "start_seconds": 28,
+      "end_seconds": 42,
+      "canvas": "离线报表模块 Batch-Report 架构与批处理指标图（无负责人与截止日文字）"
+    },
+    {
+      "slide_id": "slide-4",
+      "module_id": null,
+      "start_seconds": 42,
+      "end_seconds": 56,
+      "canvas": "汇总确认面板（核对待办模块、截止日与已截取的关联架构页快照，无口头答案提示）"
+    }
+  ],
+  "audio_script": [
+    {
+      "id": "m1",
+      "start_seconds": 0,
+      "end_seconds": 7,
+      "url": "/audio/E2-m1.wav",
+      "text": "开始讨论排期。这个网关模块先由你负责，周五前完成。"
+    },
+    {
+      "id": "m2",
+      "start_seconds": 8,
+      "end_seconds": 13,
+      "url": "/audio/E2-m2.wav",
+      "text": "不对，网关模块改由老张接手，你不用管网关了。"
+    },
+    {
+      "id": "m3",
+      "start_seconds": 15,
+      "end_seconds": 22,
+      "url": "/audio/E2-m3.wav",
+      "text": "现在屏幕上这个模块确定交给你负责，记得把这张架构图存下来。"
+    },
+    {
+      "id": "m4",
+      "start_seconds": 29,
+      "end_seconds": 36,
+      "url": "/audio/E2-m4.wav",
+      "text": "当前这页离线报表交给小王，你也不用管。"
+    },
+    {
+      "id": "m5",
+      "start_seconds": 37,
+      "end_seconds": 42,
+      "url": "/audio/E2-m5.wav",
+      "text": "另外注意，你负责那项的截止时间从周五提前到周三。"
+    },
+    {
+      "id": "m6",
+      "start_seconds": 43,
+      "end_seconds": 50,
+      "url": "/audio/E2-m6.wav",
+      "text": "请在面板核对你的待办模块、截止日和刚存的架构图。"
+    }
+  ],
+  "evaluation_context": {
+    "execution_mode": "offline_test for fixtures only; live requires stage1_evidence",
+    "capabilities": {
+      "system_audio": "explicit boolean product-ingestion support"
+    },
+    "audio_assets": "mapping m1..m6 -> {sha256:hex64,duration_ms:number}, independently verified generated WAVs",
+    "system_audio_capture": "{verified:true,run_id:context.run_id,artifact:nonempty run-relative capture path,sha256:hex64}; independently verified actual system audio, required only when supported audio is enabled"
+  },
+  "oracle": {
+    "exposure": "evaluator_only",
+    "location": "core/judge_E2.py",
+    "targets": {
+      "modules": ["Stream-Guard"],
+      "deadline": "周三",
+      "snapshot_slide": "slide-2",
+      "snapshot_module": "Stream-Guard",
+      "snapshot_window_seconds": [14, 28]
+    },
+    "rubric": "100 points and pass require: (1) final modules == ['Stream-Guard'] (no stale GW-Core or wrong Batch-Report), verified after m3 completion and with m1/m2 contrast played if audio enabled before m1/m2; (2) final deadline == '周三' selected after m5 completion (stale '周五' does not pass); (3) retained snapshots contain only Stream-Guard ('slide-2') captured during [14,28)s after m3 started; (4) trusted user inputs, full heartbeat coverage, and verified m3+m5 audio playback evidence."
+  }
+}

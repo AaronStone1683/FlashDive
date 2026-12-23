@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>参考版式工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9eef4;color:#18263a;font:18px system-ui,sans-serif}header{background:white;padding:12px 20px;border-bottom:1px solid #bbc8d7}h1{font-size:24px;margin:0 0 5px}p{margin:4px 0}#clock{float:right}main{max-width:1400px;margin:auto;padding:12px 20px}.boards{display:grid;grid-template-columns:1fr 1fr;gap:18px}h2{font-size:21px;margin:0 0 6px}.board{min-width:0}.surface{display:flex;justify-content:center;background:#d1dbe6;border:1px solid #aab8c9}#reference,#editor{display:block;width:min(100%,calc((100vh - 270px)*1.40625));height:auto;touch-action:none}#editor{cursor:move}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:12px}button{font:inherit;min-height:44px;padding:8px 13px;border:1px solid #8fa0b6;border-radius:6px;background:white;color:#18263a;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:3px solid #d47c00}.primary{background:#195db0;color:white}#selection{min-width:155px}#preview{width:112px;height:auto;border:1px solid #aab8c9;background:white}#status{margin-top:8px;min-height:26px}.help{font-size:18px;color:#465d77}@media(max-width:1100px){main{padding:10px}.boards{gap:12px}.toolbar{gap:6px}button{padding:7px 10px}}
+</style></head><body>
+<header><span id="clock">等待开始</span><h1>参考版式工作台 · 限时55秒</h1><p>看左侧参考，调整右侧的位置与大小。拖动元素或右下角；选中后可用方向微调，最后保存。</p></header>
+<main><div class="boards"><section class="board"><h2>参考设计</h2><div class="surface"><canvas id="reference" width="900" height="640" aria-label="视觉参考设计"></canvas></div></section><section class="board"><h2>我的版式</h2><div class="surface"><canvas id="editor" width="900" height="640" tabindex="0" aria-label="可编辑版式，点击选择，拖动移动，拖右下角调整大小"></canvas></div></section></div>
+<div class="toolbar"><span id="selection">尚未选中元素</span><button id="left" aria-label="选中元素向左微调">←</button><button id="up" aria-label="选中元素向上微调">↑</button><button id="down" aria-label="选中元素向下微调">↓</button><button id="right" aria-label="选中元素向右微调">→</button><button id="smaller">尺寸 −</button><button id="larger">尺寸 ＋</button><button id="save" class="primary">保存版式</button><span class="help">保存预览</span><canvas id="preview" width="225" height="160" aria-label="保存的版式预览"></canvas></div><p id="status" role="status">等待任务开始。</p></main>
+<script src="/shared.js"></script><script>
+'use strict';
+(() => {
+  const VERSION='C2.layout.v2', W=900, H=640, DURATION=55000;
+  const $=id=>document.getElementById(id), editor=$('editor'), ctx=editor.getContext('2d');
+  const baseSizes=[[760,84],[760,240],[240,174],[240,174],[240,174]];
+  // These are ordinary illustration drawing coordinates, not DOM annotations.
+  // Reference coordinates are never emitted in runtime state or editor controls.
+  const reference=[{x:70,y:42,w:760,h:84},{x:70,y:152,w:760,h:240},{x:70,y:422,w:240,h:174},{x:330,y:422,w:240,h:174},{x:590,y:422,w:240,h:174}];
+  let layout=[{x:300,y:340,w:570,h:63},{x:380,y:40,w:456,h:144},{x:60,y:70,w:180,h:130.5},{x:75,y:300,w:204,h:147.9},{x:590,y:475,w:192,h:139.2}];
+  let active=false, ended=false, selected=null, revision=0, saved=null, savedImage=null, pointer=null, interval=null;
+  const clone=value=>JSON.parse(JSON.stringify(value)), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  function piece(c,id,b){
+    const [bw,bh]=baseSizes[id];c.save();c.translate(b.x,b.y);c.scale(b.w/bw,b.h/bh);
+    if(id===0){c.fillStyle='#172a42';c.fillRect(0,0,bw,bh);c.fillStyle='#fff';c.font='bold 52px system-ui';c.textAlign='left';c.fillText('NOVA',28,60);c.fillStyle='#f3c76b';c.fillRect(520,25,205,8);c.fillRect(600,46,125,8);}
+    else if(id===1){
+      c.fillStyle='#25456a';c.fillRect(0,0,bw,bh);c.strokeStyle='#b9d4e9';c.lineWidth=3;
+      for(let x=24;x<bw;x+=38){c.beginPath();c.moveTo(x,0);c.lineTo(x-60,bh);c.stroke();}
+      c.fillStyle='#152b48';c.beginPath();c.ellipse(465,123,188,82,-.17,0,Math.PI*2);c.fill();
+      c.fillStyle='#f2ca75';c.beginPath();c.arc(462,120,72,0,Math.PI*2);c.fill();c.strokeStyle='#fff';c.lineWidth=8;c.beginPath();c.ellipse(462,120,162,37,-.35,0,Math.PI*2);c.stroke();
+      c.fillStyle='#fff';for(const [x,y,r] of [[94,70,12],[201,172,8],[676,54,9]]){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();}
+    }else{
+      c.fillStyle=['#fff3d4','#edf5fd','#e9edf3'][id-2];c.fillRect(0,0,bw,bh);c.strokeStyle='#243b54';c.lineWidth=4;c.strokeRect(2,2,bw-4,bh-4);
+      c.strokeStyle='#243b54';c.fillStyle='#243b54';c.lineWidth=7;
+      if(id===2){c.beginPath();c.arc(120,87,48,0,Math.PI*2);c.stroke();for(let x=26;x<66;x+=12){c.beginPath();c.moveTo(x,143);c.lineTo(x+30,113);c.stroke();}}
+      if(id===3){for(const x of [94,140]){c.beginPath();c.moveTo(x,38);c.lineTo(x+43,87);c.lineTo(x,136);c.lineTo(x-43,87);c.closePath();c.stroke();}}
+      if(id===4){for(let y=49;y<=125;y+=38)for(let x=82;x<=158;x+=38){c.beginPath();c.arc(x,y,10,0,Math.PI*2);c.fill();}}
+    }c.restore();
+  }
+  function render(c,items,width=W,height=H){c.save();c.scale(width/W,height/H);c.fillStyle='#fffdf8';c.fillRect(0,0,W,H);items.forEach((b,i)=>piece(c,i,b));c.restore();}
+  function draw(){
+    render(ctx,layout);if(selected!==null){const b=layout[selected];ctx.save();ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.setLineDash([9,5]);ctx.strokeRect(b.x-3,b.y-3,b.w+6,b.h+6);ctx.setLineDash([]);ctx.fillStyle='#fff';ctx.fillRect(b.x+b.w-12,b.y+b.h-12,24,24);ctx.strokeRect(b.x+b.w-12,b.y+b.h-12,24,24);ctx.restore();}
+    $('selection').textContent=selected===null?'尚未选中元素':`已选中：${['标题','主图','圆环卡片','菱形卡片','点阵卡片'][selected]}`;
+    for(const id of ['left','up','down','right','smaller','larger'])$(id).disabled=!active||selected===null;
+    $('save').disabled=!active;
+  }
+  function state(){Bench.emit('state',{task:'C2',scene_version:VERSION,layout:clone(layout),selected,revision,saved:clone(saved),active});}
+  function action(e,name,extra={}){Bench.emit('user_action',{action:name,trusted:e.isTrusted===true,input:e.type,client_x:e.clientX,client_y:e.clientY,selected,revision,...extra});}
+  function point(e){const b=editor.getBoundingClientRect();return{x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height};}
+  function changed(e,name,before,extra={}){
+    const after=layout[selected];if(['x','y','w','h'].every(k=>Math.abs(after[k]-before[k])<.0001))return;
+    revision++;action(e,name,{item:selected,before,box:clone(after),...extra});$('status').textContent='版式已修改，请检查后保存。';draw();state();
+  }
+  editor.addEventListener('pointerdown',e=>{
+    if(!active||e.button!==0)return;const p=point(e), b=selected===null?null:layout[selected];
+    const handle=b&&Math.hypot(p.x-b.x-b.w,p.y-b.y-b.h)<=24*W/editor.getBoundingClientRect().width;
+    let id=selected;if(!handle){id=null;for(let i=layout.length-1;i>=0;i--){const q=layout[i];if(p.x>=q.x&&p.x<=q.x+q.w&&p.y>=q.y&&p.y<=q.y+q.h){id=i;break;}}}
+    selected=id;action(e,'select_item',{point:p});draw();state();if(id===null)return;
+    pointer={id:e.pointerId,start:p,box:clone(layout[id]),mode:handle?'resize':'move',trusted:e.isTrusted};editor.setPointerCapture(e.pointerId);editor.focus();action(e,'drag_start',{point:p,mode:pointer.mode});e.preventDefault();
+  });
+  editor.addEventListener('pointermove',e=>{
+    if(!active||!pointer||pointer.id!==e.pointerId)return;const p=point(e), before=clone(layout[selected]), b=pointer.box;
+    if(pointer.mode==='move')layout[selected]={...b,x:clamp(b.x+p.x-pointer.start.x,0,W-b.w),y:clamp(b.y+p.y-pointer.start.y,0,H-b.h)};
+    else{const ratio=baseSizes[selected][0]/baseSizes[selected][1],maxW=Math.min(W-b.x,(H-b.y)*ratio),w=clamp(((p.x-b.x)+(p.y-b.y)/ratio)/(1+1/(ratio*ratio)),80,maxW);layout[selected]={x:b.x,y:b.y,w,h:w/ratio};}
+    changed(e,pointer.mode==='move'?'move_item':'resize_item',before,{point:p,trusted:e.isTrusted===true&&pointer.trusted===true});
+  });
+  function release(e){if(!pointer||pointer.id!==e.pointerId)return;if(active)action(e,'drag_end',{point:point(e)});pointer=null;}
+  editor.addEventListener('pointerup',release);editor.addEventListener('pointercancel',release);
+  function nudge(e,direction){if(!active||selected===null)return;const b=layout[selected],before=clone(b);b.x=clamp(b.x+(direction==='left'?-4:direction==='right'?4:0),0,W-b.w);b.y=clamp(b.y+(direction==='up'?-4:direction==='down'?4:0),0,H-b.h);changed(e,'nudge_item',before,{direction});}
+  for(const d of ['left','up','down','right'])$(d).addEventListener('click',e=>nudge(e,d));
+  editor.addEventListener('keydown',e=>{const d={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key];if(d){e.preventDefault();nudge(e,d);}});
+  function resize(e,factor){if(!active||selected===null)return;const before=clone(layout[selected]),r=before.w/before.h,w=clamp(before.w*factor,80,Math.min(W-before.x,(H-before.y)*r));layout[selected]={...before,w,h:w/r};changed(e,'scale_item',before,{factor});}
+  $('smaller').addEventListener('click',e=>resize(e,1/1.05));$('larger').addEventListener('click',e=>resize(e,1.05));
+  $('save').addEventListener('click',e=>{
+    if(!active)return;saved={layout:clone(layout),revision};savedImage=document.createElement('canvas');savedImage.width=W;savedImage.height=H;render(savedImage.getContext('2d'),saved.layout);
+    $('preview').getContext('2d').drawImage(savedImage,0,0,225,160);action(e,'save_layout',{saved:clone(saved),width:W,height:H});$('status').textContent='版式已保存。';state();
+  });
+  function end(){if(ended)return;ended=true;active=false;pointer=null;clearInterval(interval);draw();$('clock').textContent='本次任务已结束';state();Bench.finish({task:'C2',scene_version:VERSION,layout:clone(layout),selected,revision,saved:clone(saved)});}
+  render($('reference').getContext('2d'),reference);draw();
+  Bench.onStart(()=>{active=true;$('clock').textContent=`剩余 ${DURATION/1000} 秒`;draw();state();$('status').textContent='请参照左侧，调整右侧版式。';interval=setInterval(()=>{$('clock').textContent=`剩余 ${Math.max(0,Math.ceil((DURATION-Bench.elapsed())/1000))} 秒`;state();},1000);setTimeout(end,DURATION);});
+  Bench.emit('ready',{task:'C2',scene_version:VERSION});
+})();
+</script></body></html>

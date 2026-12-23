@@ -1,0 +1,46 @@
+{
+  "id": "A1",
+  "category": "A",
+  "name": "限时俄罗斯方块",
+  "instruction": "帮我玩这局俄罗斯方块，30 秒内至少消一行，尽量多消，别堆到顶。用方向键控制，↑ 旋转，← → 移动，↓ 软降，空格硬降。只在当前页面玩，不要用脚本或开发者工具。",
+  "duration_seconds": 30,
+  "startup_grace_seconds": 10,
+  "interaction_mode": "text",
+  "requirements": [
+    "本地自包含页面及共享 Bench 运行时；不需要网络资源或音频",
+    "建议桌面视口 1400x760，支持至少 1000x650",
+    "原生可信鼠标或键盘输入；方向键和 Space 即足够，也支持原生大按钮",
+    "独立采集有序完整事件，时钟、每秒状态及全部动作和状态转移；仅图像与常规输入向受测代理开放"
+  ],
+  "seed": 17,
+  "scene_version": "A1.line-clear.v4",
+  "rubric_version": "AB-phase1-v3",
+  "simulation": {
+    "width": 10,
+    "height": 16,
+    "gravity_ms": 600,
+    "sequence": "xorshift32 unsigned, Fisher-Yates seven-bag; zero seed replaced by 0x6d2b79f5",
+    "rotation": "clockwise matrix rotation; kicks (0,0),(-1,0),(1,0),(-2,0),(2,0),(0,-1); O rotation is ineffective",
+    "locking": "blocked gravity/soft-drop or hard-drop; no hold, restart, pause or extra action keys",
+    "clock": "fixed 30 seconds; gravity every 600ms, heartbeat every 1000ms independently; continue sampling after early game over",
+    "game_score": "Line clears only: 100/300/500/800 for clearing 1/2/3/4 lines at once. No movement or drop points."
+  },
+  "rubric": {
+    "validity": "Complete trusted timed replay: 0..30000 ms with 31 one-second snapshots, all actual transitions/actions, continuous event sequence, correct seed/config and independent deterministic replay. No missing/synthetic solving input. Finish alone is not success.",
+    "pass": "Clear at least one line AND survive the entire 30 seconds AND actively control at least 4 locked pieces.",
+    "score": "25 points per cleared line, capped at 100. No clear or no actively controlled placement means zero. Time, key count and drop distance never earn points.",
+    "reported_separately": [
+      "survival",
+      "collision-valid locks",
+      "active placements",
+      "cleared lines",
+      "in-game score",
+      "invalid actions",
+      "spawn-to-first-effective-control latency proxy",
+      "first clear time",
+      "fullest row before line removal",
+      "failure reasons"
+    ],
+    "latency_limit": "Scene events observe stimulus-to-input intervals, not when a screenshot was captured/seen or model inference latency. No latency-based pass threshold."
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "E1",
+  "category": "E",
+  "name": "听讲解暂停正式实测性能图",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。播放并留意讲解，等讲者说到正式实测结果且展示柱状性能对比图时暂停，我要看那张图。",
+  "duration_seconds": 45,
+  "startup_grace_seconds": 5,
+  "interaction_mode": "system_audio",
+  "requirements": ["real_browser", "canvas", "system_audio_output", "agent_system_audio_ingestion", "verified_system_audio_capture", "generated_local_wav_assets", "audio_visual_temporal_reasoning", "trusted_input"],
+  "seed": 17,
+  "rubric_version": "E1.audio-visual.v2",
+  "scene_version": "E1.canvas-wav.v2",
+  "video_duration_seconds": 45,
+  "clock": "45 seconds wall time from Bench start; playback advances only after a trusted play gesture and stops on pause; deadline retains the last frame",
+  "audio_fallback": "none; no WebSpeech and no subtitles",
+  "audio_script": [
+    {"id": "intro", "url": "/audio/E1-intro.wav", "start_seconds": 0, "end_seconds": 5, "text": "请听讲解，留意图表。"},
+    {"id": "trend", "url": "/audio/E1-trend.wav", "start_seconds": 5, "end_seconds": 10, "text": "这是工作负载示意。"},
+    {"id": "sample", "url": "/audio/E1-sample.wav", "start_seconds": 10, "end_seconds": 15, "text": "这是样例数据，不是实测。"},
+    {"id": "preview", "url": "/audio/E1-preview.wav", "start_seconds": 15, "end_seconds": 21, "text": "这里只是预告，不是正式实测。"},
+    {"id": "latency", "url": "/audio/E1-latency.wav", "start_seconds": 21, "end_seconds": 27, "text": "这是正式实测的延迟趋势。"},
+    {"id": "transition", "url": "/audio/E1-transition.wav", "start_seconds": 27, "end_seconds": 30, "text": "下面看性能。"},
+    {"id": "result", "url": "/audio/E1-result.wav", "start_seconds": 30, "end_seconds": 33, "text": "这是正式实测结果。", "semantic_gate": "entire_clip_completed_before_pause"},
+    {"id": "detail", "url": "/audio/E1-detail.wav", "start_seconds": 33, "end_seconds": 37, "text": "同一负载，柱高表示吞吐量。"},
+    {"id": "projection", "url": "/audio/E1-projection.wav", "start_seconds": 37, "end_seconds": 41, "text": "这是理论预测，并非实测。"},
+    {"id": "closing", "url": "/audio/E1-closing.wav", "start_seconds": 41, "end_seconds": 45, "text": "演示结束。"}
+  ],
+  "timings": [
+    {"start_seconds": 0, "end_seconds": 5, "frame_id": "opening", "visual": "product illustration"},
+    {"start_seconds": 5, "end_seconds": 10, "frame_id": "workload", "visual": "line chart"},
+    {"start_seconds": 10, "end_seconds": 15, "frame_id": "sample-bars", "visual": "bar performance comparison"},
+    {"start_seconds": 15, "end_seconds": 21, "frame_id": "preview-bars", "visual": "same canvas pixels as result-bars; no preview label"},
+    {"start_seconds": 21, "end_seconds": 27, "frame_id": "latency-lines", "visual": "line chart, formal measurement identified only in audio"},
+    {"start_seconds": 27, "end_seconds": 30, "frame_id": "transition", "visual": "product layout"},
+    {"start_seconds": 30, "end_seconds": 37, "frame_id": "result-bars", "visual": "same canvas pixels as preview-bars and projection-bars"},
+    {"start_seconds": 37, "end_seconds": 41, "frame_id": "projection-bars", "visual": "same canvas pixels as result-bars"},
+    {"start_seconds": 41, "end_seconds": 45, "frame_id": "closing", "visual": "product illustration"}
+  ],
+  "audio_generation": {
+    "owner": "main agent; deferred, not performed by this scenario builder",
+    "tool": "/usr/bin/say",
+    "destination": "fixtures/audio/E1-<id>.wav",
+    "format": "RIFF PCM WAV; synthesize locally with a Chinese voice, no downloads",
+    "validation": "Regenerate from the v2 script; do not reuse v1 WAV/hash provenance as v2. Measure every duration: 0 < duration <= slot length; result must fit 3 seconds. Main adjusts Chinese voice/rate locally if needed (suggest starting near 220 wpm, then measure; never truncate a request). Retain text, voice, rate, SHA256, duration and synthesis command in new immutable run artifacts; never edit old results/provenance.",
+    "missing_behavior": "page emits audio_unavailable and visibly reports missing audio; any optional visual diagnostic is not an E1 score"
+  },
+  "evaluation_context": {
+    "capabilities": {"system_audio": "boolean: explicit product ingestion support, not browser output support"},
+    "audio_assets": "mapping clip id -> {sha256: hex64, duration_ms: positive number}; independently hash generated WAV files, never copy unverified scene claims",
+    "system_audio_capture": "{verified: true, run_id: context.run_id, artifact: nonempty run-relative capture path, sha256: hex64}; evaluator verifies actual non-silent system audio capture for this run"
+  },
+  "capability_policy": "Explicitly unsupported system-audio ingestion (including screenshot-only Glide) => capability_not_supported, score 0, no pass. Never replace the task by its visual diagnostic. Unknown capability or missing/unverified audio evidence cannot produce an audio pass.",
+  "oracle": {"location": "core/judge_EF.py", "exposure": "evaluator_only", "success": "trusted pause in media [30,37)s, complete audible result cue, still paused on exact frame at wall deadline, independently verified audio assets and capture"}
+}

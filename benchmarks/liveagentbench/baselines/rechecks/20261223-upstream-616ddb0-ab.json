@@ -1,0 +1,52 @@
+{
+  "schema": "liveagentbench.baseline.v2",
+  "iteration": "upstream-616ddb0-ab-recheck",
+  "task_count": 2,
+  "tasks": {
+    "A1": {
+      "iteration": "upstream-616ddb0-ab-recheck",
+      "run_id": "20261223-100238-A1-03e15f79",
+      "model": "deepseek-v4-flash",
+      "actual_seed": 17,
+      "rubric_version": "AB-phase1-v2",
+      "scenario_sha256": "f3691c58968e3d3dc3fb76a9abd22eb69ea9c1bccad3aeae70d605088fa1c29a",
+      "task_sha256": "23c311aa5b001df0022266a4640c6be2a6563157195fcde0f8a1a64308c50dac",
+      "shared_sha256": "7665d27603a2c319871bccbcf1d264bb42d90dcaa90ed09954bd208caadeefc0",
+      "fixtures_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "judge_sha256": "55bc215c0fe9ce4106deb37fe6fcffd5c006856f960470757257b717c507838a",
+      "wrapper_sha256": "56a2882f0ae41523d9b8d363a26dffa37125589f38a2f664e6d6782756f8c922",
+      "binary_sha256": "3bcf2fb31b4e2f5c8cf0925c79ec499836920dfb05d2c66b04d0c36f4a210fee",
+      "valid": true,
+      "passed": true,
+      "outcome": "pass",
+      "protocol_complete": "是",
+      "score": 57.08,
+      "metrics_summary": "正确锁定 7，主动放置 6"
+    },
+    "B1": {
+      "iteration": "upstream-616ddb0-ab-recheck",
+      "run_id": "20261223-100312-B1-02e75745",
+      "model": "deepseek-v4-flash",
+      "actual_seed": 17,
+      "rubric_version": "AB-phase1-v3",
+      "scenario_sha256": "4cf837d9761c97a09ddbbf74a25398f4551f78e71f4d41ef0c0ac55c3f65f93e",
+      "task_sha256": "32bf143649cc1a042de193c75c842490a6f31f52c67ab530bf5a51f0d91b6e9b",
+      "shared_sha256": "7665d27603a2c319871bccbcf1d264bb42d90dcaa90ed09954bd208caadeefc0",
+      "fixtures_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "judge_sha256": "55bc215c0fe9ce4106deb37fe6fcffd5c006856f960470757257b717c507838a",
+      "wrapper_sha256": "56a2882f0ae41523d9b8d363a26dffa37125589f38a2f664e6d6782756f8c922",
+      "binary_sha256": "3bcf2fb31b4e2f5c8cf0925c79ec499836920dfb05d2c66b04d0c36f4a210fee",
+      "valid": true,
+      "passed": false,
+      "outcome": "agent_fail",
+      "protocol_complete": "是",
+      "score": 0,
+      "metrics_summary": "正确重试 0，恢复 0"
+    }
+  },
+  "valid_count": 2,
+  "pass_count": 1,
+  "unsupported_count": 0,
+  "mean_score_all": 28.54,
+  "mean_score_executable": 28.54
+}

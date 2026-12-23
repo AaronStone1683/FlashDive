@@ -105,7 +105,7 @@ extension ClickMap {
             try check()
             guard try map.same(ClickMap.capture(app,live:true)) else{revision="采样期间控件变化";return false}
             jpeg=frame.0
-            report("方舟 · 仅发送当前窗口第 \(frame.1) 帧")
+            report("\(Ark.providerName) · 仅发送当前窗口第 \(frame.1) 帧")
         }
         let channel=AXChannel(input:try input(map),jpeg:jpeg,source:source)
         defer{channel.cancel()}
@@ -197,7 +197,7 @@ extension Session {
         guard !busy,axMode,!text.clean.isEmpty else{return}
         if appVision {startAppVision();return}
         if chromeRoute {startChrome();return}
-        guard launchOnly || (ark && (testSource != nil || !key.clean.isEmpty)) else{status("请先配置方舟。",true);return}
+        guard launchOnly || (ark && (testSource != nil || !key.clean.isEmpty)) else{status("请先配置模型服务。",true);return}
         guard launchOnly || AXIsProcessTrusted() else{status("请允许辅助功能。",true);return}
         guard text.clean.utf8.count<=2000 else{status("请缩短指令。",true);return}
         let goal=text.clean

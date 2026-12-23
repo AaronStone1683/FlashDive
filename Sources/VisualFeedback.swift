@@ -26,8 +26,40 @@ struct VisualReceipt {
     }
 }
 
+/// One verified direct-control dispatch. A new decision needs a later planner
+/// turn AND a display timestamp after dispatch. Serial numbers may restart on
+/// stream replacement. Different pixels alone never grant another action.
+struct ControlDecision {
+    enum Kind:String {
+        case space, adjustment
+        init?(_ action:DiveAction,spaceAllowed:Bool) {
+            if action.row=="press,space",spaceAllowed {self = .space}
+            else if action.verb == .click,action.args.count==2 {self = .adjustment}
+            else {return nil}
+        }
+    }
+    let frame:Int, surfaceRevision:Int
+    let receipt:VisualReceipt
+
+    enum Denial:String,Error {case notEligible, sameDecision, changedWindow, staleFrame, changedControl}
+    func renewed(_ action:DiveAction,kind:Kind?,state:DiveObservation,frame:Int,
+                 surfaceRevision:Int,sameTarget:Bool)throws->Kind {
+        guard let kind,Kind(action,spaceAllowed:true)==kind,receipt.action==action else{throw Denial.notEligible}
+        guard frame>self.frame else{throw Denial.sameDecision}
+        guard surfaceRevision==self.surfaceRevision,receipt.surface==state.surface,
+              state.surface.layer==0 else{throw Denial.changedWindow}
+        guard state.shot.stamp.isFinite,state.shot.stamp>receipt.time else{throw Denial.staleFrame}
+        guard sameTarget else{throw Denial.changedControl}
+        return kind
+    }
+}
+
 struct FrameGate {
     enum Decision {case waiting,stable,recapture}
+    static func liveIdle(_ idle:Double?,began:Double,now:Double)->Bool {
+        guard let idle,idle>=began,idle<=now else{return false}
+        return now-idle<=0.25
+    }
     let serial:Int,after:Double,limit:Double
     var firstFresh:Double?
     var lastChange:Double?

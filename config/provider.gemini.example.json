@@ -1,0 +1,9 @@
+{
+  "provider": "Custom OpenAI-Compatible Gateway",
+  "endpoint": "https://api.example.com/v1/chat/completions",
+  "model": "gemini-3.1-flash-lite",
+  "acceptModels": [
+    "gemini-3.1-flash-lite"
+  ],
+  "reasoningEffort": "minimal"
+}

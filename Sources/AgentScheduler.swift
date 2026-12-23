@@ -138,7 +138,8 @@ extension Ark {
             req.httpMethod="POST"
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
-            let body:Object=["model":model,"stream":true,"messages":messages,"max_tokens":16,"thinking":["type":"disabled"]]
+            var body:Object=["model":model,"stream":true,"messages":messages,"max_tokens":16]
+            ProviderConfig.active.reasoningEffort.apply(to:&body)
             req.httpBody=try JSONSerialization.data(withJSONObject:body)
             let (raw,_)=try await streamPlan(req,progress:{_ in})
             guard raw.count==1,let index=Int(raw),(1...choices.count).contains(index) else{throw Problem("模型没有选出有效的下一步，未点击。")}
@@ -195,7 +196,7 @@ private struct Prediction {
         prediction=nil
         defer {pending?.task.cancel()}
         if labels.count==1 {return labels[0]}
-        guard let choose else{throw Problem("有多个可用按钮，请缩小范围或启用方舟导航。")}
+        guard let choose else{throw Problem("有多个可用按钮，请缩小范围或启用模型服务导航。")}
         let request:Prediction
         let matchedAt=timeNow()
         let valid=pending?.labels==labels && pending?.prior==history && matchedAt-(pending?.issued ?? 0)<3

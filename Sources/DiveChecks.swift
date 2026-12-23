@@ -64,6 +64,13 @@ extension Delegate {
 }
 
 extension SchedulerChecks {
+    static func matchesReasoning(_ body:Ark.Object)->Bool {
+        switch ProviderConfig.active.reasoningEffort {
+        case .disabled:return body["reasoning_effort"]==nil && (body["thinking"] as? [String:String])==["type":"disabled"]
+        case .omit:return body["thinking"]==nil && body["reasoning_effort"]==nil
+        case let level:return body["thinking"]==nil && body["reasoning_effort"] as? String==level.rawValue
+        }
+    }
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,FlashDive"
@@ -75,6 +82,13 @@ extension SchedulerChecks {
             kinds.insert(action.verb)
         }
         guard kinds==Set(DiveVerb.allCases) else{throw bad}
+        for delay in [100,2000,2500,6500,7000,30000] {
+            guard try DiveAction("wait,\(delay)",goal:goal).args==[String(delay)] else{throw bad}
+        }
+        for invalid in ["wait,99","wait,30001","wait,-2","wait,2500,click","drag,1001,10,30,20"] {
+            guard (try? DiveAction(invalid,goal:goal))==nil else{throw bad}
+        }
+        print("OBSERVATION WAIT PASS · 100…30000 ms, no coordinate or multi-action relaxation")
         for invalid in ["retry","replan","ask,Which item?","ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
             guard (try? DiveAction(invalid,goal:goal))==nil else{throw bad}
         }
@@ -156,7 +170,7 @@ extension SchedulerChecks {
               !DiveAction.explicitSystemAction(.spotlight,goal:"不要打开 Spotlight") else{throw bad}
         let frame=try DiveModel.ark.request(policy:DiveAction.rules,input:"{}",jpeg:Data([1,2,3]),key:"fixture")
         guard let body=try JSONSerialization.jsonObject(with:frame.httpBody!) as? Ark.Object,
-              (body["thinking"] as? [String:String])?["type"]=="disabled",body["max_tokens"] as? Int==256,
+              matchesReasoning(body),body["max_tokens"] as? Int==256,
               let msgs=body["messages"] as? [Ark.Object],msgs.first?["content"] as? String==DiveAction.rules,
               ["documentPhase","dates 是","landmarks 是","confirm,"].allSatisfy({DiveAction.rules.contains($0)}),
               !DiveAction.rules.contains("recovery"),
@@ -346,15 +360,14 @@ extension Delegate {
             let payload=try follow.payload(fresh)
             guard payload.contains("previousTurns"),payload.contains("测试 FlashDive"),!payload.contains("click,"),
                   session.contextFor(NSRunningApplication.current).isEmpty else{throw Problem("Turn isolation failed.")}
-            for attempt in 1...3 {
+            for _ in 1...6 {
                 let observation=try await follow.windows.observe()
-                do {
-                    try await replay(["click,@MissingFixtureLabel"],runner:follow,frame:observation)
-                    guard attempt<3 else{throw Problem("Unexpected third replan.")}
-                }catch let issue as Problem where attempt==3 && issue.localizedDescription.hasPrefix("重新规划未解决问题") {}
+                try await replay(["click,@MissingFixtureLabel"],runner:follow,frame:observation)
             }
             guard follow.steps==0 else{throw Problem("Unresolved label caused input.")}
-            print("REPLAN PASS · two corrections, no input for missing labels")
+            for _ in 1...5 {try await follow.recover(.pixels)}
+            guard follow.steps==0,follow.misses>=5 else{throw Problem("Stale recovery caused input.")}
+            print("REPLAN PASS · six corrections and five stale recoveries, no input for missing labels")
             session.cancel()
             do {
                 try await replay(["click,193,715"],runner:follow,frame:fresh)

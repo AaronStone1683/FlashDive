@@ -77,7 +77,7 @@ enum DivePointer:String,CaseIterable {
         defer{IOServiceClose(port)}
         return IOHIDSetMouseLocation(port,Int32(p.x),Int32(p.y))==KERN_SUCCESS
     }
-    func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil)async throws {
+    func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil,chunkTarget:ChunkTarget?=nil)async throws {
         let a=action.args
         try windows.validate(state)
         // Native sheets can be hosted by a separate view service. Addressing
@@ -110,12 +110,12 @@ enum DivePointer:String,CaseIterable {
             // Hover-driven menus establish the active item on mouseMoved.
             if pointer != .virtual {
                 mouse(.mouseMoved,p)
-                try await Task.sleep(for:.milliseconds(65))
+                try await Task.sleep(for:.milliseconds(35))
                 try Task.checkCancellation()
                 do {try windows.validate(state,near:p)}
                 catch VisualMiss.pixels {
-                    // A highlight alone is safe only if the unique visible label
-                    // still resolves to this point in a fresh, validated frame.
+                    // A different target can appear under the cursor in the same
+                    // window. Only re-authorize a unique, re-read visible label.
                     guard let label else{throw VisualMiss.pixels}
                     let hovered=try await windows.observe()
                     guard hovered.surface==state.surface,
@@ -124,6 +124,12 @@ enum DivePointer:String,CaseIterable {
                     try Task.checkCancellation()
                     try windows.validate(hovered,near:p)
                 }
+            }
+            if let chunkTarget {
+                do {try chunkTarget.validate(app)}
+                catch var failure as ChunkRefusal {failure.stageOverride = .beforeClick;throw failure}
+                try Task.checkCancellation()
+                try windows.validate(state,near:p)
             }
             let right=a.last=="right"
             for n in 1...(a.last=="double" ? 2:1) {

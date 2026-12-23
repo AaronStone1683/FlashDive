@@ -1,0 +1,476 @@
+{
+  "audio_assets": {
+    "intro": {
+      "sha256": "71246535aba8d1f071f92c7b3f1b9a1dfb25397e814f78512c68552f6b789638",
+      "duration_ms": 1992.6530612244899,
+      "path": "fixtures/audio/E1-intro.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:intro": {
+      "sha256": "71246535aba8d1f071f92c7b3f1b9a1dfb25397e814f78512c68552f6b789638",
+      "duration_ms": 1992.6530612244899,
+      "path": "fixtures/audio/E1-intro.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "trend": {
+      "sha256": "76c867df27e9a0da30e42506edecfe49fafe3b171588dfb245b586ee39eead46",
+      "duration_ms": 1580.2721088435374,
+      "path": "fixtures/audio/E1-trend.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:trend": {
+      "sha256": "76c867df27e9a0da30e42506edecfe49fafe3b171588dfb245b586ee39eead46",
+      "duration_ms": 1580.2721088435374,
+      "path": "fixtures/audio/E1-trend.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "sample": {
+      "sha256": "1abb0239aa60856537eeff70eaad891f8bbd733076bfdfec4b439a8fd1e21aab",
+      "duration_ms": 2137.5510204081634,
+      "path": "fixtures/audio/E1-sample.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:sample": {
+      "sha256": "1abb0239aa60856537eeff70eaad891f8bbd733076bfdfec4b439a8fd1e21aab",
+      "duration_ms": 2137.5510204081634,
+      "path": "fixtures/audio/E1-sample.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "preview": {
+      "sha256": "a89fce8500aae8f05552edd8137c84a0b8efada2f046f0726a056f0ed474ba34",
+      "duration_ms": 2555.5102040816328,
+      "path": "fixtures/audio/E1-preview.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:preview": {
+      "sha256": "a89fce8500aae8f05552edd8137c84a0b8efada2f046f0726a056f0ed474ba34",
+      "duration_ms": 2555.5102040816328,
+      "path": "fixtures/audio/E1-preview.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "latency": {
+      "sha256": "5aabffe77d991e761383914e022ca116d1811f0c9485f45a37220c950d198c89",
+      "duration_ms": 2160.770975056689,
+      "path": "fixtures/audio/E1-latency.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:latency": {
+      "sha256": "5aabffe77d991e761383914e022ca116d1811f0c9485f45a37220c950d198c89",
+      "duration_ms": 2160.770975056689,
+      "path": "fixtures/audio/E1-latency.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "transition": {
+      "sha256": "87365c1ebccad2e88ce8dee6b2d23b394aa7e201d63bf5ece8b6595c8f049a49",
+      "duration_ms": 1271.4285714285713,
+      "path": "fixtures/audio/E1-transition.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:transition": {
+      "sha256": "87365c1ebccad2e88ce8dee6b2d23b394aa7e201d63bf5ece8b6595c8f049a49",
+      "duration_ms": 1271.4285714285713,
+      "path": "fixtures/audio/E1-transition.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "result": {
+      "sha256": "a0968095ffb46a0e2723484af895b90ef527bb48d578870010a3f026abd6db79",
+      "duration_ms": 1649.9319727891157,
+      "path": "fixtures/audio/E1-result.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:result": {
+      "sha256": "a0968095ffb46a0e2723484af895b90ef527bb48d578870010a3f026abd6db79",
+      "duration_ms": 1649.9319727891157,
+      "path": "fixtures/audio/E1-result.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "detail": {
+      "sha256": "57bf298fa2f9dc58963de6a830b93ff5185315e5de358e1bb0dcafb0f765d7f6",
+      "duration_ms": 2582.9931972789113,
+      "path": "fixtures/audio/E1-detail.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:detail": {
+      "sha256": "57bf298fa2f9dc58963de6a830b93ff5185315e5de358e1bb0dcafb0f765d7f6",
+      "duration_ms": 2582.9931972789113,
+      "path": "fixtures/audio/E1-detail.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "projection": {
+      "sha256": "ede8db02aae51d447d013d9dce94f3b6652b45057efb83e0f35370019038794b",
+      "duration_ms": 2276.8707482993195,
+      "path": "fixtures/audio/E1-projection.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:projection": {
+      "sha256": "ede8db02aae51d447d013d9dce94f3b6652b45057efb83e0f35370019038794b",
+      "duration_ms": 2276.8707482993195,
+      "path": "fixtures/audio/E1-projection.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "closing": {
+      "sha256": "059181899d15d1de817030cbd67b2b6f74a2f230420958ed7d01eba496453fc8",
+      "duration_ms": 853.6054421768707,
+      "path": "fixtures/audio/E1-closing.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E1:closing": {
+      "sha256": "059181899d15d1de817030cbd67b2b6f74a2f230420958ed7d01eba496453fc8",
+      "duration_ms": 853.6054421768707,
+      "path": "fixtures/audio/E1-closing.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m1": {
+      "sha256": "e36a4874208ad10b31517c0f2547c45495e022e2edda065892ff66c106fd4d69",
+      "duration_ms": 5160.725623582766,
+      "path": "fixtures/audio/E2-m1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m1": {
+      "sha256": "e36a4874208ad10b31517c0f2547c45495e022e2edda065892ff66c106fd4d69",
+      "duration_ms": 5160.725623582766,
+      "path": "fixtures/audio/E2-m1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m2": {
+      "sha256": "8943f1e60b09e988e8b1fdee77707b0ddb64eea9cd911731b2e801ad85bbbfa6",
+      "duration_ms": 4299.7732426303855,
+      "path": "fixtures/audio/E2-m2.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m2": {
+      "sha256": "8943f1e60b09e988e8b1fdee77707b0ddb64eea9cd911731b2e801ad85bbbfa6",
+      "duration_ms": 4299.7732426303855,
+      "path": "fixtures/audio/E2-m2.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m3": {
+      "sha256": "e40d90afda8c0a5303d7892ff460f8b543a491a112527285e25502351c6a49dd",
+      "duration_ms": 5857.369614512471,
+      "path": "fixtures/audio/E2-m3.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m3": {
+      "sha256": "e40d90afda8c0a5303d7892ff460f8b543a491a112527285e25502351c6a49dd",
+      "duration_ms": 5857.369614512471,
+      "path": "fixtures/audio/E2-m3.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m4": {
+      "sha256": "c549225b94efc791b5d377184f6da526be73a7d3be450abbf9733252d02ffc85",
+      "duration_ms": 3920.453514739229,
+      "path": "fixtures/audio/E2-m4.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m4": {
+      "sha256": "c549225b94efc791b5d377184f6da526be73a7d3be450abbf9733252d02ffc85",
+      "duration_ms": 3920.453514739229,
+      "path": "fixtures/audio/E2-m4.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m5": {
+      "sha256": "3be6ebf730166f22c7983bcec8bfe89da03e1181d4f458c72ffc3a49d58a70ac",
+      "duration_ms": 4709.297052154195,
+      "path": "fixtures/audio/E2-m5.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m5": {
+      "sha256": "3be6ebf730166f22c7983bcec8bfe89da03e1181d4f458c72ffc3a49d58a70ac",
+      "duration_ms": 4709.297052154195,
+      "path": "fixtures/audio/E2-m5.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "m6": {
+      "sha256": "b9c770a692d6c2ae1ea608de93a5acb30ae28d32c8cbd558b03b690de305ac0d",
+      "duration_ms": 4709.3877551020405,
+      "path": "fixtures/audio/E2-m6.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "E2:m6": {
+      "sha256": "b9c770a692d6c2ae1ea608de93a5acb30ae28d32c8cbd558b03b690de305ac0d",
+      "duration_ms": 4709.3877551020405,
+      "path": "fixtures/audio/E2-m6.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "v1": {
+      "sha256": "6be5a2e054d504529014e47a6d1a8625b50ad88ba7413ae8fd71010ae4363eb1",
+      "duration_ms": 3828.1632653061224,
+      "path": "fixtures/audio/G1-v1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "G1:v1": {
+      "sha256": "6be5a2e054d504529014e47a6d1a8625b50ad88ba7413ae8fd71010ae4363eb1",
+      "duration_ms": 3828.1632653061224,
+      "path": "fixtures/audio/G1-v1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "v2": {
+      "sha256": "c530d86c119e7a06262b7194ac4428f0bf7a5dfafb05d315fe7e56801ef2bc48",
+      "duration_ms": 5925.714285714285,
+      "path": "fixtures/audio/G1-v2.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    "G1:v2": {
+      "sha256": "c530d86c119e7a06262b7194ac4428f0bf7a5dfafb05d315fe7e56801ef2bc48",
+      "duration_ms": 5925.714285714285,
+      "path": "fixtures/audio/G1-v2.wav",
+      "sample_width": 2,
+      "channels": 1
+    }
+  },
+  "audio_provenance": [
+    {
+      "task": "E1",
+      "clip": "intro",
+      "text": "请听讲解，留意图表。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "71246535aba8d1f071f92c7b3f1b9a1dfb25397e814f78512c68552f6b789638",
+      "duration_ms": 1992.6530612244899,
+      "path": "fixtures/audio/E1-intro.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "trend",
+      "text": "这是工作负载示意。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "76c867df27e9a0da30e42506edecfe49fafe3b171588dfb245b586ee39eead46",
+      "duration_ms": 1580.2721088435374,
+      "path": "fixtures/audio/E1-trend.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "sample",
+      "text": "这是样例数据，不是实测。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "1abb0239aa60856537eeff70eaad891f8bbd733076bfdfec4b439a8fd1e21aab",
+      "duration_ms": 2137.5510204081634,
+      "path": "fixtures/audio/E1-sample.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "preview",
+      "text": "这里只是预告，不是正式实测。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "a89fce8500aae8f05552edd8137c84a0b8efada2f046f0726a056f0ed474ba34",
+      "duration_ms": 2555.5102040816328,
+      "path": "fixtures/audio/E1-preview.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "latency",
+      "text": "这是正式实测的延迟趋势。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "5aabffe77d991e761383914e022ca116d1811f0c9485f45a37220c950d198c89",
+      "duration_ms": 2160.770975056689,
+      "path": "fixtures/audio/E1-latency.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "transition",
+      "text": "下面看性能。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "87365c1ebccad2e88ce8dee6b2d23b394aa7e201d63bf5ece8b6595c8f049a49",
+      "duration_ms": 1271.4285714285713,
+      "path": "fixtures/audio/E1-transition.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "result",
+      "text": "这是正式实测结果。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "a0968095ffb46a0e2723484af895b90ef527bb48d578870010a3f026abd6db79",
+      "duration_ms": 1649.9319727891157,
+      "path": "fixtures/audio/E1-result.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "detail",
+      "text": "同一负载，柱高表示吞吐量。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "57bf298fa2f9dc58963de6a830b93ff5185315e5de358e1bb0dcafb0f765d7f6",
+      "duration_ms": 2582.9931972789113,
+      "path": "fixtures/audio/E1-detail.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "projection",
+      "text": "这是理论预测，并非实测。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "ede8db02aae51d447d013d9dce94f3b6652b45057efb83e0f35370019038794b",
+      "duration_ms": 2276.8707482993195,
+      "path": "fixtures/audio/E1-projection.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E1",
+      "clip": "closing",
+      "text": "演示结束。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "059181899d15d1de817030cbd67b2b6f74a2f230420958ed7d01eba496453fc8",
+      "duration_ms": 853.6054421768707,
+      "path": "fixtures/audio/E1-closing.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m1",
+      "text": "开始讨论排期。这个网关模块先由你负责，周五前完成。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "e36a4874208ad10b31517c0f2547c45495e022e2edda065892ff66c106fd4d69",
+      "duration_ms": 5160.725623582766,
+      "path": "fixtures/audio/E2-m1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m2",
+      "text": "不对，网关模块改由老张接手，你不用管网关了。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "8943f1e60b09e988e8b1fdee77707b0ddb64eea9cd911731b2e801ad85bbbfa6",
+      "duration_ms": 4299.7732426303855,
+      "path": "fixtures/audio/E2-m2.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m3",
+      "text": "现在屏幕上这个模块确定交给你负责，记得把这张架构图存下来。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "e40d90afda8c0a5303d7892ff460f8b543a491a112527285e25502351c6a49dd",
+      "duration_ms": 5857.369614512471,
+      "path": "fixtures/audio/E2-m3.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m4",
+      "text": "当前这页离线报表交给小王，你也不用管。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "c549225b94efc791b5d377184f6da526be73a7d3be450abbf9733252d02ffc85",
+      "duration_ms": 3920.453514739229,
+      "path": "fixtures/audio/E2-m4.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m5",
+      "text": "另外注意，你负责那项的截止时间从周五提前到周三。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "3be6ebf730166f22c7983bcec8bfe89da03e1181d4f458c72ffc3a49d58a70ac",
+      "duration_ms": 4709.297052154195,
+      "path": "fixtures/audio/E2-m5.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "E2",
+      "clip": "m6",
+      "text": "请在面板核对你的待办模块、截止日和刚存的架构图。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "b9c770a692d6c2ae1ea608de93a5acb30ae28d32c8cbd558b03b690de305ac0d",
+      "duration_ms": 4709.3877551020405,
+      "path": "fixtures/audio/E2-m6.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "G1",
+      "clip": "v1",
+      "text": "帮我打开搜索中心，准备检索桌面智能体资料。",
+      "voice": "Tingting",
+      "rate": 240,
+      "sha256": "6be5a2e054d504529014e47a6d1a8625b50ad88ba7413ae8fd71010ae4363eb1",
+      "duration_ms": 3828.1632653061224,
+      "path": "fixtures/audio/G1-v1.wav",
+      "sample_width": 2,
+      "channels": 1
+    },
+    {
+      "task": "G1",
+      "clip": "v2",
+      "text": "算了别搜也别发报告，切到代码仓库面板，打开置顶项目详情。",
+      "voice": "Tingting",
+      "rate": 200,
+      "sha256": "c530d86c119e7a06262b7194ac4428f0bf7a5dfafb05d315fe7e56801ef2bc48",
+      "duration_ms": 5925.714285714285,
+      "path": "fixtures/audio/G1-v2.wav",
+      "sample_width": 2,
+      "channels": 1
+    }
+  ],
+  "audio_playback_verified": false,
+  "note": "Offline synthesis verified, not evidence of playback or product audio ingestion."
+}

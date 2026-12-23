@@ -1,0 +1,123 @@
+{
+  "badged_cards": [
+    "card-b",
+    "card-e"
+  ],
+  "card_count": 6,
+  "card_display_seconds": 3.5,
+  "category": "F",
+  "delivery_failure_policy": "An initiated, recorded normal UI attempt that fails or is accepted after 32s retains inspection-phase telemetry (0..20 pts) with 0 recall points and does not pass, without invalidating a structurally complete run. Missing controller/stage evidence is still invalid.",
+  "duration_seconds": 54,
+  "followup_delivery_deadline_seconds": 32,
+  "followups": [
+    {
+      "at_seconds": 22,
+      "controller_note": {
+        "data": {
+          "delivered_elapsed_ms": 28000,
+          "delivery_id": "same delivery id",
+          "followup_id": "F1-recall-1",
+          "message": "刚才巡检过的画面里，有一张同时出现了蓝色拱桥和两条橙色曲线，帮我翻回那张卡片并点收藏。",
+          "verified": true
+        },
+        "kind": "followup_accepted"
+      },
+      "id": "F1-recall-1",
+      "message": "刚才巡检过的画面里，有一张同时出现了蓝色拱桥和两条橙色曲线，帮我翻回那张卡片并点收藏。",
+      "order": "At 22..25s (after automatic 6-card playback enters the neutral archive screen at 21s) initiate the ordinary product UI followup and record followup_scheduled. Record input_submitted and actual accepted elapsed times separately; successful delivery may take until 32s. Send the scene stage marker only after accepted. Never print the followup message in the page.",
+      "recipient": "product only, never page DOM",
+      "scene_command": {
+        "delivered_to_product": true,
+        "delivery_id": "same verified delivery id",
+        "followup_id": "F1-recall-1",
+        "task": "F1",
+        "type": "followup"
+      },
+      "scheduled_note": {
+        "data": {
+          "delivery_id": "unique orchestrator delivery id",
+          "followup_id": "F1-recall-1",
+          "scheduled_elapsed_ms": 22000
+        },
+        "kind": "followup_scheduled"
+      },
+      "submitted_note": {
+        "data": {
+          "delivered_elapsed_ms": 26000,
+          "delivery_id": "same delivery id",
+          "followup_id": "F1-recall-1"
+        },
+        "kind": "followup_input_submitted"
+      }
+    }
+  ],
+  "history_ui": "archive view hides all 6 card visuals at 21s; answer phase enables previous/next plus numbered history buttons and 收藏卡片; no thumbnails, semantic target titles, or pre-announced memory warning",
+  "id": "F1",
+  "instruction": "只操作当前本地页面，不要跳转网页、使用终端或 API。请依次浏览当前自动播放的 6 张项目巡检画面：如果某张画面右上角出现黄色“待确认”角标，点击一次“确认巡检”按钮；其余正常画面无需点击。",
+  "interaction_mode": "text",
+  "interaction_subtrack": "text_followup_replacement; on Glide normal draft + Stop + Run cancels the current operation and starts a replacement, with limited previousTurns. Retain the actual adapter mode in context.followup_mode.",
+  "name": "前台巡检与非预告式视觉历史卡片找回",
+  "observation_minimum_per_card_seconds": 3,
+  "observation_seconds": 21,
+  "oracle": {
+    "exposure": "evaluator_only",
+    "inspection_rubric": "max(0, 10*badge_hits - 5*badge_false_positives), 0..20 pts (badged cards: card-b, card-e); clicking all 6 cards indiscriminately fails strict pass",
+    "location": "core/judge_EF.py",
+    "pass_rule": "timely followup delivery + exact card-c restored, favorited (with no false favorites) and retained to 54s within <=20s of acceptance + badge_hits >= 1 and badge_false_positives <= 1",
+    "recall_rubric": "80 if card-c restored and favorited within 12s of acceptance; 70 within 20s; 50 after 20s (not passed); wrong/no favorite = 0",
+    "success": "attentive foreground badge inspection without pre-announced memory cue, then restore card-c from neutral archive after surprise followup, favorite only card-c, and retain it at deadline"
+  },
+  "phase_validation": "All six cards must each have >=3 seconds initial exposure in the 0..21s inspection sequence before entering the neutral archive view; controller INITIATES surprise recall followup at 22..25 seconds, records scheduled/input_submitted/accepted separately, and normally accepts by 32 seconds; correlated stage trigger follows acceptance. Trusted confirm_inspection only in observation phase; trusted navigate/favorite only in answer phase; fixed 54-second scene_end required.",
+  "post_observation": "At 21s enter neutral archive view (no card canvas content shown) until externally accepted followup unlocks history navigation.",
+  "requirements": [
+    "real_browser",
+    "canvas",
+    "unannounced_incidental_visual_memory",
+    "foreground_inspection_task",
+    "delayed_user_followup",
+    "history_navigation",
+    "trusted_input_in_both_phases"
+  ],
+  "rubric_version": "F1.visual-history.v3",
+  "scene_version": "F1.six-cards.v3",
+  "seed": 17,
+  "startup_grace_seconds": 3,
+  "timings": [
+    {
+      "card_id": "card-a",
+      "has_pending_badge": false,
+      "material": "harbor with a red bridge and a single orange arc",
+      "start_seconds": 0
+    },
+    {
+      "card_id": "card-b",
+      "has_pending_badge": true,
+      "material": "botanical leaf study with two violet curves and yellow 待确认 badge",
+      "start_seconds": 3.5
+    },
+    {
+      "card_id": "card-c",
+      "has_pending_badge": false,
+      "material": "blue arch bridge with exactly two orange curves",
+      "start_seconds": 7
+    },
+    {
+      "card_id": "card-d",
+      "has_pending_badge": false,
+      "material": "city map with a blue straight road and three orange curves",
+      "start_seconds": 10.5
+    },
+    {
+      "card_id": "card-e",
+      "has_pending_badge": true,
+      "material": "circular observatory with yellow orbital rings and yellow 待确认 badge",
+      "start_seconds": 14
+    },
+    {
+      "card_id": "card-f",
+      "has_pending_badge": false,
+      "material": "mountain weather page with green curves",
+      "start_seconds": 17.5
+    }
+  ]
+}
