@@ -70,7 +70,7 @@ extension Session {
         conversation.expiry?.cancel()
         conversation=HomeConversation()
         inkPad.reset()
-        pendingRequest=nil
+        pendingRequest=nil;saveCheckpoint(nil)
         selected=0
         text=""
         status(Session.prompt)

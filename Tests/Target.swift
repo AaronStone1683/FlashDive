@@ -100,6 +100,40 @@ let w=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:410),styleMask:[.titl
 w.title="FlashDive Target";w.center()
 // The replay pins the first frame. Do not sample a launch animation mid-resize.
 if ["--ax-drag","--ax-window","--panels","--menus","--focus","--twins","--twins-back-key"].contains(CommandLine.arguments.dropFirst().first ?? "") {w.animationBehavior = .none}
+final class PageFixture:NSView {
+    var page=0
+    override func draw(_ dirty:NSRect) {
+        NSColor(white:CGFloat(page%5+1)/6,alpha:1).setFill();bounds.fill()
+        ("Page "+String(page)).draw(at:NSPoint(x:30,y:35),withAttributes:[.font:NSFont.systemFont(ofSize:32)])
+    }
+    override func mouseDown(with event:NSEvent) {
+        page+=1;needsDisplay=true
+        print(page);fflush(stdout)
+    }
+}
+if CommandLine.arguments.contains("--pages") {
+    w.animationBehavior = .none
+    w.contentView=PageFixture(frame:w.contentView!.bounds)
+    w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.3){print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+60){exit(2)}
+    app.run()
+    exit(0)
+}
+if CommandLine.arguments.contains("--excerpt-source") {
+    let view=w.contentView!
+    for (i,name) in ["Alpha","Bravo","Charlie","Delta"].enumerated() {
+        let title=NSTextField(labelWithString:name)
+        title.font = .systemFont(ofSize:28)
+        title.frame=NSRect(x:70,y:300-i*70,width:400,height:46)
+        view.addSubview(title)
+    }
+    w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.3){print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+60){exit(2)}
+    app.run()
+    exit(0)
+}
 final class EditorFixture:NSView {
     let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
     let result=NSTextField(labelWithString:"暂无预览")

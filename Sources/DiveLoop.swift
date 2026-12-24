@@ -97,6 +97,7 @@ struct DocumentProgress {
     var answer:String?
     var collecting=false,allowSourceNavigation=false
     var collected=[String]()
+    var collectionCount:Int?
     var delivery:TaskMemory.Transfer?
     private var written=0
     private var pendingVerification:String?
@@ -104,11 +105,46 @@ struct DocumentProgress {
     var reference:AreaReference?
     private(set) var marks=0
     private var inkLines=InkLines([])
+    private var zoom=ZoomQueue()
     var permitsCanvas:Bool {session.simpleHome && session.window != nil && !collecting && delivery==nil && file==nil}
     private var timings=TaskTimings()
     private(set) var receipt:VisualReceipt?
     private var progress=ProgressWatch()
-    private var blockCount=0
+    private var budget=TaskBudget()
+    private var feedback:ActionFeedback?
+    private var effect:ActionFeedback.Effect?
+    private var trace=RoundTrace()
+    private var idleObservations=0
+    private var askedToVerify=false
+    private var lastDispatch:String?
+    private var lastInputSurface:DiveSurface?
+    private var turn=0
+    private var resumed=false
+    private var resumable=true
+    private var priorSteps=0
+
+    private func checkpoint() {
+        guard session.gen==token,session.simpleHome,resumable,voice?.provisional != true,
+              !collecting,windows.readOnlySurface==nil,windows.current.layer==0,apps.count==1,
+              reference==nil,let id=app.bundleIdentifier,
+              TaskCheckpoint.eligible(goal,appID:id),steps>0 || delivery != nil else{return}
+        let verbs=history.suffix(10).compactMap{ $0.split(separator:",").first.map(String.init) }
+        let literal=lastDispatch.flatMap{goal.contains($0) ? $0:nil}
+        session.saveCheckpoint(TaskCheckpoint(goal:goal,app:app,surface:windows.current,
+            created:timeNow(),document:document,fileURL:file?.url,delivery:delivery,written:written,
+            pending:pendingVerification,verbs:verbs,steps:priorSteps+steps,lastLiteral:literal,day:Date()))
+    }
+    func restore(_ saved:TaskCheckpoint)throws {
+        guard saved.valid,app==saved.app,windows.current==saved.surface,goal==saved.goal,
+              file?.url==saved.fileURL else{throw Problem("Task context changed. Please start again.")}
+        document=saved.document;delivery=saved.delivery;written=saved.written
+        pendingVerification=saved.pending;priorSteps=saved.steps;resumed=true
+        lastDispatch=saved.lastLiteral;lastInputSurface=saved.surface
+        history=saved.verbs
+        reason="用户要求继续上次中断的任务。history 仅是已执行的动作名称，禁止重放。先核对当前截图，仅完成剩余部分。"
+        report("Resumed · "+String(priorSteps)+" prior actions")
+    }
+    private var blockCount=0,diagnoses=0
     private var pendingDiagnosis=false
     private var modelStarted:Double?
     private var scrollSource:CGImage?
@@ -145,7 +181,7 @@ struct DocumentProgress {
     func check()throws {
         try Task.checkCancellation()
         guard session.gen==token,session.running,session.axMode,session.appVision,session.text.clean==goal,session.target==app else{throw CancellationError()}
-        guard timeNow()-start<240 else{throw Problem("任务超过 240 秒。")}
+        guard timeNow()-start<Double(budget.seconds) else{throw Problem("Task time limit reached.")}
     }
     func report(_ line:String) {
         guard session.gen==token else{return}
@@ -157,12 +193,19 @@ struct DocumentProgress {
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
+        if let effect {info["effect"]=effect.rawValue}
+        if priorSteps>0 {info["resumedAfterSteps"]=priorSteps}
+        if let hint=voice?.screenHint(in:labels) {info["spokenLabelCandidate"]=hint}
         if let reference,reference.surface==state.surface {
             info["selectedArea"]=reference.coordinates
             if let ink=reference.ink {info["userInk"]=ink.metadata}
         }
         if collecting {
             info["sourceLines"]=WindowTransfer.labels(labels)
+            if let count=collectionCount {
+                info["remainingCount"]=count-collected.count
+                info["collected"]=collected
+            }
         }
         if delivery != nil {
             info["goal"]=WindowTransfer.writeGoal(goal)
@@ -222,6 +265,9 @@ struct DocumentProgress {
     }
     private func diagnose(_ state:DiveObservation)async throws {
         pendingDiagnosis=false
+        diagnoses+=1
+        guard diagnoses<=2 else{throw Problem("Recovery limit reached.")}
+        trace.phase="diagnose"
         var request=try model.request(policy:RecoveryHint.policy,input:payload(state),jpeg:state.image,key:secret)
         request.timeoutInterval=10
         session.beginVisualWait(frame:revision,model:"Diagnosis",token:token)
@@ -243,19 +289,36 @@ struct DocumentProgress {
         modelStarted=nil
         timings.planning+=timeNow()-start;timings.decisions+=1
     }
+    private var windowCanResume:Bool {windows.readOnlySurface==nil && !collecting && voice?.provisional != true}
     func run()async throws {
         defer {
             finishPlanning();windows.stop()
             if session.gen==token {session.log(Entry(title:timings.label,detail:"Timing"))}
         }
+        resumable = reference==nil && windowCanResume
         var retries=0
-        for _ in 0..<28 {
+        while turn<budget.observations {
+            turn+=1
+            trace=RoundTrace(frame:turn,phase:collecting ? "read":delivery != nil ? "write":resumed ? "resume":"task")
+            let baseline=timings
+            defer {
+                finishPlanning()
+                if session.gen==token {
+                    trace.model=timings.planning-baseline.planning
+                    trace.ocr=timings.ocr-baseline.ocr
+                    trace.dispatch=timings.dispatch-baseline.dispatch
+                    session.appendTrace(trace)
+                }
+            }
             try check()
             let previous=steps
             do {
                 let began=timeNow(),refreshes=windows.refreshCount
                 if let receipt {try await windows.settle(after:receipt)}
+                let settled=timeNow()
+                trace.settle=settled-began
                 let state=try await windows.observe(point:receipt,selection:reference)
+                trace.capture=timeNow()-settled
                 if let reference,reference.surface != state.surface {
                     if steps==0 {throw Problem("The selected window changed. Select the area again.")}
                     self.reference=nil
@@ -266,16 +329,30 @@ struct DocumentProgress {
                 try check()
                 if try verifiedFile(){return}
                 revision+=1
+                checkpoint()
+                if let previous=feedback {
+                    let outcome=previous.evaluate(state)
+                    effect=outcome
+                    trace.effect=outcome.rawValue
+                    budget.record(outcome)
+                    if outcome.progress {blockCount=0;idleObservations=0}
+                    feedback=nil
+                }
+                if budget.extendIfNeeded(steps:steps,round:turn,elapsed:timeNow()-start) {
+                    report("Progress observed · budget extended to "+String(budget.actions)+" actions")
+                }
                 if pendingDiagnosis {
                     try await diagnose(state)
                     continue
                 }
                 if let pending=pendingVerification,let delivery {
-                    if WindowTransfer.visible(pending,in:try await words(in:state)) {
+                    if WindowTransfer.verified(pending,after:delivery.values.prefix(written),in:try await words(in:state)) {
                         written+=1;pendingVerification=nil;verificationMisses=0
+                        effect = .verified;trace.effect="verified";budget.record(.verified)
+                        checkpoint()
                         report("Verified · "+String(written)+" / "+String(delivery.values.count))
                         if written==delivery.values.count {return}
-                        reason="已验证写入，下一条请另起一行。"
+                        reason="已验证写入，下一条请继续用 paste 编号，程序自动分隔。"
                     }else{
                         verificationMisses+=1
                         guard verificationMisses<3 else{throw Problem("Could not verify the inserted text. Stopped without typing it twice.")}
@@ -284,13 +361,19 @@ struct DocumentProgress {
                         continue
                     }
                 }
-                let labels = collecting || !dates.isEmpty || (file==nil && windows.isChild) ? try await words(in:state) : []
+                let detailStart=timeNow()
+                let lens=try await zoom.take(state)
+                trace.capture+=timeNow()-detailStart
+                if let lens {try check();try windows.validate(state);try lens.validate(state,latest:windows.receiptImage(after:state))}
+                let needLabels=collecting || voice?.needsLabels==true || !dates.isEmpty ||
+                    (file==nil && (windows.isChild || blockCount>0))
+                let labels = lens==nil && needLabels ? try await words(in:state) : []
                 var policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
                 if collecting {policy+="\n"+WindowTransfer.readPolicy}
                 if delivery != nil {policy=DiveAction.rules+"\n"+WindowTransfer.writePolicy}
                 if permitsCanvas {
                     if windows.readOnlySurface != nil {
-                        if reference == nil {
+                        if reference == nil,lens == nil {
                             inkLines=InkLines((try? await words(in:state)) ?? [])
                             try check();try windows.validate(state)
                         }
@@ -302,11 +385,20 @@ struct DocumentProgress {
                         if reference==nil,InkRequest.drawingRequest(goal) {policy+=InkCommand.artwork}
                     }
                 }
+                if windows.readOnlySurface==nil,voice?.provisional != true {
+                    policy+="\n"+ActionFeedback.policy
+                }
                 if reference?.ink != nil {policy+=InkCommand.selected}
-                let request=try model.request(policy:policy,input:payload(state,labels:labels),jpeg:state.image,key:secret,canvas:permitsCanvas)
+                if let lens {
+                    policy+=lens.instructions(readOnly:windows.readOnlySurface != nil)
+                }else if zoom.available,!collecting,voice?.provisional != true,reference==nil {
+                    policy+=ZoomLens.offer
+                }
+                let full=try payload(state,labels:labels)
+                let request=try model.request(policy:policy,input:try lens?.payload(full) ?? full,jpeg:lens?.jpeg ?? state.image,key:secret,canvas:permitsCanvas)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 modelStarted=timeNow()
-                if try await consume(request,state) == .finished{return}
+                if try await consume(request,state,lens:lens) == .finished{return}
                 retries=0
                 if steps==previous {receipt=nil}
                 try check()
@@ -315,7 +407,7 @@ struct DocumentProgress {
                 // A model handoff is terminal, even if its reason mentions HTTP 5xx.
                 throw review
             } catch let miss as VisualMiss {
-                finishPlanning();receipt=nil
+                zoom.discard();finishPlanning();receipt=nil
                 session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
                 if marks>0 || windows.readOnlySurface != nil || reference?.ink != nil {
                     session.clearGuidance()
@@ -344,7 +436,7 @@ struct DocumentProgress {
                 try await Task.sleep(for:.milliseconds(450))
             }
         }
-        throw Problem("已达到 28 轮观察上限。")
+        throw Problem("Observation budget reached without enough progress.")
     }
     func recover(_ miss:VisualMiss)async throws {
         try check();try DiveWindows.foreground(app)
@@ -355,24 +447,40 @@ struct DocumentProgress {
         report(reason+" · 重新截图 \(misses)/3")
         try await Task.sleep(for:.milliseconds(140*misses))
     }
-    func consume(_ request:URLRequest,_ state:DiveObservation)async throws->Result {
+    #if FLASHDIVE_LIVE_TEST
+    var testPlan:((DiveObservation)throws ->String)?
+    #endif
+    func consume(_ request:URLRequest,_ state:DiveObservation,lens:ZoomLens?=nil)async throws->Result {
         let permitted=goal+(file.map{"\n"+$0.url.lastPathComponent} ?? "")
         var values=Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}).union(memoryTypeValues)
         if delivery != nil {values.insert("@"+String(written+1))}
+        #if FLASHDIVE_LIVE_TEST
+        if let testPlan {
+            let (events,channel)=AsyncThrowingStream<DivePacket,Error>.makeStream()
+            let action=try DiveAction(testPlan(state),goal:permitted,values:values)
+            channel.yield(.line(action));channel.yield(.end(.init(headers:0,firstText:0,complete:0)))
+            channel.finish()
+            return try await consume(events:events,state,lens:lens)
+        }
+        #endif
         let stream=DiveStream(request,model:model,goal:permitted,values:values)
         defer{stream.cancel()}
-        return try await consume(events:stream.events,state)
+        return try await consume(events:stream.events,state,lens:lens)
     }
-    func consume(events:AsyncThrowingStream<DivePacket,Error>,_ state:DiveObservation)async throws->Result {
+    func consume(events:AsyncThrowingStream<DivePacket,Error>,_ state:DiveObservation,lens:ZoomLens?=nil)async throws->Result {
         var finish=false
         var pending=[InkCommand]()
         for try await event in events {
             try check()
             try windows.validate(state)
+            if let lens {try lens.validate(state,latest:windows.receiptImage(after:state))}
             switch event {
+            case .firstText(let elapsed):
+                trace.first=elapsed
             case .tick:
                 session.updateVisualWait(token:token)
             case .ink(let mark):
+                trace.action="ink"
                 guard permitsCanvas,!finish,!TaskMemory.protectedApp(app.bundleIdentifier ?? ""),
                       pending.count<32 else{throw InkCommand.bad}
                 guard voice?.provisional != true else{session.endVisualWait(token:token);return .finished}
@@ -380,7 +488,7 @@ struct DocumentProgress {
             case .end:
                 if !pending.isEmpty {
                     guard let top=NSScreen.screens.first?.frame.maxY else{throw VisualMiss.changed}
-                    let scene=try InkScene(pending,lines:inkLines,rect:state.rect,top:top)
+                    let scene=try InkScene(pending,lines:lens?.lines ?? inkLines,rect:lens?.rect ?? state.rect,top:top,clip:state.rect)
                     try check();try windows.validate(state)
                     finishPlanning()
                     try session.presentScene(scene,on:state.surface)
@@ -392,11 +500,31 @@ struct DocumentProgress {
                 finishPlanning()
                 session.endVisualWait(token:token)
                 guard finish,!history.isEmpty else{throw Problem("没有可核实的已执行动作。")}
+                guard delivery==nil && !collecting else{return try replan("必须完成摘录及校验，不可提前结束。")}
+                if !askedToVerify,let effect,[.unchanged,.elsewhere,.highlight,.unknown].contains(effect),
+                   let last=receipt?.action,[.click,.press,.hotkey].contains(last.verb) {
+                    askedToVerify=true
+                    reason="结果证据不足。只核实当前画面，已完成则 hangup，不要重复提交或写入。"
+                    try await windows.waitForChange(state,milliseconds:350)
+                    return .observe
+                }
                 if file != nil,try !verifiedFile(){return try replan("尚未验证目标文件，请核实保存目录和完整文件名。")}
                 if voice?.provisional != true {await rememberVisibleFacts(state);try check()}
                 return .finished
-            case .line(let suggested):
+            case .line(let raw):
+                trace.action=raw.verb.rawValue
                 guard pending.isEmpty,marks==0 else{throw InkCommand.bad}
+                if raw.verb == .zoom {
+                    finishPlanning();session.endVisualWait(token:token)
+                    guard lens==nil,!collecting,voice?.provisional != true,reference==nil,
+                          zoom.enqueue(raw,state:state) else{return try replan("请根据全窗口画面重新定位，不再放大。")}
+                    report("Inspecting detail")
+                    return .observe
+                }
+                guard let suggested=try ZoomLens.resolve(raw,in:lens) else{
+                    finishPlanning();session.endVisualWait(token:token)
+                    return try replan("局部图中未定位到唯一目标，返回全窗口核实。")
+                }
                 if windows.readOnlySurface != nil && ![.confirm,.answer].contains(suggested.verb) {
                     throw Problem("Expected an annotation. No input was sent.")
                 }
@@ -408,6 +536,12 @@ struct DocumentProgress {
                 if let prior=voice?.prior,steps==prior.executedActions.count,suggested.verb == .click,prior.executedActions.contains(suggested.row) {
                     session.endVisualWait(token:token)
                     return try replan("第一步已经执行，请根据新画面选择下一步。")
+                }
+                if suggested.verb == .blocked {
+                    session.endVisualWait(token:token)
+                    let result=try blocked("No safe progress on this screen.")
+                    pendingDiagnosis=true
+                    return result
                 }
                 var action=suggested
                 if suggested.verb == .collect {
@@ -422,14 +556,22 @@ struct DocumentProgress {
                         return try replan("请只选当前 sourceLines 中存在的编号。")
                     }
                     try check();try windows.validate(state)
-                    collected=values
-                    report("Read · "+String(values.count)+" excerpt(s)")
+                    guard let batch=try? WindowTransfer.merge(values,into:collected,count:collectionCount) else{
+                        return try replan("不要重复收集或超过指定数量，请核实剩余内容。")
+                    }
+                    collected=batch
+                    report("Read · "+String(collected.count)+" excerpt(s)")
+                    if let count=collectionCount,collected.count<count {
+                        corrections=0;reason="已暂存本批原文，继续收集。"
+                        return .observe
+                    }
                     return .finished
                 }
                 if collecting && ![.wait,.screenshot,.confirm].contains(action.verb) {
                     let browse=allowSourceNavigation && ([.click,.scroll,.type].contains(action.verb) ||
                         ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f","press,enter"].contains(action.row))
-                    guard browse else{
+                    let scan=collectionCount != nil && reference==nil && action.verb == .scroll
+                    guard browse || scan else{
                         session.endVisualWait(token:token)
                         return try replan("请只从当前 sourceLines 选择原文，输出 collect,编号。")
                     }
@@ -443,17 +585,24 @@ struct DocumentProgress {
                             return try replan("只允许按顺序输入指定摘录。")
                         }
                         action=try DiveAction("paste,"+text,goal:"",values:[text])
-                        if WindowTransfer.visible(text,in:try await words(in:state)) {
+                        let existing=try await words(in:state)
+                        if written>0 && !WindowTransfer.verified(delivery.values[written-1],after:delivery.values.prefix(written-1),in:existing) {
+                            throw Problem("Return to the verified destination before continuing.")
+                        }
+                        if WindowTransfer.verified(text,after:delivery.values.prefix(written),in:existing) {
                             session.endVisualWait(token:token)
                             throw Problem("Text is already visible in the destination. Stopped to avoid a duplicate.")
                         }
+                    }else if written>0 && ![.wait,.screenshot,.confirm].contains(action.verb) {
+                        session.endVisualWait(token:token)
+                        return try replan("保持已核对的编辑区，继续用 paste 编号。")
                     }else if ![.click,.scroll,.wait,.screenshot,.confirm].contains(action.verb) &&
                             !["hotkey,cmd+n","hotkey,cmd+shift+n","press,tab"].contains(action.row) {
                         session.endVisualWait(token:token)
                         return try replan("在空白编辑区输入指定摘录，禁止提交。")
                     }
                 }
-                var clickLabel:String?
+                var clickLabel:String? = lens != nil && raw.verb == .click && raw.args.count==1 ? String(raw.args[0].dropFirst()):nil
                 if suggested.verb == .click,suggested.args.count==1 {
                     session.endVisualWait(token:token)
                     session.status("Locating control…")
@@ -482,11 +631,20 @@ struct DocumentProgress {
                 session.endVisualWait(token:token)
                 if action.verb == .confirm {throw DiveReview(message:action.args.joined(separator:","))}
                 if action.verb == .wait || action.verb == .screenshot {
+                    idleObservations+=1
+                    if idleObservations>=6 {
+                        idleObservations=0
+                        return try blocked("Repeated observations without action.")
+                    }
                     if action.verb == .screenshot {windows.stop()}
                     else {try await windows.waitForChange(state,milliseconds:Int(action.args.first ?? "") ?? 350)}
                     reason="模型请求新截图";return .observe
                 }
-                guard steps<20 else{throw Problem("达到 20 步上限。")}
+                guard steps<budget.actions else{throw Problem("Action budget reached without enough progress.")}
+                if [.type,.paste].contains(action.verb),lastInputSurface==state.surface,
+                   lastDispatch==action.args.first {
+                    return try replan("已在此窗口输入过相同内容，先核实，不重复写入。")
+                }
                 if try verifiedFile(){return .finished}
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
                     return try replan(fix)
@@ -494,6 +652,10 @@ struct DocumentProgress {
                 if let prior=voice?.prior,steps==prior.executedActions.count,prior.clickWindow==state.surface.id,
                    let click=prior.click,click.isNearbyClick(action) {
                     return try replan("此前已经点击该位置，请检查界面变化。")
+                }
+                if resumed && steps==0 && (action.row=="press,enter" || action.row=="hotkey,cmd+n") &&
+                    history.last==action.verb.rawValue {
+                    return try replan("上次已派发此类动作，先核实，不重复新建或提交。")
                 }
                 if repeatedClick(action,state) {
                     return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
@@ -512,6 +674,9 @@ struct DocumentProgress {
                 let began=timeNow()
                 let terminal:Bool
                 do {
+                    // A cancellation mid-dispatch cannot safely replay the previous snapshot.
+                    try check()
+                    if session.checkpoint != nil {session.saveCheckpoint(nil)}
                     terminal=try await perform(action,state,label:clickLabel)
                 }catch let rejected as DivePointRejected {
                     windows.disarm()
@@ -523,12 +688,22 @@ struct DocumentProgress {
                 if reference?.ink != nil {reference=nil}
                 progress.record(proposed)
                 receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
+                if let receipt {
+                    feedback=ActionFeedback(receipt:receipt,before:ActionFeedback.sample(state.shot.image))
+                }
+                if [.type,.paste].contains(action.verb) {
+                    lastDispatch=action.args.first;lastInputSurface=state.surface
+                }else if [.click,.press,.hotkey].contains(action.verb) {
+                    lastDispatch=nil;lastInputSurface=nil
+                }
+                idleObservations=0;askedToVerify=false;effect=nil
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
                 if file != nil {document.dispatched(action,window:state.surface.id)}
                 if action.verb == .click {lastClick=(action,state.surface,state.shot.image)}
                 else if ![.move,.canvas].contains(action.verb) {lastClick=nil}
                 corrections=0
                 steps+=1;misses=0;repeats=count;history.append(suggested.row)
+                checkpoint()
                 report("执行 \(steps) · "+activityRow(action))
                 if let voice,voice.provisional {
                     voice.action=suggested.row
@@ -572,7 +747,7 @@ struct DocumentProgress {
             if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
                 windows.arm(action,browser:session.browser(app))
             }
-            try await driver.dispatch(action,state:state,windows:windows,label:label)
+            try await driver.dispatch(action,state:state,windows:windows,label:label,separateExcerpt:delivery != nil && written>0)
         }
         return false
     }
@@ -611,7 +786,7 @@ extension Session {
         }
     }
     var hasDiveKey:Bool {!diveKey.clean.isEmpty}
-    func startDive(voice:SpokenCommand?=nil){
+    func startDive(voice:SpokenCommand?=nil,resume:TaskCheckpoint?=nil){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean
         guard goal.count<=1000 else{recordIssue("请缩短指令。",source:"FlashDive");return}
@@ -641,6 +816,7 @@ extension Session {
         }
         areaSelection=nil
         pendingRequest=nil
+        if resume==nil {saveCheckpoint(nil)}
         running=true;alert=false;gen+=1
         let token=gen
         marker?.orderOut(nil);overlay.clear()
@@ -649,6 +825,7 @@ extension Session {
             defer {
                 if gen==token {
                     if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
+                    if !alert {saveCheckpoint(nil)}
                     if voice?.provisional != true {rememberTurn(alert ? "stopped":"finished")}
                     boundTarget=nil;running=false;operation=nil;windowVision=false
                 }
@@ -665,6 +842,22 @@ extension Session {
                     if let answer=runner.answer {
                         status("Answer · "+answer);log(Entry(title:note,detail:diveModel.rawValue))
                     } else {status("Screen marked · "+String(runner.marks))}
+                    return
+                }
+                if let resume {
+                    guard resume.valid,gen==token else{throw Problem("The previous task expired.")}
+                    try await activate(resume.app,visual:true)
+                    try Task.checkCancellation()
+                    guard gen==token else{throw CancellationError()}
+                    boundTarget=resume.app
+                    let runner=try DiveLoop(self,app:resume.app,token:token)
+                    runner.voice=voice
+                    try runner.restore(resume)
+                    try await runner.run()
+                    try runner.check()
+                    runner.rememberProgress()
+                    let result=runner.delivery != nil ? "Transfer verified":"Finished · resumed task"
+                    status(result);log(Entry(title:result,detail:diveModel.rawValue))
                     return
                 }
                 if let pinnedGuide {try await guide(pinnedGuide);return}
@@ -730,6 +923,7 @@ extension Session {
                 }
             }catch let handoff as DiveReview {
                 guard gen==token else{return}
+                saveCheckpoint(nil)
                 if simpleHome {pendingRequest=goal}
                 recordIssue(handoff.localizedDescription,source:diveModel.rawValue)
             }catch{

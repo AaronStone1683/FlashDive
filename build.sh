@@ -17,6 +17,7 @@ pack="${FLASHDIVE_INVITE_PACK:-${GLIDE_INVITE_PACK:-}}"
 if [[ -n "$pack" ]]; then
     install -m 644 "$pack" "$dir/Resources/Invites.glidepack"
 fi
+cp Resources/sensevoice.py "$dir/Resources/"
 cp Assets/*.png Assets/Sketches.json Assets/FluentEmoji-LICENSE.txt "$dir/Resources/"
 cp AppIcon.icns "$dir/Resources/"
 ./compiler.sh -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift -o "$dir/MacOS/FlashDive"

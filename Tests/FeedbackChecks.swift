@@ -25,6 +25,35 @@ struct Runner {
         let state=frame(0),img=state.shot.image
         let now=CaptureClock.displayed(mach_absolute_time())
         precondition(abs(now-CaptureClock.now)<0.5)
+        let before=ActionFeedback.sample(img),center=CGPoint(x:500,y:500)
+        var after=before
+        precondition(ActionFeedback.compare(before,after,near:center) == .unchanged)
+        for i in 0..<200 {after[i]=255}
+        precondition(ActionFeedback.compare(before,after,near:center) == .elsewhere)
+        after=before
+        for i in 2928...2930 {after[i]=255}
+        precondition(ActionFeedback.compare(before,after,near:center) == .highlight)
+        precondition(ActionFeedback.compare(before,ActionFeedback.sample(frame(1).shot.image),near:center) == .changed)
+        let click=try DiveAction("click,500,500",goal:"")
+        let feedback=ActionFeedback(receipt:VisualReceipt(state,click,at:1),before:before)
+        precondition(feedback.evaluate(frame(1)) == .unknown)
+        precondition(feedback.evaluate(frame(0,2)) == .window)
+        var budget=TaskBudget()
+        for _ in 0..<20 {budget.record(.elsewhere)}
+        precondition(!budget.extendIfNeeded(steps:20,round:28,elapsed:230))
+        for i in 0..<4 {
+            budget.record(.changed);budget.record(.verified)
+            precondition(budget.extendIfNeeded(steps:budget.actions,round:1,elapsed:10) == (i<3))
+            precondition(!budget.extendIfNeeded(steps:budget.actions,round:1,elapsed:10))
+        }
+        precondition(budget.actions==50 && budget.observations==76 && budget.seconds==510)
+        precondition(!TaskCheckpoint.eligible("send payment",appID:"app"))
+        precondition(!TaskCheckpoint.eligible("open window",appID:"com.apple.Terminal"))
+        let session=Session()
+        session.text="private-test-example"
+        session.traceVoice(stage:"asr",ms:210)
+        precondition(!session.traceReport.contains(session.text) && session.traceReport.contains("210"))
+        print("PROGRESS PASS · local vs unrelated change, stale frames, bounded extensions, private traces")
         var gate=FrameGate(serial:2,after:1,limit:0.48)
         let late=Shot(image:img,serial:3,stamp:0.99),new=Shot(image:img,serial:4,stamp:1.02)
         precondition(gate.sample(late,now:1.01,changed:false) == .waiting)

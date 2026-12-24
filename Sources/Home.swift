@@ -95,7 +95,12 @@ extension Session {
         if running || (InkRequest.intent(homeDraft) != nil && !alert) {homeDraft=""}
     }
     func dispatchCommand(_ goal:String,launchOnly:Bool=false,voice:SpokenCommand?=nil){
+        if VoiceTurn.isResume(goal) {
+            if !running {continueTask(voice:voice)}
+            return
+        }
         if running {cancel(reason:"Updated instruction.")}
+        saveCheckpoint(nil)
         if window != nil {
             switch InkRequest.intent(goal) {
             case .clear:
@@ -361,17 +366,54 @@ struct Home:View {
 
 private struct HomeHistory:View {
     @Environment(\.dismiss) private var dismiss
+    @State private var details=false
     @ObservedObject var s:Session
     var body:some View {
         VStack(alignment:.leading,spacing:12){
             HStack {
                 Text("Activity").font(.headline)
                 Spacer()
-                if !s.rows.isEmpty && !s.busy {Button("Clear"){s.rows=[];s.pendingRequest=nil;s.status(Session.prompt)}.buttonStyle(.plain)}
+                if !s.traces.isEmpty {
+                    Button {details.toggle()} label:{Image(systemName:"chart.bar.xaxis")}
+                        .buttonStyle(.plain).help("Timing details").accessibilityLabel("Timing details")
+                }
+                if (!s.rows.isEmpty || !s.traces.isEmpty) && !s.busy {Button("Clear"){s.rows=[];s.traces=[];details=false;s.pendingRequest=nil;s.status(Session.prompt)}.buttonStyle(.plain)}
             }
             Text(HomeEnglish.status(s.note)).foregroundStyle(s.alert ? Color.orange:Color.secondary)
                 .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-            if let goal=s.pendingRequest,!s.running,s.homeDraft.isEmpty {
+            if let saved=s.checkpoint,saved.valid,!s.running,s.homeDraft.isEmpty {
+                Button("Resume · "+(saved.app.localizedName ?? "task")){
+                    dismiss()
+                    DispatchQueue.main.async {s.continueTask()}
+                }.disabled(s.liveSpeech.enabled)
+            }
+            if details && !s.traces.isEmpty {
+                VStack(alignment:.leading,spacing:7) {
+                    HStack {
+                        Text("Timings · ms").bold()
+                        Spacer()
+                        Button("Copy report"){
+                            let board=NSPasteboard.general
+                            board.clearContents()
+                            board.setString(s.traceReport,forType:.string)
+                        }
+                    }
+                    Text("Wait / capture / OCR / model / input").foregroundStyle(.secondary)
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:8) {
+                            ForEach(s.traces.indices.reversed(),id:\.self){i in
+                                let t=s.traces[i]
+                                VStack(alignment:.leading,spacing:3){
+                                    Text("#\(t.frame)  \(t.phase) · \(t.action)  \(t.effect)").lineLimit(1)
+                                    Text([t.settle,t.capture,t.ocr,t.model,t.dispatch].map{String(Int($0*1000))}.joined(separator:"  /  "))
+                                        .monospacedDigit().foregroundStyle(.secondary)
+                                }.frame(maxWidth:.infinity,alignment:.leading)
+                            }
+                        }
+                    }.frame(height:210)
+                    Text("No screenshots, prompts or typed text in this report.").foregroundStyle(.secondary)
+                }.font(.caption)
+            } else if let goal=s.pendingRequest,!s.running,s.homeDraft.isEmpty {
                 Button("Edit original request"){
                     s.homeDraft=goal
                     s.pendingRequest=nil
@@ -382,7 +424,7 @@ private struct HomeHistory:View {
                     }
                 }
             }
-            if !s.rows.isEmpty {
+            if !details && !s.rows.isEmpty {
                 ScrollView {
                     LazyVStack(spacing:0){
                         ForEach(s.rows){r in
@@ -479,6 +521,7 @@ private struct HomeAccess:View {
 
 private struct HomeSettings:View {
     @State private var contentHeight:CGFloat=460
+    @AppStorage(ExperimentalASR.preferenceKey) private var senseVoice=false
     @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
     @ObservedObject var s:Session
     @AppStorage("dictationLocale") private var language="zh-CN"
@@ -520,6 +563,12 @@ private struct HomeSettings:View {
                         Text("中文（普通话）").tag("zh-CN")
                         Text("English (US)").tag("en-US")
                     }
+                    Toggle("SenseVoice + Silero · Beta",isOn:$senseVoice)
+                        .disabled(s.liveSpeech.enabled || s.busy || (!ExperimentalASR.available && !senseVoice))
+                    if senseVoice || !ExperimentalASR.available {
+                        Text(ExperimentalASR.available ? "Local recognition. Falls back to Apple Speech if unavailable. Vocabulary applies to Apple only." : "Optional local models unavailable. Using Apple Speech.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
                     TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
                         .textFieldStyle(.roundedBorder)
                         .help("Up to 24 comma-separated terms, stored locally. Applied next time you start the mic.")
@@ -534,7 +583,7 @@ private struct HomeSettings:View {
                         ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}
                     }
                     .onChange(of:s.selected){_,pid in if pid != 0 {s.areaSelection=nil}}
-                    if s.hasTaskMemory {
+                    if s.hasTaskMemory || s.checkpoint != nil {
                         HStack {
                             Text("Session · "+String(s.taskMemoryCount)+" / 8").lineLimit(1).foregroundStyle(.secondary)
                             Spacer()

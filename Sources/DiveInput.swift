@@ -109,7 +109,7 @@ enum DivePointer:String,CaseIterable {
         _=try coordinate(action.args,at:0,in:rect)
         if action.verb == .drag {_=try coordinate(action.args,at:2,in:rect)}
     }
-    func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil)async throws {
+    func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil,separateExcerpt:Bool=false)async throws {
         let a=action.args
         try windows.validate(state)
         // Native sheets can be hosted by a separate view service. Addressing
@@ -125,7 +125,7 @@ enum DivePointer:String,CaseIterable {
             Self.send(key,flags,to:keyboardPID);return
         }
         if action.verb == .type || action.verb == .paste {
-            Driver.type(a[0],to:keyboardPID);return
+            Driver.type((separateExcerpt && action.verb == .paste ? " ":"")+a[0],to:keyboardPID);return
         }
         guard action.point else{throw Problem("坐标动作需要开启窗口画面。")}
         func point(_ i:Int)throws->CGPoint {

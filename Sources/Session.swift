@@ -16,7 +16,7 @@ struct Entry:Identifiable {
     @Published var clickQueue:ClickQueue?
     @Published var diveModel:DiveModel = .ark {
         didSet {
-            if oldValue != diveModel {conversation=HomeConversation()}
+            if oldValue != diveModel {conversation=HomeConversation();saveCheckpoint(nil)}
         }
     }
     @Published var showAstra=false
@@ -70,6 +70,8 @@ struct Entry:Identifiable {
         }
     }
     @Published var pendingRequest:String?
+    @Published var checkpoint:TaskCheckpoint?
+    var checkpointExpiry:Task<Void,Never>?
     @Published var conversation=HomeConversation()
     @Published var text="" {
         didSet {
@@ -98,6 +100,7 @@ struct Entry:Identifiable {
     @Published var selected:pid_t=0 {didSet{if oldValue != selected {windowVision=false;clickQueue=nil;secondPID=0;if axMode && !running && !alert {history=false;status(Session.prompt)};if coordinateMode {status(Session.prompt)}}}}
     @Published var history=false
     @Published var rows:[Entry]=[]
+    @Published var traces=[RoundTrace]()
     private var visualWait:(id:UUID,token:Int,frame:Int,started:Double)?
     func beginVisualWait(frame:Int,model:String,token:Int) {
         guard running,gen==token else{return}

@@ -145,7 +145,7 @@ extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,FlashDive"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,FlashDive","press,enter","hotkey,cmd+n","paste,FlashDive","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","wait,300","screenshot","hangup","answer,说明","collect,1,3"]
+        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,FlashDive","press,enter","hotkey,cmd+n","paste,FlashDive","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","blocked","wait,300","screenshot","hangup","answer,说明","collect,1,3","zoom,120,150,370,390"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
@@ -313,7 +313,7 @@ extension SchedulerChecks {
         guard clock["tomorrow"]?.hasPrefix("2025-01-01")==true else{throw bad}
         print("FORM PASS · text content / exact bytes / temporal context / unique screenshot labels")
         print("DOCUMENT PASS · exact extension / move / premature typing / new window / nearby clicks")
-        print("DIVE PROTOCOL PASS · 19 个视觉原语、拒绝控件编号、流分片和模型隔离")
+        print("DIVE PROTOCOL PASS · 21 个视觉原语、拒绝控件编号、流分片和模型隔离")
     }
 }
 
@@ -492,9 +492,50 @@ extension Delegate {
         }
         print("TWIN WINDOW PASS ·",backKey ? "front-occluding back-key blocked":"front-key allowed / occluded-twin blocked")
     }
+    private func checkZoomResume()async throws {
+        let demo=DemoWindow()
+        let prior=session.simpleHome,level=session.window?.level
+        defer {
+            demo.close();session.cancel();session.resetConversation();session.simpleHome=prior
+            if let level {session.window?.level=level}
+        }
+        let app=try await demo.open(mode:"--vision-direct")
+        session.simpleHome=true
+        let runner=try await fixtureRunner(app)
+        defer {runner.windows.stop()}
+        let state=try await runner.windows.observe()
+        let queue=ZoomQueue()
+        guard queue.enqueue(try DiveAction("zoom,100,200,500,600",goal:""),state:state),
+              let lens=try await queue.take(state) else{throw Problem("Missing zoom fixture.")}
+        let (events,sink)=AsyncThrowingStream<DivePacket,Error>.makeStream()
+        sink.yield(.line(try DiveAction("click,450,518",goal:"")))
+        sink.finish()
+        _=try await runner.consume(events:events,state,lens:lens)
+        guard let click=runner.receipt,let point=click.endpoint,
+              abs(point.x-280)<3,abs(point.y-407)<3 else{throw Problem("Wrong zoom mapping.")}
+        try await runner.windows.settle(after:click)
+        let focused=try await runner.windows.observe()
+        try await replay(["type,FlashDive"],runner:runner,frame:focused)
+        guard let saved=session.checkpoint,saved.steps==2,saved.lastLiteral=="FlashDive" else{
+            throw Problem("No checkpoint after typing.")
+        }
+        runner.windows.stop()
+        session.cancel()
+        let next=try await fixtureRunner(app)
+        defer {next.windows.stop()}
+        try next.restore(saved)
+        let restored=try await next.windows.observe()
+        try await replay(["type,FlashDive"],runner:next,frame:restored)
+        guard next.steps==0 else{throw Problem("Replayed a completed input.")}
+        try await replay(["press,enter"],runner:next,frame:try await next.windows.observe())
+        try await replay(["click,760,407"],runner:next,frame:try await next.windows.observe())
+        guard try demo.received()=="RETURN FlashDive\nACCEPT FlashDive\n" else{throw Problem("Resume receipts mismatch.")}
+        print("ZOOM RESUME PASS · mapped input, interrupted, restored, rejected duplicate and finished")
+    }
     func diveLocal()async {
         let demo=DemoWindow()
         do {
+            try await checkZoomResume()
             try await checkDropWindow()
             try await checkPanels()
             try await checkMenus()

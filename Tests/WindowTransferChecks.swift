@@ -42,6 +42,14 @@ struct Runner {
         }
         guard !WindowTransfer.writeGoal("打开浏览器，进入知乎主页，把第一个帖子的标题加到备忘录里").contains("知乎"),
               !TaskMemory.copyable("密码 123456") else{throw Problem("Source instruction leaked")}
+        let batch=try WindowTransfer.merge(["Gamma","Delta"],into:["Alpha","Beta"],count:4)
+        guard batch.count==4,WindowTransfer.requestedCount("请复制前五条结果")==5,
+              WindowTransfer.requestedCount("复制第五条标题")==nil,
+              WindowTransfer.requestedCount("Copy top 6 items")==6,
+              (try? WindowTransfer.merge(["A lpha"],into:batch,count:6))==nil,
+              (try? WindowTransfer.merge(["Fifth"],into:batch,count:4))==nil,
+              (try? WindowTransfer.merge(["password 123"],into:[],count:2))==nil else{throw Problem("Batch collection")}
+        print("BATCH PASS · ordinal vs cardinal, de-duplication, bounds, sensitive items")
         print("ROUTE PASS · bilingual destinations, direct and follow-up, rejection and bounds")
     }
 
