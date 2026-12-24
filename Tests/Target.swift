@@ -159,12 +159,12 @@ final class FocusFixture:NSView,NSTextFieldDelegate {
         if field !== input {print("CHILD",field.stringValue);fflush(stdout);return}
         let rect=NSRect(x:host.frame.minX+65,y:host.frame.maxY-195,width:460,height:135)
         switch input.stringValue {
-        case "G":
+        case "F":
             host.title=""
             let list=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
             list.animationBehavior = .none;list.level = .normal
             popup=list;host.addChildWindow(list,ordered:.above)
-        case "Gl":
+        case "Fl":
             if let old=popup {host.removeChildWindow(old);old.orderOut(nil)}
             let dialog=NSWindow(contentRect:rect,styleMask:[.titled,.closable],backing:.buffered,defer:false)
             let next=NSTextField(frame:NSRect(x:20,y:75,width:360,height:30))
@@ -200,7 +200,7 @@ final class TwinFixture:NSView,NSTextFieldDelegate {
         guard let host=window else{return}
         inputA.delegate=self;addSubview(inputA)
         let other=NSWindow(contentRect:host.contentRect(forFrameRect:host.frame),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-        other.title="Glide Twin";other.animationBehavior = .none
+        other.title="FlashDive Twin";other.animationBehavior = .none
         other.setFrame(host.frame,display:false)
         inputB.delegate=self;other.contentView?.addSubview(inputB)
         twin=other
@@ -213,12 +213,12 @@ final class TwinFixture:NSView,NSTextFieldDelegate {
         if field === inputB {print("TWIN_LEAK",inputB.stringValue);fflush(stdout);return}
         let rect=NSRect(x:host.frame.minX+65,y:host.frame.maxY-195,width:460,height:135)
         switch inputA.stringValue {
-        case "G":
+        case "F":
             let list=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
             list.animationBehavior = .none;list.level = .normal
             popup=list;host.addChildWindow(list,ordered:.above)
             print("FRONT_OK");fflush(stdout)
-        case "Gl":
+        case "Fl":
             print("FRONT_TYPED",inputA.stringValue);fflush(stdout)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.04) { [self] in
                 if CommandLine.arguments.contains("--twins-back-key") {

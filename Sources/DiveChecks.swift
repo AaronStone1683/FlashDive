@@ -326,13 +326,17 @@ extension Delegate {
         session.watchOperator(token:session.gen)
         return try DiveLoop(session,app:app,token:session.gen)
     }
-    private func replay(_ commands:[String],runner:DiveLoop,frame:DiveObservation)async throws {
+    private func replay(_ commands:[String],runner:DiveLoop,frame:DiveObservation,probeStaleFocus:Bool=false)async throws {
         let (events,channel)=AsyncThrowingStream<DivePacket,Error>.makeStream()
         for row in commands {channel.yield(.line(try DiveAction(row,goal:runner.goal)))}
         channel.finish()
         let steps=runner.steps
         _=try await runner.consume(events:events,frame)
-        if steps != runner.steps,let receipt=runner.receipt {try await runner.windows.settle(after:receipt)}
+        if probeStaleFocus {
+            // Let the fixture change focus without observing a new surface.
+            // The next replay must reject the deliberately stale frame itself.
+            try await Task.sleep(for:.milliseconds(225))
+        }else if steps != runner.steps,let receipt=runner.receipt {try await runner.windows.settle(after:receipt)}
     }
     private func checkDropWindow()async throws {
         let demo=DemoWindow()
@@ -434,15 +438,15 @@ extension Delegate {
         let runner=try await fixtureRunner(app)
         defer{runner.windows.stop();session.cancel()}
         let main=try await runner.windows.observe()
-        try await replay(["type,G"],runner:runner,frame:main)
+        try await replay(["type,F"],runner:runner,frame:main)
         let renamed=try await runner.windows.observe()
         let visible=DiveSurface.visible(app)
         guard !main.surface.untitled,visible.first?.id != main.surface.id,
               visible.contains(where:{$0==main.surface && $0.untitled}),
               renamed.surface==main.surface,runner.windows.revision==0 else{throw Problem("Title change lost the main window.")}
-        try await replay(["type,l"],runner:runner,frame:renamed)
+        try await replay(["type,l"],runner:runner,frame:renamed,probeStaleFocus:true)
         do {
-            try await replay(["type,ide"],runner:runner,frame:renamed)
+            try await replay(["type,ash"],runner:runner,frame:renamed)
             throw Problem("Dispatched input without confirmed keyboard focus.")
         }catch VisualMiss.focus {try await runner.recover(.focus)}
         let dialog:DiveObservation
@@ -464,7 +468,7 @@ extension Delegate {
         let runner=try await fixtureRunner(app)
         defer{runner.windows.stop();session.cancel()}
         let main=try await runner.windows.observe()
-        try await replay(["type,G"],runner:runner,frame:main)
+        try await replay(["type,F"],runner:runner,frame:main)
         let stillMain=try await runner.windows.observe()
         let stacked=DiveSurface.visible(app)
         guard stacked.first?.id != main.surface.id,
@@ -472,18 +476,18 @@ extension Delegate {
               stillMain.surface==main.surface,runner.windows.revision==0 else{
             throw Problem("Stacked identical-rect front window failed focus verification.")
         }
-        try await replay(["type,l"],runner:runner,frame:stillMain)
+        try await replay(["type,l"],runner:runner,frame:stillMain,probeStaleFocus:true)
         let afterSwitch=DiveSurface.visible(app)
         guard afterSwitch.first?.id != main.surface.id,
               (afterSwitch.dropFirst().first?.id == main.surface.id) == backKey else{
             throw Problem("Unexpected twin window z-order before blocked input.")
         }
         do {
-            try await replay(["type,ide"],runner:runner,frame:stillMain)
+            try await replay(["type,ash"],runner:runner,frame:stillMain)
             throw Problem("Dispatched keyboard input to wrong identical-rect window.")
         }catch VisualMiss.focus {try await runner.recover(.focus)}
         let received=try demo.received()
-        guard runner.steps==2,received=="FRONT_OK\nFRONT_TYPED Gl\n" else{
+        guard runner.steps==2,received=="FRONT_OK\nFRONT_TYPED Fl\n" else{
             throw Problem("Unexpected twin-window receipts: "+received)
         }
         print("TWIN WINDOW PASS ·",backKey ? "front-occluding back-key blocked":"front-key allowed / occluded-twin blocked")
