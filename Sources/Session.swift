@@ -293,7 +293,7 @@ struct Entry:Identifiable {
                         guard let a=app else{throw Problem("目标已关闭。")}
                         try queue.validate(a,current:gen)
                         try await perform(step,on:a)
-                        if case .key("新建")=step {queue.bind(a)}
+                        if case .key("新建")=step {closeFeed();queue.bind(a)}
                     }
                     try Task.checkCancellation()
                     try queue.commit(job,current:gen)
@@ -344,6 +344,33 @@ struct Entry:Identifiable {
     }
     var activeFeed:Feed?
     func closeFeed(){activeFeed?.stop();activeFeed=nil}
+    static func clickIfUnchanged(_ shot:Shot,region:CGRect,feed:Feed,click:()->Void)throws->Bool {
+        let recent=try feed.checkedFrame()
+        if recent.serial != shot.serial && regionChanged(shot.image,recent.image,region) {return false}
+        // Only record the frame we actually checked. If a new buffer arrived
+        // during the comparison, let the OCR loop inspect it before dispatch.
+        guard try feed.isCurrent(recent) else{return false}
+        feed.lastPress=recent.serial
+        click()
+        return true
+    }
+    private func frontWindowMatches(_ feed:Feed,pid:pid_t)->Bool {
+        guard !feed.isStopped,feed.owner==pid,feed.error==nil,feed.windowID != 0 else{return false}
+        guard let row=windowList().first(where:{ row in
+            guard row[kCGWindowOwnerPID as String] as? pid_t==pid,
+                  row[kCGWindowLayer as String] as? Int==0,
+                  (row[kCGWindowAlpha as String] as? Double ?? 1)>0,
+                  let b=row[kCGWindowBounds as String] as? [String:CGFloat],
+                  let w=b["Width"],let h=b["Height"],
+                  w>45,h>26 else{return false}
+            return true
+        }),
+        let id=row[kCGWindowNumber as String] as? CGWindowID,
+        let b=row[kCGWindowBounds as String] as? [String:CGFloat],
+        let x=b["X"],let y=b["Y"],let w=b["Width"],let h=b["Height"] else{return false}
+        let r=feed.rect
+        return id==feed.windowID && abs(x-r.minX)<2 && abs(y-r.minY)<2 && abs(w-r.width)<2 && abs(h-r.height)<2
+    }
     func perform(_ step:Step,on a:NSRunningApplication) async throws {
         try check(a)
         switch step {
@@ -372,12 +399,13 @@ struct Entry:Identifiable {
             }
             guard CGPreflightScreenCaptureAccess() else{throw Problem("未找到同名原生按钮。请允许屏幕录制以使用 OCR。")}
             let f:Feed
-            if let existing=activeFeed,existing.owner==a.processIdentifier,existing.error==nil {
+            if let existing=activeFeed,frontWindowMatches(existing,pid:a.processIdentifier) {
                 f=existing
             } else {
                 closeFeed()
-                f=try await openFeed(a)
-                try Task.checkCancellation()
+                let opened=try await openFeed(a)
+                if Task.isCancelled {opened.stop();throw CancellationError()}
+                f=opened
                 activeFeed=f
             }
             let start=timeNow()
@@ -393,10 +421,8 @@ struct Entry:Identifiable {
                 let p=CGPoint(x:r.minX+word.box.midX*r.width,y:r.minY+word.box.midY*r.height)
                 if case .tap=step {
                     guard word.text.folded==label.folded else{throw Problem("点击须精确匹配整行，识别到「"+word.text+"」。")}
-                    if let recent=f.current,recent.serial != last, regionChanged(shot.image,recent.image,word.box){continue}
                     try verifyPoint(p,feed:f);try ax.check(pinned)
-                    f.lastPress=f.current?.serial ?? last
-                    Driver.click(p)
+                    guard try Self.clickIfUnchanged(shot,region:word.box,feed:f,click:{Driver.click(p)}) else{continue}
                 }
                 showMark(p)
                 return

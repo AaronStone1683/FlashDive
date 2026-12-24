@@ -66,6 +66,31 @@ struct DiveSurface:Equatable {
 struct DiveObservation {
     let surface:DiveSurface,shot:Shot,image:Data
     var rect:CGRect {surface.rect}
+    func patch(near point:CGPoint)->CGRect {
+        let patch=CGRect(x:(point.x-rect.minX)/rect.width-0.09,y:(point.y-rect.minY)/rect.height-0.045,width:0.18,height:0.09)
+        return patch.intersection(CGRect(x:0,y:0,width:1,height:1))
+    }
+    func checkHover(near point:CGPoint,feed:Feed,snapshot:()async throws->CGImage)async throws {
+        // A refresh already in flight can arrive before the hover redraw.
+        // Give the app time to react and allow one capture interval to elapse
+        // before choosing the serial that the confirmation must exceed.
+        let interval=Feed.minimumFrameInterval.seconds
+        try await Task.sleep(for:.seconds(interval+0.065))
+        let region=patch(near:point)
+        let latest:Shot
+        if let fresh=try await feed.frameIfAvailable(after:feed.latestSerial,timeout:interval+0.04) {
+            latest=fresh
+        } else {
+            // Static windows may not emit frames. Require independent evidence
+            // from the same pinned window before trusting its cached pixels.
+            let still=try await snapshot()
+            latest=try feed.checkedFrame()
+            guard !regionChanged(latest.image,still,region),
+                  !regionChanged(latest.image,still,CGRect(x:0,y:0,width:1,height:1)) else{throw VisualMiss.changed}
+        }
+        guard try feed.isCurrent(latest) else{throw VisualMiss.changed}
+        if regionChanged(shot.image,latest.image,region) {throw VisualMiss.pixels}
+    }
 }
 
 struct DiveSuggestions {
@@ -308,18 +333,22 @@ struct DiveSuggestions {
               feed.error==nil,let next=feed.current,next.serial>state.shot.serial else{return nil}
         return next.image
     }
+    func validateAfterHover(_ state:DiveObservation,near point:CGPoint)async throws {
+        guard let feed else{throw Problem("窗口画面流已中断。")}
+        try await state.checkHover(near:point,feed:feed,snapshot:feed.snapshot)
+        try validate(state,near:point)
+    }
     func validate(_ state:DiveObservation,near point:CGPoint?=nil)throws {
         guard try !sync(),state.surface==current else{throw VisualMiss.changed}
         guard let feed,feed.error==nil,let latest=feed.current else{throw Problem("窗口画面流已中断。")}
         if let point {
             try current.verify(point)
-            let r=current.rect
-            let patch=CGRect(x:(point.x-r.minX)/r.width-0.09,y:(point.y-r.minY)/r.height-0.045,width:0.18,height:0.09)
-            if latest.serial != state.shot.serial && regionChanged(state.shot.image,latest.image,patch.intersection(CGRect(x:0,y:0,width:1,height:1))) {throw VisualMiss.pixels}
+            if latest.serial != state.shot.serial && regionChanged(state.shot.image,latest.image,state.patch(near:point)) {throw VisualMiss.pixels}
         }
         if latest.serial != inspectedSerial {
             if regionChanged(state.shot.image,latest.image,CGRect(x:0,y:0,width:1,height:1)){throw VisualMiss.changed}
             inspectedSerial=latest.serial
         }
+        if point != nil,try !feed.isCurrent(latest) {throw VisualMiss.changed}
     }
 }

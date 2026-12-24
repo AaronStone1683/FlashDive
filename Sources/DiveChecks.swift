@@ -346,7 +346,14 @@ extension Delegate {
         let source=try await runner.windows.observe()
         try await replay(["drag,832,490,862,550","click,493,715"],runner:runner,frame:source)
         guard runner.steps==1 else{throw Problem("Incorrect drag dispatch count.")}
-        let panel=try await runner.windows.observe()
+        // The panel can still be animating when its stream starts. Exercise
+        // normal stale-frame recovery once, without replaying the drag.
+        let panel:DiveObservation
+        do {panel=try await runner.windows.observe()}
+        catch VisualMiss.changed {
+            try await runner.recover(.changed)
+            panel=try await runner.windows.observe()
+        }
         guard panel.surface.id != source.surface.id,panel.surface.layer==0,runner.windows.isChild else{
             throw Problem("Missing drop window or hijacked by drag preview.")
         }

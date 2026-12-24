@@ -240,6 +240,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 ```sh
 ./verify.sh        # Run built-in verification against build/FlashDive.app
 ./check-home.sh    # Offline home UI checks (add --speech for local speech fixtures)
+./check-feed.sh    # Check frame delivery and click guards with synthetic images (add --tsan for Thread Sanitizer)
 ./check-voice.sh   # Offline voice replay checks (no network or keys by default)
 ./check-feedback.sh
 ./check-memory.sh

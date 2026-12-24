@@ -142,9 +142,7 @@ enum DivePointer:String,CaseIterable {
             // Hover-driven menus establish the active item on mouseMoved.
             if pointer != .virtual {
                 mouse(.mouseMoved,p)
-                try await Task.sleep(for:.milliseconds(65))
-                try Task.checkCancellation()
-                do {try windows.validate(state,near:p)}
+                do {try await windows.validateAfterHover(state,near:p)}
                 catch VisualMiss.pixels {
                     // A highlight alone is safe only if the unique visible label
                     // still resolves to this point in a fresh, validated frame.
