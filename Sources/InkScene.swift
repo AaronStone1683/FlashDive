@@ -36,9 +36,30 @@ struct InkScene {
         case caption(String)
     }
     let window:CGRect
+    let labelBounds:CGRect
     var parts=[Part]()
-    init(_ commands:[InkCommand],lines:InkLines,rect:CGRect,top:CGFloat)throws {
+
+    // Keep the pin attached to the actual outline even when the target sits
+    // at the right/bottom of a zoomed crop or on a negative-origin monitor.
+    private static func labelPin(for target:CGRect,text:String,inside bounds:CGRect)->CGPoint {
+        let margin=max(118,CGFloat(text.count)*15+55)
+        let p:CGPoint
+        if bounds.maxX-target.maxX>margin {
+            p=CGPoint(x:target.maxX,y:target.midY)
+        }else if target.minX-bounds.minX>margin {
+            p=CGPoint(x:target.minX,y:target.midY)
+        }else{
+            let above=bounds.maxY-target.maxY,below=target.minY-bounds.minY
+            p=CGPoint(x:target.midX,y:above>52 || above>=below ? target.maxY:target.minY)
+        }
+        return CGPoint(x:min(bounds.maxX-1,max(bounds.minX+1,p.x)),y:min(bounds.maxY-1,max(bounds.minY+1,p.y)))
+    }
+    init(_ commands:[InkCommand],lines:InkLines,rect:CGRect,top:CGFloat,clip:CGRect?=nil)throws {
         window=CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height)
+        // Use the same crop transform as pointer actions. Labels may slide
+        // outside a small crop, but must stay inside the original window.
+        let bounds=clip ?? rect
+        labelBounds=CGRect(x:bounds.minX,y:top-bounds.maxY,width:bounds.width,height:bounds.height)
         var artCount=0
         for cmd in commands {
             switch cmd {
@@ -48,9 +69,10 @@ struct InkScene {
                 let a,z:CGPoint
                 switch tool {
                 case .arrow:
-                    let sign:CGFloat=b.midX<window.midX ? 1:-1
+                    let sign:CGFloat=b.midX<labelBounds.midX ? 1:-1
                     z=CGPoint(x:sign>0 ? b.maxX+5:b.minX-5,y:b.midY)
-                    a=CGPoint(x:min(window.maxX-8,max(window.minX+8,z.x+sign*92)),y:z.y+(z.y<window.midY ? 50:-50))
+                    a=CGPoint(x:min(labelBounds.maxX-8,max(labelBounds.minX+8,z.x+sign*92)),
+                              y:min(labelBounds.maxY-8,max(labelBounds.minY+8,z.y+(z.y<labelBounds.midY ? 50:-50))))
                 case .marker:
                     a=CGPoint(x:b.minX-2,y:b.midY);z=CGPoint(x:b.maxX+2,y:b.midY)
                 default:
@@ -62,12 +84,7 @@ struct InkScene {
             case let .tag(color,id,text):
                 let box=try lines.target(id,in:window)
                 let target=box.insetBy(dx:-(box.height/2+7),dy:-7)
-                let pin:CGPoint
-                if window.maxX-target.maxX>max(118,CGFloat(text.count)*15+55) {
-                    pin=CGPoint(x:target.maxX,y:target.midY)
-                } else {
-                    pin=CGPoint(x:box.midX,y:window.maxY-target.maxY>52 ? target.maxY:target.minY)
-                }
+                let pin=Self.labelPin(for:target,text:text,inside:labelBounds)
                 parts.append(.label(text,color,pin,target))
             case let .label(color,x,y,text):
                 let p=CGPoint(x:window.minX+window.width*CGFloat(x)/1000,y:window.maxY-window.height*CGFloat(y)/1000)
@@ -86,17 +103,12 @@ struct InkScene {
         }
         for i in parts.indices {
             guard case let .label(text,color,p,nil)=parts[i] else{continue}
-            let near=outlines.filter{$0.insetBy(dx:-32,dy:-25).contains(p)}
+            // In dense lists the expanded hit regions overlap. Prefer an
+            // unambiguous direct hit, never pick by output or OCR order.
+            let direct=outlines.filter{$0.contains(p)}
+            let near=direct.isEmpty ? outlines.filter{$0.insetBy(dx:-32,dy:-25).contains(p)}:direct
             guard near.count==1,let target=near.first else{continue}
-            let margin=max(118,CGFloat(text.count)*15+55)
-            let edge:CGPoint
-            if window.maxX-target.maxX>margin {
-                edge=CGPoint(x:target.maxX,y:target.midY)
-            } else if target.minX-window.minX>margin {
-                edge=CGPoint(x:target.minX,y:target.midY)
-            } else {
-                edge=CGPoint(x:target.midX,y:window.maxY-target.maxY>52 ? target.maxY:target.minY)
-            }
+            let edge=Self.labelPin(for:target,text:text,inside:labelBounds)
             parts[i] = .label(text,color,edge,target)
         }
     }
@@ -118,7 +130,7 @@ extension Session {
                 switch part {
                 case let .label(text,color,p,target):
                     inkText.avoidance=window?.frame
-                    inkText.label(text,at:p,color:color,ttl:12,within:scene.window,avoiding:target)
+                    inkText.label(text,at:p,color:color,ttl:12,within:scene.labelBounds,avoiding:target)
                     observeGuidance(surface)
                 case let .caption(text):try? display(.caption(text),on:surface)
                 case .stroke:break

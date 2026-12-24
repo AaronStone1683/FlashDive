@@ -48,7 +48,7 @@ enum DiveModel:String,CaseIterable {
 enum DiveVerb:String,CaseIterable {
     case click,drag,move,scroll,type,press,hotkey,paste
     case launch,spotlight,space_left,space_right
-    case canvas,confirm,wait,screenshot,hangup,answer,collect
+    case canvas,confirm,wait,screenshot,hangup,answer,collect,zoom,blocked
 }
 
 struct DiveAction:Equatable {
@@ -80,6 +80,10 @@ struct DiveAction:Equatable {
             if v == .scroll && (!number(2,-6...6) || a[2]=="0"){throw bad}
             if v == .canvas && !(1...64).contains(a[2].count){throw bad}
             if v == .click && a.count==3 && !["left","right","double"].contains(a[2]){throw bad}
+        case .zoom:
+            guard a.count==4,a.indices.allSatisfy({number($0,0...1000)}),
+                  let left=Int(a[0]),let top=Int(a[1]),let right=Int(a[2]),let bottom=Int(a[3]),
+                  right-left>=40,bottom-top>=40,(right-left)*(bottom-top)<=650_000 else{throw bad}
         case .type,.paste:
             guard Self.permittedInput(rest,goal:goal,values:values) else{throw Problem("输入协议只接受指令原文或公开域名，回车必须另起一轮。")}
             args=[rest];return
@@ -95,7 +99,7 @@ struct DiveAction:Equatable {
             args=[rest];return
         case .confirm:guard rest.count<=120 else{throw bad}
         case .wait:guard a.isEmpty || (a.count==1 && number(0,100...2000)) else{throw bad}
-        case .space_left,.space_right,.spotlight,.screenshot,.hangup:guard a.isEmpty else{throw bad}
+        case .space_left,.space_right,.spotlight,.screenshot,.hangup,.blocked:guard a.isEmpty else{throw bad}
         }
         args=a
     }
@@ -166,14 +170,14 @@ struct DiveRows {
         guard !ended,count<4 else{throw Problem("本轮动作超限或结束后仍有动作。")}
         if CommandLine.arguments.contains("--dive-test"){print("MODEL",row.prefix(140));fflush(stdout)}
         let action=try DiveAction(row,goal:goal,values:values)
-        ended=[.collect,.answer,.hangup,.confirm,.spotlight,.space_left,.space_right].contains(action.verb)
+        ended=[.collect,.answer,.hangup,.confirm,.zoom,.blocked,.spotlight,.space_left,.space_right].contains(action.verb)
         count+=1
         return action
     }
 }
 
 enum DivePacket {
-    case tick,line(DiveAction),ink(InkCommand),end(Ark.PlanTiming)
+    case tick,firstText(Double),line(DiveAction),ink(InkCommand),end(Ark.PlanTiming)
 }
 struct DiveStream {
     let events:AsyncThrowingStream<DivePacket,Error>
@@ -184,8 +188,11 @@ struct DiveStream {
         producer=Task.detached {
             var rows=PlannerRows(goal:goal,values:values)
             do {
+                let started=timeNow()
+                var first=true
                 let result=try await Ark.streamPlan(request,expected:model.id,progress:{_ in}){ piece in
                     try Task.checkCancellation()
+                    if first,!piece.clean.isEmpty {first=false;sink.yield(.firstText(timeNow()-started))}
                     for cmd in try rows.feed(piece){sink.yield(cmd)}
                 }
                 try Task.checkCancellation()
