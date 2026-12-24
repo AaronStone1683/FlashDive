@@ -1,5 +1,11 @@
 import AppKit
 
+struct DivePointRejected:LocalizedError,Equatable {
+    let message:String
+    init(_ message:String){self.message=message}
+    var errorDescription:String? {message}
+}
+
 /// The response describes exactly one action in the *current* window.
 enum WindowAction:Equatable {
     case control(Int),click(Int,Int),scroll(Int,Int,Int),type(String),press(String),wait,done,stop
@@ -26,9 +32,16 @@ enum WindowAction:Equatable {
         if fields.count==4,fields[0]=="scroll",let d=Int(fields[3]),(-5...5).contains(d),d != 0 {return .scroll(x,y,d)}
         throw bad
     }
-    static func point(_ x:Int,_ y:Int,in r:CGRect)throws->CGPoint {
+    static func point(_ x:Int,_ y:Int,in r:CGRect,borderless:Bool=false)throws->CGPoint {
         let p=CGPoint(x:r.minX+r.width*CGFloat(x)/1000,y:r.minY+r.height*CGFloat(y)/1000)
-        guard r.insetBy(dx:4,dy:4).contains(p),p.y>=r.minY+24 else{throw Problem("坐标靠近窗口边界或标题栏，已停止。")}
+        guard r.insetBy(dx:4,dy:4).contains(p) else{
+            throw DivePointRejected("坐标靠近窗口边界，请避开窗口边缘，选择截图中清晰的可见目标或快捷键。")
+        }
+        if !borderless {
+            guard p.y>=r.minY+8,!(p.x<r.minX+82 && p.y<r.minY+30) else{
+                throw DivePointRejected("坐标靠近窗口顶部边缘或左上角窗口控制按钮，请避开窗口边缘和左上角窗口控制按钮，选择截图中清晰的可见目标或快捷键。")
+            }
+        }
         return p
     }
     static let rules="""

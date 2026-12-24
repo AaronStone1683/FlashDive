@@ -77,6 +77,38 @@ enum DivePointer:String,CaseIterable {
         defer{IOServiceClose(port)}
         return IOHIDSetMouseLocation(port,Int32(p.x),Int32(p.y))==KERN_SUCCESS
     }
+    // A closable panel can use the popup menu level and have an empty title.
+    // Only a positive hit on a menu item may relax the title-bar guard.
+    private func menuItem(at p:CGPoint)->Bool {
+        guard app.processIdentifier==surface.pid,AXIsProcessTrusted(),(try? surface.verify(p)) != nil else{return false}
+        var hit:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(DesktopAX(app).root,Float(p.x),Float(p.y),&hit) == .success,
+              let hit else{return false}
+        AXUIElementSetMessagingTimeout(hit,0.4)
+        let role=DesktopAX.string(hit,"AXRole")
+        if role=="AXMenuItem" {return true}
+        if ["AXStaticText","AXImage"].contains(role),let parent=DesktopAX.child(hit,"AXParent") {
+            AXUIElementSetMessagingTimeout(parent,0.4)
+            return DesktopAX.string(parent,"AXRole")=="AXMenuItem"
+        }
+        return false
+    }
+    func coordinate(_ args:[String],at i:Int,in rect:CGRect)throws->CGPoint {
+        guard args.indices.contains(i+1),let x=Int(args[i]),let y=Int(args[i+1]) else{throw Problem("坐标无效。")}
+        do {return try WindowAction.point(x,y,in:rect)}
+        catch let rejected as DivePointRejected {
+            // A menu opened over a menu-level panel is one level higher.
+            guard surface.untitled,surface.layer>=Int(NSWindow.Level.popUpMenu.rawValue) else{throw rejected}
+            let point=try WindowAction.point(x,y,in:rect,borderless:true)
+            guard menuItem(at:point) else{throw rejected}
+            return point
+        }
+    }
+    func preflight(_ action:DiveAction,in rect:CGRect)throws {
+        guard action.point else{return}
+        _=try coordinate(action.args,at:0,in:rect)
+        if action.verb == .drag {_=try coordinate(action.args,at:2,in:rect)}
+    }
     func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil)async throws {
         let a=action.args
         try windows.validate(state)
@@ -97,12 +129,12 @@ enum DivePointer:String,CaseIterable {
         }
         guard action.point else{throw Problem("坐标动作需要开启窗口画面。")}
         func point(_ i:Int)throws->CGPoint {
-            guard a.indices.contains(i+1),let x=Int(a[i]),let y=Int(a[i+1]) else{throw Problem("坐标无效。")}
-            let p=try WindowAction.point(x,y,in:state.rect)
+            let p=try coordinate(a,at:i,in:state.rect)
             session.avoidBar(p)
             try windows.validate(state,near:p)
             return p
         }
+        if action.verb == .drag {_=try coordinate(a,at:2,in:state.rect)}
         let p=try point(0)
         switch action.verb {
         case .canvas:session.overlay.draw(p,text:a[2]);return
@@ -135,16 +167,24 @@ enum DivePointer:String,CaseIterable {
         case .scroll:Driver.scroll(-90*(Int(a[2]) ?? 0),at:p,to:pid)
         case .drag:
             let end=try point(2)
+            let path=(1...16).map { step in
+                let t=CGFloat(step)/16
+                return CGPoint(x:p.x+(end.x-p.x)*t,y:p.y+(end.y-p.y)*t)
+            }
+            // Reject an obstructed path before a down/up pair can act as a click.
+            for next in path {try surface.verify(next)}
+            try windows.validate(state,near:p)
             var last=p
             mouse(.leftMouseDown,p)
             defer{mouse(.leftMouseUp,last)}
-            for step in 1...16 {
+            for next in path {
                 try await Task.sleep(for:.milliseconds(12))
-                try Task.checkCancellation()
+                // A mouse-down may create a click-through drag preview. Keep
+                // the original window pinned until mouse-up, even on panels.
                 try DiveWindows.foreground(app)
-                guard DiveSurface.visible(app).first==surface else{throw Problem("拖动期间窗口发生变化，已松开鼠标。")}
-                let t=CGFloat(step)/16
-                let next=CGPoint(x:p.x+(end.x-p.x)*t,y:p.y+(end.y-p.y)*t)
+                guard windows.current==surface,DiveSurface.visible(app,panels:true).contains(surface) else{
+                    throw Problem("拖动期间窗口发生变化，已松开鼠标。")
+                }
                 do{try surface.verify(next)}catch{throw Problem("拖动路径被遮挡，已松开鼠标。")}
                 mouse(.leftMouseDragged,next);last=next
             }

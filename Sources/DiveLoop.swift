@@ -510,7 +510,14 @@ struct DocumentProgress {
                     return try blocked("Detected a "+String(cycle)+"-step loop on unchanged screens.")
                 }
                 let began=timeNow()
-                let terminal=try await perform(action,state,label:clickLabel)
+                let terminal:Bool
+                do {
+                    terminal=try await perform(action,state,label:clickLabel)
+                }catch let rejected as DivePointRejected {
+                    windows.disarm()
+                    if voice?.provisional==true {return .finished}
+                    return try replan(rejected.message)
+                }
                 timings.dispatch+=timeNow()-began;timings.actions+=1
                 if delivery != nil && action.verb == .paste {pendingVerification=action.args.first}
                 if reference?.ink != nil {reference=nil}
@@ -559,11 +566,12 @@ struct DocumentProgress {
                 guard file != nil,document.editor==state.surface.id,!document.saving else{throw Problem("无法确认新文件的目录、名称或当前编辑器，未执行保存。")}
             }
             if let file,try !BlankDocument.unused(file.url){throw Problem("目标文件已存在，未执行覆盖。")}
+            let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)
+            if action.point {try driver.preflight(action,in:state.rect)}
             // A drop can present an editor or sheet, just like a click.
             if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
-                windows.arm(typing:action.verb == .type || action.verb == .paste)
+                windows.arm(action,browser:session.browser(app))
             }
-            let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)
             try await driver.dispatch(action,state:state,windows:windows,label:label)
         }
         return false

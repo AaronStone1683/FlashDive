@@ -107,6 +107,7 @@ import AppKit
               try WindowAction.parse("press,tab",goal:text,count:0) == .press("tab"),
               try WindowAction.point(300,500,in:desktop)==CGPoint(x:-660,y:320),
               (try? WindowAction.point(300,12,in:desktop))==nil else{throw bad}
+        try diveWindowPolicy()
         for command in ["ax,0","ax,3","type,hidden","type,","press,cmd+v","press,delete","click,1010,400","click,33,99\npress,enter","scroll,20,30,0","scroll,20,30,-9","done,ok","launch,Other"] {
             guard (try? WindowAction.parse(command,goal:text,count:2))==nil else{throw bad}
         }
