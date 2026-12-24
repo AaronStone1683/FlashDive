@@ -60,6 +60,7 @@ struct Entry:Identifiable {
     let liveSpeech=LiveSpeech()
     @Published var voiceGate=VoiceGate.jev
     @Published var jevKey=""
+    @Published var jevGrounding=false
     @Published var invitedKeys:InvitePack.Keys?
     @Published var storedKeys:ProviderKeys?
     @Published var keychainError:String?

@@ -87,6 +87,7 @@ extension Session {
     func restoreProviderKeys(){
         guard ProviderKeys.supported else{return}
         let defaults=UserDefaults.standard
+        jevGrounding=defaults.bool(forKey:"jevGrounding")
         voiceGate=defaults.string(forKey:"voiceGate").flatMap(VoiceGate.init(rawValue:)) ?? .jev
         do {
             guard let entry=try ProviderKeys.read() else{return}

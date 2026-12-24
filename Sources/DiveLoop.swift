@@ -246,6 +246,55 @@ struct DocumentProgress {
         report(reason+" · 重新截图")
         return .observe
     }
+    private var groundingStep:Int?
+    private var groundingCalls=0
+    private var canGround:Bool {
+        model == .ark && session.jevGrounding && !session.activeJev.clean.isEmpty &&
+        !collecting && delivery==nil && file==nil && windows.readOnlySurface==nil &&
+        reference==nil && voice?.provisional != true && steps<budget.actions &&
+        !TaskMemory.protectedApp(app.bundleIdentifier ?? "")
+    }
+    private func ground(_ label:String,words:[Word],state:DiveObservation,repeated:Bool=false)async throws->DiveAction {
+        guard canGround,JevGrounding.permitted(goal:goal,label:label),
+              groundingStep != steps,groundingCalls<3 else{throw JevGrounding.Failure.limited}
+        try check();try windows.validate(state)
+        let boxes=DiveAction.exactMatches(label,in:words).map(\.box)
+        guard boxes.count<=12 else{throw JevGrounding.Failure.several}
+        let previous=lastClick.flatMap{$0.surface==state.surface ? $0.action.args.prefix(2).compactMap{Int($0)}:nil}
+        var query=JevGrounding(goal:goal,app:app.localizedName ?? "App",label:label,
+            cause:repeated ? .unchanged:(boxes.isEmpty ? .missing:.ambiguous),
+            candidates:boxes,recent:Array(history.suffix(3)),previous:previous,effect:effect?.rawValue)
+        if boxes.count>1 {query.neighbors=JevGrounding.rowHints(boxes,words:words)}
+        groundingStep=steps;groundingCalls+=1
+        let key=session.activeJev.clean
+        report("Jev · Checking click target")
+        let began=timeNow()
+        var outcome="cancelled"
+        defer {
+            let elapsed=timeNow()-began
+            if session.gen==token {
+                session.appendTrace(RoundTrace(frame:turn,phase:"grounding",action:outcome,model:elapsed))
+                report("Jev · "+outcome+" · "+String(Int(elapsed*1000))+" ms")
+            }
+        }
+        let proposed:DiveAction
+        do {
+            let jpeg=try JevGrounding.image(state.shot.image)
+            proposed=try await query.locate(jpeg:jpeg,key:key)
+        }catch{
+            try check()
+            let failure=error as? JevGrounding.Failure ?? .unavailable
+            outcome=failure.rawValue
+            throw failure
+        }
+        try check()
+        guard canGround,session.activeJev.clean==key else{throw CancellationError()}
+        outcome="stale"
+        try windows.validate(state)
+        guard !repeatedClick(proposed,state) else{outcome="duplicate";throw JevGrounding.Failure.duplicate}
+        outcome="located"
+        return proposed
+    }
     private func repeatedClick(_ action:DiveAction,_ state:DiveObservation)->Bool {
         guard action.verb == .click,let old=lastClick,old.surface==state.surface,
               action.isNearbyClick(old.action) else{return false}
@@ -609,11 +658,18 @@ struct DocumentProgress {
                     let label=String(suggested.args[0].dropFirst())
                     let words=try await words(in:state)
                     try check();try windows.validate(state)
-                    guard let click=try DiveAction.locate(label,in:words) else{
+                    if let click=try DiveAction.locate(label,in:words) {
+                        action=click
+                    }else{
                         if voice?.provisional==true {return .finished}
-                        return try replan("文字不唯一或无法精确定位，请改用当前截图中的坐标或快捷键。")
+                        do {action=try await ground(label,words:words,state:state)}
+                        catch let failure as JevGrounding.Failure {
+                            let count=DiveAction.exactMatches(label,in:words).count
+                            let hint=failure == .limited ? "":failure.feedback
+                            return try replan("文字不唯一或无法精确定位。完整匹配 \(count) 处。"+hint+"禁止重复该文字点击。请按当前画面改用坐标、局部放大或快捷键。")
+                        }
                     }
-                    action=click;clickLabel=label
+                    clickLabel=label
                 }
                 if action.verb == .answer {
                     session.endVisualWait(token:token)
@@ -649,16 +705,29 @@ struct DocumentProgress {
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
                     return try replan(fix)
                 }
-                if let prior=voice?.prior,steps==prior.executedActions.count,prior.clickWindow==state.surface.id,
-                   let click=prior.click,click.isNearbyClick(action) {
-                    return try replan("此前已经点击该位置，请检查界面变化。")
-                }
                 if resumed && steps==0 && (action.row=="press,enter" || action.row=="hotkey,cmd+n") &&
                     history.last==action.verb.rawValue {
                     return try replan("上次已派发此类动作，先核实，不重复新建或提交。")
                 }
                 if repeatedClick(action,state) {
-                    return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
+                    // A passive unchanged frame alone never authorizes another click.
+                    guard canGround,lens==nil,action.args.count==2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{
+                        return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
+                    }
+                    let labels=try await words(in:state)
+                    let hits=labels.filter{$0.box.contains(CGPoint(x:x/1000,y:y/1000))}
+                    guard let label=clickLabel ?? (hits.count==1 ? hits.first?.text:nil) else {
+                        return try blocked("上次点击未生效。核实目标，改用可见完整文字或其他入口。")
+                    }
+                    do {action=try await ground(label,words:labels,state:state,repeated:true)}
+                    catch let failure as JevGrounding.Failure {
+                        return try blocked("上次点击未生效。"+failure.feedback+"请换用其他入口。")
+                    }
+                    clickLabel=label
+                }
+                if let prior=voice?.prior,steps==prior.executedActions.count,prior.clickWindow==state.surface.id,
+                   let click=prior.click,click.isNearbyClick(action) {
+                    return try replan("此前已经点击该位置，请检查界面变化。")
                 }
                 var count=history.last==action.row && action.verb != .click ? repeats+1:0
                 if action.verb == .scroll,let old=scrollSource,
@@ -753,12 +822,15 @@ struct DocumentProgress {
     }
 }
 extension DiveAction {
-    static func locate(_ label:String,in words:[Word])throws->DiveAction? {
+    static func exactMatches(_ label:String,in words:[Word])->[Word] {
         func key(_ text:String)->String {
             text.folded.trimmingCharacters(in:CharacterSet.symbols.union(.punctuationCharacters))
         }
-        guard !key(label).isEmpty else{return nil}
-        let matches=words.filter{key($0.text)==key(label)}
+        let target=key(label)
+        return target.isEmpty ? []:words.filter{key($0.text)==target}
+    }
+    static func locate(_ label:String,in words:[Word])throws->DiveAction? {
+        let matches=exactMatches(label,in:words)
         guard matches.count==1,let word=matches.first else{return nil}
         let x=Int((word.box.midX*1000).rounded()),y=Int((word.box.midY*1000).rounded())
         return try DiveAction("click,\(x),\(y)",goal:"")

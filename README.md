@@ -166,7 +166,9 @@ Open **Settings → Developer**, fill in the fields below, and click **Save in K
 | Field | Where to get the key |
 | --- | --- |
 | **Ark API key** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
-| **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used to decide when spoken requests are actionable. Leave empty to use DeepSeek for that decision. |
+| **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used for voice decisions and optional visual recovery. Leave empty to use DeepSeek for that decision. |
+
+In builds from v0.41 source, enable **Settings → Jev visual recovery** to check unresolved click targets. This is off by default. Normal clicks need no extra request.
 
 FlashDive saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
 
@@ -202,6 +204,7 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 | **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
+| **Current window image, request, app, target, nearby labels and recent action hints** | Jev (TypeSafe) | Only for unresolved clicks with visual recovery enabled |
 | **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images, selected ink & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
 
 ### Safety controls

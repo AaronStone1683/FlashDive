@@ -4,9 +4,51 @@ struct Runner {
     @MainActor static func main() {
         do {
             try verify()
+            try groundingChecks()
             try SchedulerChecks.diveProtocol()
             print("FEEDBACK PASS · display clock, stale frames, settling, selection, pointer, loops, protocol")
         } catch {print("FEEDBACK FAIL",error);exit(1)}
+    }
+
+    static func groundingChecks()throws {
+        var sample=JevGrounding(goal:"Open the Atlas report",app:"Browser",label:"Read",cause:.ambiguous,
+            candidates:[CGRect(x:0.1,y:0.3,width:0.1,height:0.04),CGRect(x:0.1,y:0.6,width:0.1,height:0.04)],
+            recent:["hotkey,cmd+l","type,hidden text","press,enter","click,150,320"],previous:[150,320],effect:"unchanged")
+        let anchor=Word(text:"Atlas",box:CGRect(x:0.3,y:0.60,width:0.08,height:0.04))
+        let sensitive=Word(text:"password",box:CGRect(x:0.2,y:0.60,width:0.08,height:0.04))
+        sample.neighbors=JevGrounding.rowHints(sample.candidates,words:[anchor,sensitive])
+        precondition(sample.neighbors==[[],["Atlas"]])
+        let req=try sample.request(jpeg:Data([1]),key:"mock-secret")
+        let data=req.httpBody!
+        let body=try JSONSerialization.jsonObject(with:data) as! Ark.Object
+        let state=body["state"] as! Ark.Object
+        let raw=String(decoding:data,as:UTF8.self)
+        precondition(!raw.contains("hidden text") && !raw.contains("mock-secret") && !raw.contains("cmd+l"))
+        precondition(state["recentVerbs"] as? [String]==["type","press","click"])
+        precondition((body["questions"] as? Ark.Object)?.count==2 && state["exactMatchCount"] as? Int==2)
+        precondition(req.value(forHTTPHeaderField:"TypeSafe-Danger-Zone-Images")=="true")
+        precondition(!JevGrounding.permitted(goal:"Enter my password",label:"Read"))
+        precondition(!JevGrounding.permitted(goal:"Open a file",label:"Delete"))
+        func response(_ count:String="item_2",_ confidence:Double=0.8,_ y:Double=0.60,_ p:Double=0.95)throws->Data {
+            let choice:Ark.Object=["choice":count,"probabilities":[count:p]]
+            let target:Ark.Object=["confidence":confidence,"box":["left":0.10,"right":0.20,"top":y,"bottom":y+0.04]]
+            return try JSONSerialization.data(withJSONObject:["answers":["match":choice,"target":target]])
+        }
+        let click=try sample.resolve(response())
+        precondition(click.row=="click,150,620")
+        let bad:[(Data,JevGrounding.Failure)]=try [
+            (response("item_1"),.conflict),(response("none"),.none),(response("several"),.several),(response("item_2",0.1),.uncertain),
+            (response("item_1",0.9,0.3),.duplicate),(response("item_2",0.9,0.5),.conflict),
+            (response("item_2",0.9,-0.1),.invalid),(response("item_2",0.9,0.6,0.55),.uncertain),(Data(),.invalid)]
+        for (bytes,expected) in bad {
+            do {_=try sample.resolve(bytes);throw Problem("Unexpected dispatch")}
+            catch let e as JevGrounding.Failure {precondition(e==expected)}
+        }
+        let ctx=CGContext(data:nil,width:2880,height:1800,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let scaled=NSBitmapImageRep(data:try JevGrounding.image(ctx.makeImage()!))!
+        precondition(scaled.pixelsWide==1568 && scaled.pixelsHigh==980)
+        print("GROUNDING PASS · minimized context, dual questions, ambiguity, bounds, duplicate suppression and Retina scaling")
     }
 
     static func surface(_ id:CGWindowID,_ x:CGFloat=0)->DiveSurface {

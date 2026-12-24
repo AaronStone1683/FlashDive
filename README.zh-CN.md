@@ -166,7 +166,9 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 | 输入框 | 密钥来源与用途 |
 | --- | --- |
 | **Ark API key** | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥，需具备 `deepseek-v4-1-flash-1214-261214` 权限，用于 DeepSeek 视觉规划。 |
-| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于判断语音指令是否已说完整。留空时，FlashDive 默认使用 DeepSeek 进行判断。 |
+| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于语音启动判断和可选的视觉复核。留空时，FlashDive 默认使用 DeepSeek 进行判断。 |
+
+从 v0.41 源码构建时，可在 **Settings → Jev visual recovery** 开启[定位复核](docs/v0.41.zh-CN.md)。新安装默认关闭，正常点击不额外调用 Jev。
 
 邀请码或个人密钥均保存在这台 Mac 的登录钥匙串中。切换接入方式会替换已保存凭据；点击 **Forget** 可立即清除。使用个人密钥将消耗对应账户的额度。
 
@@ -202,6 +204,7 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 | **邀请码与 API Key** | **仅保存在 macOS 登录钥匙串** | 本地加密存储；可随时点击 **Forget** 删除 |
 | **遥测与使用统计** | **无** | 永不采集 |
 | **语音转写片段与上一条语音指令** | Jev（TypeSafe）或 DeepSeek（火山方舟） | 仅在 **Live Voice** 启动判断时 |
+| **当前窗口截图、指令、应用、目标、候选邻近文字和近期动作提示** | Jev（TypeSafe） | 仅开启视觉复核且点击定位遇到困难时 |
 | **指令、近期上下文、明确要求的跨应用摘录、动作记录、目标窗口截图、手绘指代及可见文字** | DeepSeek（经由火山方舟） | 执行视觉任务期间 |
 
 ### 安全控制

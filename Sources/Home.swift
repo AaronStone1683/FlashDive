@@ -551,6 +551,14 @@ private struct HomeSettings:View {
                     Text("Visual tasks send the selected window, commands and recent context to DeepSeek via Ark. Explicit transfers may include matching text from another app.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Divider()
+                    Toggle("Jev visual recovery",isOn:$s.jevGrounding)
+                        .disabled(s.busy || (s.activeJev.isEmpty && !s.jevGrounding))
+                        .onChange(of:s.jevGrounding){ _, enabled in
+                            UserDefaults.standard.set(enabled,forKey:"jevGrounding")
+                        }
+                    Text("For unresolved clicks, TypeSafe receives the window image, request, app, target, nearby text and recent action hints. Requires Jev access.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Divider()
                     Text("Live Voice").font(.subheadline.weight(.semibold))
                     Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
