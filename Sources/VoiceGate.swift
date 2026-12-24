@@ -28,8 +28,15 @@ enum VoiceGate:String,CaseIterable {
     static func instructions(_ phase:Phase,selected:Bool)->String {
         phase.instructions+"\n请求画图、标注、指位置或屏幕教学也属于可逆操作。对象明确时允许 ready，不能执行否定、引用或假设。"+(selected ? "用户已在当前窗口选中具体对象，指代这里或这个的完整问题、解释与翻译请求视为明确任务。":"")
     }
+    private static let endpointURL=URL(string:"https://api.typesafe.ai/v1/systemone")!
+    static func connectJev()async->Bool {
+        var req=URLRequest(url:endpointURL,timeoutInterval:3)
+        req.httpMethod="HEAD"
+        guard let (_,response)=try? await Ark.transport.data(for:req) else{return false}
+        return response.url?.host==endpointURL.host
+    }
     static func request(_ speech:String,previous:String,key:String,phase:Phase = .boundary,selected:Bool=false)throws->URLRequest {
-        var req=URLRequest(url:URL(string:"https://api.typesafe.ai/v1/systemone")!,timeoutInterval:4)
+        var req=URLRequest(url:endpointURL,timeoutInterval:4)
         req.httpMethod="POST"
         req.setValue("Bearer "+key.clean,forHTTPHeaderField:"Authorization")
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")

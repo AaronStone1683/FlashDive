@@ -15,6 +15,7 @@ struct VoiceTurn {
     private(set) var submitted=0.0
     private(set) var changed=0.0
     private(set) var revision=0
+    private var finalResume=false
     private var carry=""
     private var consumed=""
     private var spoken=""
@@ -30,6 +31,10 @@ struct VoiceTurn {
     private var lastProbe=0.0
     private static let separators=CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"，,。！？!?；;"))
     private static let clauses=try! NSRegularExpression(pattern:#"[，。！？；,;!?](?!\d)|\.(?=\s)|然后|接着|下一步|再帮我|并且|\s+(?:and then|then|next)\s+"#,options:.caseInsensitive)
+    static func isResume(_ text:String)->Bool {
+        let phrase=text.clean.trimmingCharacters(in:CharacterSet(charactersIn:"。！!.")).clean.lowercased()
+        return ["继续","继续执行","继续刚才的任务","恢复任务","resume","continue","resume task","continue task"].contains(phrase)
+    }
     static func control(_ phrase:String)->Bool {
         let command=phrase.folded.trimmingCharacters(in:.punctuationCharacters)
         return ["暂停","停下","停一下","停止","等一下","等一等","等下","先停一下","取消","别动","pause","stop","holdon","wait"].contains(command)
@@ -78,6 +83,7 @@ struct VoiceTurn {
         let corrected = !carry.isEmpty && (Self.correction(tail) || Self.nonRequest(tail))
         if corrected {carry="";stable="";breaks=[];tried=[];recheck=nil}
         let next=[carry,tail].filter{!$0.isEmpty}.joined(separator:" ").trimmingCharacters(in:Self.separators)
+        finalResume=final && Self.isResume(next) && Self.isResume(words)
         for pause in pauses {
             if let part=Self.suffix(pause,after:consumed),!part.isEmpty {
                 let candidate=[carry,part].filter{!$0.isEmpty}.joined(separator:" ")
@@ -111,12 +117,15 @@ struct VoiceTurn {
         carry=pending;spoken="";consumed=""
     }
     mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false,previewBase:String?=nil)->Piece? {
+        // A bare continuation can dispatch a real suspended task locally.
+        // Never treat a partial "continue…" as that command.
+        if Self.isResume(pending) && !finalResume {return nil}
         let pause=quiet>=0.32 && now-changed>=0.18
         // A microphone pause may precede the final recognition callback.
         // Probe it early, but only commit at a known transcript boundary.
         if pause && !streaming {mark(pending)}
         let solid=breaks.filter{!tried.contains($0) && !VoiceRecognition.incompleteAddress($0) &&
-            ($0==pending || $0.last?.isNumber != true)}
+            ($0==pending || ($0.last?.isNumber != true && !Self.isResume($0)))}
         if let first=solid.filter({contains(Piece(text:$0,phase:.boundary))}).min(by:{$0.count<$1.count}) {
             tried.insert(first)
             return Piece(text:first,phase:.boundary)
@@ -138,7 +147,7 @@ struct VoiceTurn {
     }
     mutating func commit(_ text:String,now:Double){
         guard let rest=Self.suffix(pending,after:text) else{return}
-        previous=text;submitted=now
+        finalResume=false;previous=text;submitted=now
         if !rest.isEmpty,spoken.hasSuffix(rest) {
             consumed=String(spoken.dropLast(rest.count));carry=""
         }else{consumed=spoken;carry=rest}

@@ -103,6 +103,7 @@ struct Runner {
             print("ENDPOINT PASS · single retry, incomplete request, negation and reported speech")
             print("LIVE PASS · revision, duplicate, pause, wait, stop, early launch and continuation")
             try await checkTransitions(s)
+            try await checkVoiceContext(s)
             return
         }
         let form=args.count==3 && args[1]=="--form"
@@ -283,5 +284,56 @@ extension Runner {
         VoiceHotkeys.perform(.bar,session:s)
         guard !v.enabled,!window.isVisible else{throw Problem("Hidden voice session stayed live.")}
         print("SHORTCUT PASS · preserve draft, stop, hide stops listening")
+    }
+}
+
+extension Runner {
+    @MainActor static func checkVoiceContext(_ s:Session)async throws {
+        func app(_ name:String,_ suffix:String="")->AppTarget {
+            AppTarget(url:URL(fileURLWithPath:"/tmp/"+name+".app"),id:"test."+name+suffix,name:name)
+        }
+        func hypothesis(_ phrase:String,_ raw:String,_ options:[String],confidence:Float=0.3)->VoiceContext? {
+            VoiceContext(phrase,spans:[.init(range:(phrase as NSString).range(of:raw),confidence:confidence,alternatives:options)],alternatives:[])
+        }
+        let palette=app("Palette")
+        guard VoiceContext.trimLaunchPeriod("Open Palette.",apps:[palette])=="Open Palette",
+              VoiceContext.trimLaunchPeriod("Type Palette.",apps:[palette])=="Type Palette.",
+              VoiceContext.trimLaunchPeriod("Open demo.org.",apps:[palette])=="Open demo.org.",
+              let candidate=hypothesis("open pallet","pallet",["Palette"]),
+              candidate.launch(in:[palette])=="open Palette",
+              candidate.launch(in:[palette,app("Pallet")])==nil,
+              candidate.launch(in:[palette,app("Palette","Two")])==nil,
+              hypothesis("open pallet","pallet",["Palette"],confidence:0.94)==nil,
+              hypothesis("输入打开图测","图测",["图册"])==nil,
+              hypothesis("打开图测然后搜索","图测",["图册"])==nil,
+              hypothesis("open demo.org","demo",["demo"])==nil,
+              hypothesis("打开图测","图测",["图册","图册集"])?.launch(in:[app("图册"),app("图册集")])==nil else{
+            throw Problem("Speech alternative selected the wrong application.")
+        }
+        let visible=Word(text:"目录",box:.zero)
+        guard let phrase=hypothesis("点击木录","木",["目"]),
+              phrase.hint(in:[visible])=="目录",phrase.hint(in:[visible,visible])==nil,
+              phrase.hint(in:[visible,Word(text:"木录",box:.zero)])==nil,
+              phrase.hint(in:[Word(text:"删除",box:.zero)])==nil,
+              hypothesis("click scent","scent",["Send"])?.hint(in:[Word(text:"Send",box:.zero)])==nil else{
+            throw Problem("An ambiguous or risky alternative reached the UI prompt.")
+        }
+        let v=s.liveSpeech
+        try v.replay(s,key:"fixture")
+        var calls=0,received=[String]()
+        let saved=v.receipt
+        defer{v.stop();v.receipt=saved;v.testGate=nil}
+        v.receipt={received.append($0)}
+        v.testGate={_,_ in calls+=1;return false}
+        v.inject("继续")
+        try await Task.sleep(for:.milliseconds(430))
+        guard received.isEmpty,calls==0 else{throw Problem("Partial speech triggered resume.")}
+        v.injectFinal("继续")
+        try await Task.sleep(for:.milliseconds(110))
+        guard received==["继续"],calls==0 else{throw Problem("Explicit resume should work locally.")}
+        let ticket=VoicePreflight("next",session:s)
+        s.gen+=1
+        guard !ticket.valid("next",session:s) else{throw Problem("Cancelled voice preview stayed valid.")}
+        print("VOICE CONTEXT PASS · low confidence, ambiguity, OCR, sensitive actions, resume, stale preview")
     }
 }
