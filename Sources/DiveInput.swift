@@ -111,7 +111,7 @@ enum DivePointer:String,CaseIterable {
     }
     func dispatch(_ action:DiveAction,state:DiveObservation,windows:DiveWindows,label:String?=nil,separateExcerpt:Bool=false)async throws {
         let a=action.args
-        try windows.validate(state)
+        if action.verb != .click {try windows.validate(state)}
         // Native sheets can be hosted by a separate view service. Addressing
         // the editor PID directly leaves the sheet's field unchanged.
         let keyboardPID:pid_t? = windows.isChild || surface.layer>0 ? nil:app.processIdentifier
@@ -131,30 +131,25 @@ enum DivePointer:String,CaseIterable {
         func point(_ i:Int)throws->CGPoint {
             let p=try coordinate(a,at:i,in:state.rect)
             session.avoidBar(p)
-            try windows.validate(state,near:p)
+            try windows.validate(state,near:p,localClick:action.verb == .click && a.count==2)
             return p
         }
         if action.verb == .drag {_=try coordinate(a,at:2,in:state.rect)}
         let p=try point(0)
         switch action.verb {
         case .canvas:session.overlay.draw(p,text:a[2]);return
+        case .fill:
+            // One event sequence. Nothing between mouse-up and typing may
+            // re-enter the planner, wait for a frame, or inspect AX/DOM.
+            try Task.checkCancellation()
+            if pointer != .virtual {mouse(.mouseMoved,p)}
+            mouse(.leftMouseDown,p)
+            mouse(.leftMouseUp,p)
+            Driver.type(a[2],to:keyboardPID)
         case .click:
-            // Hover-driven menus establish the active item on mouseMoved.
-            if pointer != .virtual {
-                mouse(.mouseMoved,p)
-                do {try await windows.validateAfterHover(state,near:p)}
-                catch VisualMiss.pixels {
-                    // A highlight alone is safe only if the unique visible label
-                    // still resolves to this point in a fresh, validated frame.
-                    guard let label else{throw VisualMiss.pixels}
-                    let hovered=try await windows.observe()
-                    guard hovered.surface==state.surface,
-                          let same=try DiveAction.locate(label,in:await recognize(hovered.shot.image)),
-                          action.isNearbyClick(same) else{throw VisualMiss.changed}
-                    try Task.checkCancellation()
-                    try windows.validate(hovered,near:p)
-                }
-            }
+            // A click is one synchronous gesture. Hover menus use an explicit move.
+            try Task.checkCancellation()
+            if pointer != .virtual {mouse(.mouseMoved,p)}
             let right=a.last=="right"
             for n in 1...(a.last=="double" ? 2:1) {
                 mouse(right ? .rightMouseDown:.leftMouseDown,p,right:right,count:n)

@@ -134,7 +134,26 @@ if CommandLine.arguments.contains("--excerpt-source") {
     app.run()
     exit(0)
 }
-final class EditorFixture:NSView {
+final class EditorFixture:NSView,NSTextFieldDelegate {
+    var firstWrite=true
+    func controlTextDidChange(_ notification:Notification) {
+        if CommandLine.arguments.contains("--draft-editor") {
+            if field.stringValue=="你好, FlashDive" {print("FILL");fflush(stdout)}
+            if field.stringValue=="这段观察很细致，也很有启发。" {print("DRAFT");fflush(stdout)}
+            return
+        }
+        guard let host=window,field.stringValue=="Atlas" else{return}
+        print("WRITE");fflush(stdout)
+        guard firstWrite else{return}
+        firstWrite=false
+        if CommandLine.arguments.contains("--input-miss") {
+            field.currentEditor()?.string=""
+            field.stringValue=""
+            host.makeFirstResponder(nil)
+        }else{
+            host.setFrameOrigin(NSPoint(x:host.frame.minX+22,y:host.frame.minY))
+        }
+    }
     let field=NSTextField(frame:NSRect(x:68,y:236,width:365,height:42))
     let result=NSTextField(labelWithString:"暂无预览")
     func start(){
@@ -146,7 +165,20 @@ final class EditorFixture:NSView {
         let button=NSButton(title:"预览",target:self,action:#selector(preview))
         button.bezelStyle = .regularSquare;button.frame=NSRect(x:465,y:236,width:140,height:42)
         button.font = .systemFont(ofSize:20);addSubview(button)
-        if CommandLine.arguments.contains("--vision-direct") {
+        if CommandLine.arguments.contains("--dual-input") {
+            let inert=NSButton(title:"说明",target:self,action:#selector(ignoreClick))
+            inert.bezelStyle = .regularSquare;inert.frame=NSRect(x:465,y:55,width:140,height:42)
+            addSubview(inert)
+        }
+        if CommandLine.arguments.contains("--draft-editor") {
+            field.delegate=self
+            field.action=#selector(entered)
+            field.target=self
+            field.focusRingType = .none
+            field.placeholderString="Share a thought"
+        }
+        if inputFixture {field.delegate=self}
+        if inputFixture || CommandLine.arguments.contains("--vision-direct") {
             button.removeFromSuperview()
             field.target=self;field.action=#selector(entered)
         }
@@ -166,12 +198,14 @@ final class EditorFixture:NSView {
         button.removeFromSuperview()
         result.stringValue="预览完成"
     }
+    @objc func ignoreClick(){print("INERT");fflush(stdout)}
     @objc func preview(){
         print("PREVIEW",field.stringValue);fflush(stdout)
         result.stringValue="预览内容    "+field.stringValue
     }
 }
-if CommandLine.arguments.contains("--vision-input") || CommandLine.arguments.contains("--vision-direct"){
+let inputFixture=CommandLine.arguments.contains("--input-miss") || CommandLine.arguments.contains("--input-reflow")
+if inputFixture || CommandLine.arguments.contains("--draft-editor") || CommandLine.arguments.contains("--dual-input") || CommandLine.arguments.contains("--vision-input") || CommandLine.arguments.contains("--vision-direct"){
     let scene=EditorFixture(frame:NSRect(x:0,y:0,width:700,height:410))
     w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)
     DispatchQueue.main.asyncAfter(deadline:.now()+0.25){scene.start();print("READY");fflush(stdout)}

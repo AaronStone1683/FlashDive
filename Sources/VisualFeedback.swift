@@ -19,7 +19,7 @@ struct VisualReceipt {
         surface=state.surface;serial=state.shot.serial;self.action=action;self.time=time
     }
     var endpoint:CGPoint? {
-        guard [.click,.drag,.scroll,.move].contains(action.verb) else{return nil}
+        guard action.writesAtPoint || [.click,.drag,.scroll,.move].contains(action.verb) else{return nil}
         let i=action.verb == .drag ? 2:0
         guard action.args.count>i+1,let x=Double(action.args[i]),let y=Double(action.args[i+1]) else{return nil}
         return CGPoint(x:x,y:y)

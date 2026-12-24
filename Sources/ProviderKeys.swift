@@ -9,6 +9,7 @@ struct ProviderKeys:Codable,Equatable {
     let ark:String
     let jev:String
     var invite:String?=nil
+    var secondArk:String?=nil
     var empty:Bool {ark.isEmpty && jev.isEmpty && invite==nil}
     static var local:Bool {Bundle.main.bundleIdentifier=="dev.glide.macos.local"}
 
@@ -18,6 +19,7 @@ struct ProviderKeys:Codable,Equatable {
     }
     var valid:Bool {
         guard Self.validKey(ark),Self.validKey(jev) else{return false}
+        if let secondArk {guard Self.validKey(secondArk),!secondArk.isEmpty,secondArk != ark else{return false}}
         if let invite {return ark.isEmpty && jev.isEmpty && InvitePack.normalize(invite)==invite}
         return !ark.isEmpty
     }
@@ -66,6 +68,22 @@ struct ProviderKeys:Codable,Equatable {
 }
 
 extension Session {
+    var secondaryArk:String {storedKeys?.secondArk ?? ""}
+    func saveSecondary(_ key:String)->Bool {
+        guard !busy,!liveSpeech.enabled,var entry=storedKeys else{return false}
+        let value=key.clean
+        guard ProviderKeys.validKey(value),value != activeArk else{
+            keychainError="Use a different Ark key for the second lane."
+            return false
+        }
+        entry.secondArk=value.isEmpty ? nil:value
+        do {
+            try entry.save(replace:true)
+            storedKeys=entry;keychainError=nil
+            if value.isEmpty {dualPlanning=false;UserDefaults.standard.set(false,forKey:"dualPlanning")}
+            return true
+        }catch{keychainError=error.localizedDescription;return false}
+    }
     var activeArk:String {invitedKeys?.ark ?? key}
     var activeJev:String {invitedKeys?.jev ?? jevKey}
 
@@ -80,6 +98,7 @@ extension Session {
             }
             unlocked=credentials
         }
+        guard entry.secondArk != (unlocked?.ark ?? entry.ark) else{throw Problem("Choose a different second Ark key.")}
         if save {try entry.save(replace:true)}
         invitedKeys=unlocked
         key=entry.ark;jevKey=entry.jev;storedKeys=entry;keychainError=nil
@@ -93,13 +112,14 @@ extension Session {
             guard let entry=try ProviderKeys.read() else{return}
             storedKeys=entry
             try applyAccess(entry,save:false)
+            dualPlanning=entry.secondArk != nil && defaults.bool(forKey:"dualPlanning")
         }catch{keychainError=error.localizedDescription}
     }
     func activateInvite(_ input:String)->Bool {
         guard !busy,!liveSpeech.enabled else{return false}
         do {
             guard let code=InvitePack.normalize(input) else{throw Problem("Enter the full 32-character invite code.")}
-            try applyAccess(ProviderKeys(ark:"",jev:"",invite:code),save:true)
+            try applyAccess(ProviderKeys(ark:"",jev:"",invite:code,secondArk:storedKeys?.secondArk),save:true)
             voiceGate = .jev
             return true
         }catch{keychainError=error.localizedDescription;return false}
@@ -107,7 +127,7 @@ extension Session {
     func useDeveloperKeys(ark:String,jev:String)->Bool {
         guard !busy,!liveSpeech.enabled else{return false}
         do {
-            let entry=ProviderKeys(ark:ark.clean,jev:jev.clean)
+            let entry=ProviderKeys(ark:ark.clean,jev:jev.clean,secondArk:storedKeys?.secondArk)
             guard !entry.ark.isEmpty,ProviderKeys.validKey(entry.ark),ProviderKeys.validKey(entry.jev) else{
                 throw Problem("Enter an Ark key using printable ASCII characters without spaces.")
             }
@@ -120,6 +140,7 @@ extension Session {
         guard !busy,!liveSpeech.enabled else{return}
         do {
             try ProviderKeys.forget()
+            dualPlanning=false;UserDefaults.standard.set(false,forKey:"dualPlanning")
             storedKeys=nil;invitedKeys=nil;key="";jevKey="";keychainError=nil
         }catch{keychainError=error.localizedDescription}
     }

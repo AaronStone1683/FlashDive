@@ -11,6 +11,11 @@ if [[ -e "$HOME/Applications/Glide.app" && "$app" -ef "$HOME/Applications/Glide.
 fi
 mkdir -p "$dir/MacOS" "$dir/Resources"
 cp Info.plist "$dir/"
+mkdir -p "$dir/Resources/Chrome"
+cp Chrome/* "$dir/Resources/Chrome/"
+cp Tools/install-chrome.sh "$dir/Resources/"
+./compiler.sh -O -target arm64-apple-macosx15.0 Sources/NativeFrames.swift Tools/ChromeHost/main.swift -o "$dir/MacOS/FlashDiveChrome"
+codesign --force --sign - "$dir/MacOS/FlashDiveChrome"
 # An ordinary build must never inherit a previous release's invite pack.
 rm -f "$dir/Resources/Invites.glidepack"
 pack="${FLASHDIVE_INVITE_PACK:-${GLIDE_INVITE_PACK:-}}"

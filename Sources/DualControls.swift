@@ -1,0 +1,171 @@
+import AppKit
+
+/// Value-only snapshot. No AX handles, field values, clipboard, URLs, or AX actions.
+struct DualControl:Equatable {
+    let label:String,role:String,box:CGRect // unit coordinates in the pinned capture
+    var group="",source="ax",identity=""
+    var center:CGPoint {CGPoint(x:box.midX,y:box.midY)}
+    var click:DiveAction? {
+        try? DiveAction("click,\(Int((box.midX*1000).rounded())),\(Int((box.midY*1000).rounded()))",goal:"")
+    }
+    func covers(_ action:DiveAction)->Bool {
+        guard action.verb == .click,action.args.count==2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
+        return box.contains(CGPoint(x:x/1000,y:y/1000))
+    }
+    // Restrict what may race or retry, without requiring the goal to quote a UI label.
+    private static func reversible(_ text:String)->Bool {
+        SpokenCommand.safeLabel(text) && text.range(of:#"重新开始|重置|从头开始|创建|新建|预[订定]|预约|安排会议|发起|添加|收藏|点赞|关注|切换开关|执行|运行|启动|开启|关闭|清空|注销|退出|结算|报名|拒绝|\b(restart|reset|start over|create|book|schedule|reserve|start|run|execute|add|subscribe|follow|like|toggle|unsubscribe|order|transfer|decline|reject|sign out|log out)\b"#,options:[.regularExpression,.caseInsensitive])==nil
+    }
+    static func navigation(_ goal:String)->Bool {
+        guard !TaskMemory.sensitive(goal),reversible(goal),
+              goal.range(of:#"不要|禁止|别点|勿|只读|画笔|圈出|标注|取消|登出|退出|\b(do not|don't|never|avoid|without|mark|draw|annotate|sign out)\b"#,options:[.regularExpression,.caseInsensitive])==nil else{return false}
+        return goal.range(of:#"打开|进入|点击|查看|浏览|切换|选中|找到|搜索|查找|访问|跳转|展开|聚焦|定位到|查一下|搜一下|看看|\b(open|visit|go to|click|show|view|find|search|browse|select|navigate|expand|switch|focus|look up)\b"#,options:[.regularExpression,.caseInsensitive]) != nil
+    }
+    var focusOnly:Bool {role=="AXTextField"}
+    func canLead(_ goal:String)->Bool {
+        Self.navigation(goal) && Self.roles.contains(role) && Self.eligible(label) && Self.reversible(label)
+            && (group.isEmpty || Self.eligible(group))
+    }
+    static let roles:Set<String>=["AXButton","AXLink","AXTextField","AXTab","AXPopUpButton","AXMenuButton"]
+    static func eligible(_ label:String)->Bool {
+        (2...64).contains(label.count) && label.rangeOfCharacter(from:.controlCharacters)==nil &&
+        !label.contains("://") && !label.hasPrefix("/") && !label.hasPrefix("~") &&
+        !TaskMemory.sensitive(label) && JevGrounding.permitted(goal:"navigate",label:label)
+    }
+    func contains(_ word:Word)->Bool {
+        box.contains(CGPoint(x:word.box.midX,y:word.box.midY))
+    }
+}
+
+/// AX IPC may hang behind a busy app. Run on a worker and never await it on
+/// the vision critical path. Only send named, visible, enabled controls.
+enum DualControls {
+    private static func get(_ node:AXUIElement,_ key:String)->CFTypeRef? {
+        var v:CFTypeRef?
+        AXUIElementCopyAttributeValue(node,key as CFString,&v)
+        return v
+    }
+    private static func element(_ node:AXUIElement,_ key:String)->AXUIElement? {
+        guard let v=get(node,key),CFGetTypeID(v)==AXUIElementGetTypeID() else{return nil}
+        return (v as! AXUIElement)
+    }
+    private static func bounds(_ node:AXUIElement)->CGRect? {
+        guard let p=get(node,"AXPosition"),let s=get(node,"AXSize"),
+              CFGetTypeID(p)==AXValueGetTypeID(),CFGetTypeID(s)==AXValueGetTypeID() else{return nil}
+        var pt=CGPoint.zero,sz=CGSize.zero
+        guard AXValueGetValue(p as! AXValue,.cgPoint,&pt),AXValueGetValue(s as! AXValue,.cgSize,&sz),
+              pt.x.isFinite,pt.y.isFinite,sz.width.isFinite,sz.height.isFinite,sz.width>0,sz.height>0 else{return nil}
+        return CGRect(origin:pt,size:sz)
+    }
+    private static func control(_ node:AXUIElement,_ window:AXUIElement,_ rect:CGRect,_ role:String)->DualControl? {
+        guard DualControl.roles.contains(role),get(node,"AXEnabled") as? Bool==true,
+              let parent=element(node,"AXWindow"),CFEqual(parent,window),
+              let box=bounds(node),rect.contains(box),box.width>=8,box.height>=8,box.height<rect.height*0.45 else{return nil}
+        // Focus can be invisible in the pixel diff. Never offer an already focused field.
+        if role=="AXTextField" && get(node,"AXFocused") as? Bool==true {return nil}
+        let sub=get(node,"AXSubrole") as? String ?? ""
+        guard !["AXSecureTextField","AXCloseButton","AXMinimizeButton","AXZoomButton","AXFullScreenButton"].contains(sub) else{return nil}
+        let title=(get(node,"AXTitle") as? String ?? "").clean
+        let label=title.isEmpty ? (get(node,"AXDescription") as? String ?? "").clean:title
+        guard DualControl.eligible(label) else{return nil}
+        return DualControl(label:label,role:role,box:CGRect(x:(box.minX-rect.minX)/rect.width,
+            y:(box.minY-rect.minY)/rect.height,width:box.width/rect.width,height:box.height/rect.height))
+    }
+    // Keep the nearest semantic group in memory. Never fetch AXValue,
+    // editable contents, URLs or the underlying AX object in a model request.
+    static func scan(_ surface:DiveSurface,context:Bool=false)->[DualControl] {
+        let end=timeNow()+0.24
+        let root=AXUIElementCreateApplication(surface.pid)
+        AXUIElementSetMessagingTimeout(root,0.06)
+        guard let win=element(root,"AXFocusedWindow"),let rect=bounds(win),surface.matches(rect),
+              get(win,"AXRole") as? String=="AXWindow",get(win,"AXMinimized") as? Bool != true else{return []}
+        var list=[DualControl](),groups=[Int:String]()
+        var queue:[(AXUIElement,Int)]=[(win,0)],index=0,parents=[Int]()
+        while index<queue.count && list.count<96 && timeNow()<end && !Task.isCancelled {
+            let (node,parent)=queue[index];index+=1
+            AXUIElementSetMessagingTimeout(node,0.025)
+            guard let role=get(node,"AXRole") as? String,get(node,"AXHidden") as? Bool != true else{continue}
+            if ["AXSecureTextField","AXTextArea","AXImage","AXSheet","AXDialog","AXPasswordField"].contains(role){continue}
+            if DualControl.roles.contains(role) {
+                if let item=control(node,win,surface.rect,role) {list.append(item);parents.append(parent)}
+                continue
+            }
+            var group=parent
+            if context {
+                let grouping=["AXRow","AXGroup","AXListItem","AXArticle","AXCell","AXToolbar"].contains(role)
+                if grouping {group=index}
+                if grouping || role=="AXHeading" || (role=="AXStaticText" && group>0 && groups[group]==nil),
+                   let frame=bounds(node),rect.contains(frame),
+                   let name=(get(node,"AXTitle") as? String ?? get(node,"AXDescription") as? String)?.clean,
+                   DualControl.eligible(name) {groups[group]=name}
+            }
+            if role=="AXStaticText" {continue}
+            let left=640-queue.count
+            if left>0 {
+                var values:CFArray?
+                if AXUIElementCopyAttributeValues(node,"AXChildren" as CFString,0,min(96,left),&values) == .success,
+                   let children=values as? [AXUIElement] {queue+=children.map{($0,group)}}
+            }
+        }
+        guard !Task.isCancelled,let current=element(root,"AXFocusedWindow"),CFEqual(current,win) else{return []}
+        for i in list.indices {
+            if let title=groups[parents[i]],title != list[i].label {list[i].group=title}
+        }
+        return list
+    }
+    static func hit(_ item:DualControl,on surface:DiveSurface)->Bool {
+        if item.source=="dom" {return ChromeStructure.scan(surface).contains(item)}
+        if !item.group.isEmpty && !scan(surface,context:true).contains(item) {return false}
+        let root=AXUIElementCreateApplication(surface.pid)
+        AXUIElementSetMessagingTimeout(root,0.06)
+        guard let win=element(root,"AXFocusedWindow"),let rect=bounds(win),surface.matches(rect) else{return false}
+        let x=Float(surface.rect.minX+item.box.midX*surface.rect.width)
+        let y=Float(surface.rect.minY+item.box.midY*surface.rect.height)
+        var node:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(root,x,y,&node) == .success else{return false}
+        for _ in 0..<4 {
+            guard let n=node,!Task.isCancelled else{return false}
+            AXUIElementSetMessagingTimeout(n,0.04)
+            if let role=get(n,"AXRole") as? String,DualControl.roles.contains(role) {
+                guard let live=control(n,win,surface.rect,role) else{return false}
+                return live.label==item.label && live.role==item.role && live.box==item.box
+            }
+            node=element(n,"AXParent")
+        }
+        return false
+    }
+}
+
+extension DualControls {
+    static func focus(_ surface:DiveSurface,browser:Bool)->EditorFocus? {
+        let root=AXUIElementCreateApplication(surface.pid)
+        AXUIElementSetMessagingTimeout(root,0.045)
+        guard let w=element(root,"AXFocusedWindow"),let rect=bounds(w),surface.matches(rect),
+              let e=element(root,"AXFocusedUIElement") else{return nil}
+        AXUIElementSetMessagingTimeout(e,0.035)
+        guard let role=get(e,"AXRole") as? String,["AXTextField","AXTextArea"].contains(role),
+              let window=element(e,"AXWindow"),CFEqual(w,window),
+              get(e,"AXEnabled") as? Bool==true,get(e,"AXFocused") as? Bool==true,
+              get(e,"AXEditable") as? Bool != false,
+              !["AXSecureTextField","AXPasswordField","AXSearchField"].contains(get(e,"AXSubrole") as? String ?? ""),
+              let b=bounds(e),rect.intersects(b) else{return nil}
+        // Exclude the browser's own address bar, find bar and toolbar fields.
+        if browser {
+            var cursor=e,web=false
+            for _ in 0..<32 {
+                guard let p=element(cursor,"AXParent") else{break}
+                if get(p,"AXRole") as? String=="AXWebArea" {web=true;break}
+                if CFEqual(p,w) {break}
+                cursor=p
+            }
+            guard web else{return nil}
+        }
+        var writable=DarwinBoolean(false)
+        let canSet=AXUIElementIsAttributeSettable(e,"AXValue" as CFString,&writable) == .success && writable.boolValue
+        guard canSet || get(e,"AXEditable") as? Bool==true else{return nil}
+        let n=get(e,"AXNumberOfCharacters") as? Int
+        let box=CGRect(x:(b.minX-rect.minX)*1000/rect.width,y:(b.minY-rect.minY)*1000/rect.height,
+                       width:b.width*1000/rect.width,height:b.height*1000/rect.height)
+        return EditorFocus(surface:surface,box:box,empty:n.map{$0==0},element:e)
+    }
+}

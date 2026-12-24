@@ -233,7 +233,10 @@ struct PlannerRows {
     private var buffer=""
     private var painted=0,actions=0
     private var ended=false
-    init(goal:String,values:Set<String>=[]){gui=DiveRows(goal:goal,values:values)}
+    private let notes:ProgressNotes?
+    init(goal:String,values:Set<String>=[],notes:ProgressNotes?=nil){
+        gui=DiveRows(goal:goal,values:values);self.notes=notes
+    }
     mutating func feed(_ delta:String,final:Bool=false)throws->[DivePacket] {
         buffer+=delta
         var packets=[DivePacket]()
@@ -253,6 +256,13 @@ struct PlannerRows {
     }
     private mutating func consume(_ row:String)throws->[DivePacket] {
         guard !ended,row.utf8.count<=4096 else{throw InkCommand.bad}
+        if let notes,painted==0 {
+            if row.hasPrefix("@") || row.hasPrefix("+") {
+                notes.append(row)
+                return []
+            }
+            guard actions==0 else{throw InkCommand.bad}
+        }
         if let marks=try InkCommand.unpack(row) {
             guard actions==0,painted+marks.count<=32 else{throw InkCommand.bad}
             painted+=marks.count

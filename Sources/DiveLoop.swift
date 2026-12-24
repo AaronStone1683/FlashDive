@@ -110,14 +110,24 @@ struct DocumentProgress {
     private var timings=TaskTimings()
     private(set) var receipt:VisualReceipt?
     private var progress=ProgressWatch()
+    private(set) var taskProgress=TaskProgress()
+    private var tail:(version:Int,notes:ProgressNotes,stream:DiveStream)?
+    private var tracksProgress:Bool {
+        model == .ark && mayFill && reference==nil && !reviewingDraft
+    }
+    private func finishTail() {
+        guard let tail else{return}
+        self.tail=nil
+        tail.stream.cancel()
+        taskProgress.apply(tail.notes,at:tail.version)
+    }
     private var budget=TaskBudget()
     private var feedback:ActionFeedback?
     private var effect:ActionFeedback.Effect?
     private var trace=RoundTrace()
     private var idleObservations=0
     private var askedToVerify=false
-    private var lastDispatch:String?
-    private var lastInputSurface:DiveSurface?
+    private var input:InputRecovery?
     private var turn=0
     private var resumed=false
     private var resumable=true
@@ -129,7 +139,7 @@ struct DocumentProgress {
               reference==nil,let id=app.bundleIdentifier,
               TaskCheckpoint.eligible(goal,appID:id),steps>0 || delivery != nil else{return}
         let verbs=history.suffix(10).compactMap{ $0.split(separator:",").first.map(String.init) }
-        let literal=lastDispatch.flatMap{goal.contains($0) ? $0:nil}
+        let literal=input.flatMap{goal.contains($0.text) ? $0.text:nil}
         session.saveCheckpoint(TaskCheckpoint(goal:goal,app:app,surface:windows.current,
             created:timeNow(),document:document,fileURL:file?.url,delivery:delivery,written:written,
             pending:pendingVerification,verbs:verbs,steps:priorSteps+steps,lastLiteral:literal,day:Date()))
@@ -139,7 +149,7 @@ struct DocumentProgress {
               file?.url==saved.fileURL else{throw Problem("Task context changed. Please start again.")}
         document=saved.document;delivery=saved.delivery;written=saved.written
         pendingVerification=saved.pending;priorSteps=saved.steps;resumed=true
-        lastDispatch=saved.lastLiteral;lastInputSurface=saved.surface
+        input=saved.lastLiteral.map{InputRecovery($0,on:saved.surface)}
         history=saved.verbs
         reason="用户要求继续上次中断的任务。history 仅是已执行的动作名称，禁止重放。先核对当前截图，仅完成剩余部分。"
         report("Resumed · "+String(priorSteps)+" prior actions")
@@ -163,7 +173,7 @@ struct DocumentProgress {
     let clock=TaskClock.snapshot()
     let dates:[TaskDate]
     private var corrections=0
-    private var lastClick:(action:DiveAction,surface:DiveSurface,image:CGImage)?
+    private var lastClick:(action:DiveAction,surface:DiveSurface,image:CGImage,planner:ActionFeedback?)?
     var steps=0,revision=0,misses=0,repeats=0
     var reason="初始观察"
     var app:NSRunningApplication {windows.app}
@@ -187,13 +197,26 @@ struct DocumentProgress {
         guard session.gen==token else{return}
         session.status(line);session.log(Entry(title:line,detail:String(format:"+%.2f s",timeNow()-start)))
     }
+    private func inputEvidence(_ state:DiveObservation)->InputRecovery.Evidence? {
+        guard input?.recovering==true else{return nil}
+        // Never reuse OCR from a previous frame, including after a surface change.
+        guard let last=textFrame,last.id==state.surface.id,last.image===state.shot.image else{return .unconfirmed}
+        return input?.evidence(in:state,words:last.words)
+    }
     func payload(_ state:DiveObservation,labels:[Word]=[])throws->String {
         var info:Ark.Object=["goal":goal,"app":app.localizedName ?? "App","apps":apps.compactMap{$0.localizedName},
             "revision":revision,"change":reason,"history":model == .local ? history:Array(history.suffix(14)),
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
+        if tracksProgress {info["taskProgress"]=taskProgress.fields}
         if let effect {info["effect"]=effect.rawValue}
+        if let focus=focusedEditor,focus.surface==state.surface {
+            let box=focus.box
+            info["focusedEditor"]=[box.minX,box.minY,box.maxX,box.maxY].map{Int($0.rounded())}
+            if mayCompose {info["draftAllowed"]=focus.empty==true}
+        }
+        if let evidence=inputEvidence(state) {info["inputReview"]=evidence.hint}
         if priorSteps>0 {info["resumedAfterSteps"]=priorSteps}
         if let hint=voice?.screenHint(in:labels) {info["spokenLabelCandidate"]=hint}
         if let reference,reference.surface==state.surface {
@@ -246,7 +269,83 @@ struct DocumentProgress {
         report(reason+" · 重新截图")
         return .observe
     }
+    private var focusedEditor:EditorFocus?
+    private var draftClicksWithoutFeedback=0
+    private lazy var requestsDraft=DraftRequest.requested(goal)
+    private(set) var reviewingDraft=false
+    private var mayFill:Bool {
+        file==nil && delivery==nil && !collecting && windows.readOnlySurface==nil &&
+        voice?.provisional != true && !TaskMemory.protectedApp(app.bundleIdentifier ?? "") &&
+        !TaskMemory.sensitive(goal)
+    }
+    private var mayCompose:Bool {
+        requestsDraft && file==nil && delivery==nil && !collecting && reference==nil && windows.readOnlySurface==nil &&
+        voice?.provisional != true && !TaskMemory.protectedApp(app.bundleIdentifier ?? "") && !TaskMemory.sensitive(goal)
+    }
+    private func editor(in state:DiveObservation)async throws->EditorFocus? {
+        let chrome=session.dualPlanning && session.structureContext && app.bundleIdentifier=="com.google.Chrome"
+        let focus=await EditorFocus.read(state.surface,browser:session.browser(app),chrome:chrome)
+        try check();try windows.validate(state,identityOnly:true)
+        return focus
+    }
+    private var standby:DualRound?
+    private var missedLabel=""
+    private var tried=[DiveAction]()
     private var groundingStep:Int?
+    private func endRound(_ round:DualRound,frame:Int) {
+        round.cancel()
+        if session.gen==token {
+            session.appendTrace(RoundTrace(frame:frame,phase:round.source,action:round.status,model:round.elapsed))
+        }
+    }
+    // A second proposal can only be used once, after fresh evidence of a miss.
+    // Wait for delayed navigation only on an otherwise unchanged observation.
+    private func recovery(_ state:DiveObservation,round:DualRound?)async throws->Bool {
+        guard let last=lastClick,let prior=last.planner,effect == .unchanged,
+              prior.permitsRecovery(last.action,in:state,effect:effect),repeatedClick(last.action,state),
+              DualControl.navigation(goal),steps<budget.actions,!tried.isEmpty,
+              (round != nil || canGround) else{return false}
+        let hits=round?.controls.filter{$0.covers(last.action)} ?? []
+        if let round {
+            guard round.snapshot.version+1==taskProgress.version,
+                  round.allowsRetry(after:last.action,goal:goal) else{return false}
+        }
+        try check();try windows.validate(state)
+        if let current=windows.receiptImage(after:state),
+           ActionFeedback.compare(prior.before,ActionFeedback.sample(current),near:prior.receipt.endpoint) != .unchanged {
+            throw VisualMiss.changed
+        }
+        var candidate:DiveAction?
+        var focusOnly=false
+        if session.dualPlanning,let round,let alt=round.alternative(to:last.action,goal:goal),let cmd=alt.click {
+            let surface=state.surface
+            if await Task.detached(priority:.userInitiated,operation:{DualControls.hit(alt,on:surface)}).value {
+                try check();try windows.validate(state)
+                trace.phase=round.winner=="vision" ? alt.source+"-fallback":"vision-fallback"
+                candidate=cmd;missedLabel=alt.label;focusOnly=alt.focusOnly
+            }
+        }
+        if candidate==nil,canGround {
+            do {
+                let label=missedLabel.isEmpty && hits.count==1 ? hits[0].label:missedLabel
+                candidate=try await recoverMissedClick(last.action,label:label,state:state)
+                trace.phase="jev-fallback"
+            }catch let failure as JevGrounding.Failure {
+                reason="上次点击无明显变化，定位复核未执行新动作。"+failure.feedback
+                return false
+            }
+        }
+        guard let next=candidate,!tried.contains(where:{next.isNearbyClick($0)}) else{return false}
+        try check();try windows.validate(state)
+        if let current=windows.receiptImage(after:state),
+           ActionFeedback.compare(prior.before,ActionFeedback.sample(current),near:prior.receipt.endpoint) != .unchanged {
+            throw VisualMiss.changed
+        }
+        let pair=DualRound.Events.makeStream()
+        pair.continuation.yield(.line(next));pair.continuation.finish()
+        _=try await consume(events:pair.stream,state,recovery:true,focusOnly:focusOnly)
+        return true
+    }
     private var groundingCalls=0
     private var canGround:Bool {
         model == .ark && session.jevGrounding && !session.activeJev.clean.isEmpty &&
@@ -254,20 +353,20 @@ struct DocumentProgress {
         reference==nil && voice?.provisional != true && steps<budget.actions &&
         !TaskMemory.protectedApp(app.bundleIdentifier ?? "")
     }
-    private func ground(_ label:String,words:[Word],state:DiveObservation,repeated:Bool=false)async throws->DiveAction {
-        guard canGround,JevGrounding.permitted(goal:goal,label:label),
+    // A proposed or rejected point is never a receipt. Only a dispatched
+    // DeepSeek click with a fresh, unchanged observation can reach TypeSafe.
+    private func recoverMissedClick(_ action:DiveAction,label:String,state:DiveObservation)async throws->DiveAction {
+        guard canGround,let prior=lastClick?.planner,steps>0,
+              prior.permitsRecovery(action,in:state,effect:effect),repeatedClick(action,state),
+              JevGrounding.permitted(goal:goal,label:label),
               groundingStep != steps,groundingCalls<3 else{throw JevGrounding.Failure.limited}
         try check();try windows.validate(state)
-        let boxes=DiveAction.exactMatches(label,in:words).map(\.box)
-        guard boxes.count<=12 else{throw JevGrounding.Failure.several}
-        let previous=lastClick.flatMap{$0.surface==state.surface ? $0.action.args.prefix(2).compactMap{Int($0)}:nil}
-        var query=JevGrounding(goal:goal,app:app.localizedName ?? "App",label:label,
-            cause:repeated ? .unchanged:(boxes.isEmpty ? .missing:.ambiguous),
-            candidates:boxes,recent:Array(history.suffix(3)),previous:previous,effect:effect?.rawValue)
-        if boxes.count>1 {query.neighbors=JevGrounding.rowHints(boxes,words:words)}
+        let previous=prior.receipt.action.args.prefix(2).compactMap{Int($0)}
+        let query=JevGrounding(goal:goal,app:app.localizedName ?? "App",label:label,cause:.unchanged,
+            candidates:[],recent:Array(history.suffix(3)),previous:previous,effect:effect?.rawValue)
         groundingStep=steps;groundingCalls+=1
         let key=session.activeJev.clean
-        report("Jev · Checking click target")
+        report("Jev · Recovering an ineffective click")
         let began=timeNow()
         var outcome="cancelled"
         defer {
@@ -280,7 +379,12 @@ struct DocumentProgress {
         let proposed:DiveAction
         do {
             let jpeg=try JevGrounding.image(state.shot.image)
+            #if FLASHDIVE_LIVE_TEST
+            if let testGround {proposed=try testGround(query)}
+            else {proposed=try await query.locate(jpeg:jpeg,key:key)}
+            #else
             proposed=try await query.locate(jpeg:jpeg,key:key)
+            #endif
         }catch{
             try check()
             let failure=error as? JevGrounding.Failure ?? .unavailable
@@ -291,7 +395,7 @@ struct DocumentProgress {
         guard canGround,session.activeJev.clean==key else{throw CancellationError()}
         outcome="stale"
         try windows.validate(state)
-        guard !repeatedClick(proposed,state) else{outcome="duplicate";throw JevGrounding.Failure.duplicate}
+        guard !repeatedClick(proposed,state),!tried.contains(where:{proposed.isNearbyClick($0)}) else{outcome="duplicate";throw JevGrounding.Failure.duplicate}
         outcome="located"
         return proposed
     }
@@ -341,6 +445,8 @@ struct DocumentProgress {
     private var windowCanResume:Bool {windows.readOnlySurface==nil && !collecting && voice?.provisional != true}
     func run()async throws {
         defer {
+            tail?.stream.cancel();tail=nil
+            standby?.cancel();standby=nil
             finishPlanning();windows.stop()
             if session.gen==token {session.log(Entry(title:timings.label,detail:"Timing"))}
         }
@@ -377,10 +483,44 @@ struct DocumentProgress {
                 if windows.refreshCount>refreshes {reason+=" 已按需重新采集，注意核实上一步，不能重复提交。"}
                 try check()
                 if try verifiedFile(){return}
+                let priorRound=standby
+                standby=nil
+                defer {priorRound?.cancel()}
+                let hasClickReceipt=feedback?.receipt.action.verb == .click
+                // Tiny caret changes do not establish whether a click was effective.
+                // Bind the evidence to the last click, not merely to the frontmost app.
+                focusedEditor=nil
+                let pixelEffect=feedback?.evaluate(state)
+                if let last=lastClick,last.surface==state.surface,last.action.args.count==2,
+                   (hasClickReceipt || feedback==nil),!collecting,delivery==nil,file==nil,
+                   windows.readOnlySurface==nil,voice?.provisional != true,
+                   !TaskMemory.protectedApp(app.bundleIdentifier ?? ""),
+                   (mayCompose || pixelEffect == .unchanged || pixelEffect == .highlight || pixelEffect == .elsewhere ||
+                    (pixelEffect==nil && effect == .focused)),
+                   let focus=try await editor(in:state),focus.covers(last.action) {
+                    focusedEditor=focus
+                }
+                if let sent=feedback,hasClickReceipt,focusedEditor==nil,lastClick?.planner != nil,
+                   (canGround || priorRound != nil),pixelEffect == .unchanged {
+                    // Keep both in-flight results available during the short
+                    // navigation grace period. Never wait for a slow model.
+                    let remaining=0.45-(CaptureClock.now-sent.receipt.time)
+                    if remaining>0 {
+                        try await Task.sleep(for:.seconds(remaining))
+                        trace.settle+=remaining
+                        try check()
+                    }
+                }
                 revision+=1
                 checkpoint()
-                if let previous=feedback {
-                    let outcome=previous.evaluate(state)
+                if let pixelEffect {
+                    let outcome=focusedEditor==nil ? pixelEffect:.focused
+                    if mayCompose {
+                        if hasClickReceipt && [.unchanged,.elsewhere,.highlight].contains(outcome) {
+                            draftClicksWithoutFeedback+=1
+                        } else {draftClicksWithoutFeedback=0}
+                    }
+                    taskProgress.observe(outcome)
                     effect=outcome
                     trace.effect=outcome.rawValue
                     budget.record(outcome)
@@ -389,6 +529,20 @@ struct DocumentProgress {
                 }
                 if budget.extendIfNeeded(steps:steps,round:turn,elapsed:timeNow()-start) {
                     report("Progress observed · budget extended to "+String(budget.actions)+" actions")
+                }
+                // The action ran as soon as line 1 arrived. Sample optional
+                // annotations now without adding a wait to the normal observation.
+                finishTail()
+                if let priorRound {endRound(priorRound,frame:turn-1)}
+                if hasClickReceipt,focusedEditor==nil,try await recovery(state,round:priorRound) {continue}
+                if input?.recovering==true {
+                    // Optional local OCR. Failure gives no permission to retry.
+                    do {_=try await words(in:state)}
+                    catch {
+                        try check()
+                        try windows.validate(state)
+                        textFrame=nil
+                    }
                 }
                 if pendingDiagnosis {
                     try await diagnose(state)
@@ -415,12 +569,19 @@ struct DocumentProgress {
                 trace.capture+=timeNow()-detailStart
                 if let lens {try check();try windows.validate(state);try lens.validate(state,latest:windows.receiptImage(after:state))}
                 let needLabels=collecting || voice?.needsLabels==true || !dates.isEmpty ||
-                    (file==nil && (windows.isChild || blockCount>0))
+                    (file==nil && (windows.isChild || (blockCount>0 && input?.recovering != true)))
                 let labels = lens==nil && needLabels ? try await words(in:state) : []
                 var policy=voice.map{$0.provisional ? SpokenCommand.navigation : SpokenCommand.ongoing} ?? DiveAction.rules
+                if mayFill,lens==nil,!reviewingDraft {
+                    policy+=DiveAction.fillPolicy
+                    if mayCompose {policy+=DraftRequest.instructions}
+                }
+                if reviewingDraft {
+                    policy="仅核对 history 最后一条 fill 的正文是否已在目标编辑器中。若截图确认已写入则仅返回 hangup，否则返回 confirm,原因。不要执行其他动作。"
+                }
                 if collecting {policy+="\n"+WindowTransfer.readPolicy}
                 if delivery != nil {policy=DiveAction.rules+"\n"+WindowTransfer.writePolicy}
-                if permitsCanvas {
+                if permitsCanvas && !reviewingDraft {
                     if windows.readOnlySurface != nil {
                         if reference == nil,lens == nil {
                             inkLines=InkLines((try? await words(in:state)) ?? [])
@@ -440,9 +601,10 @@ struct DocumentProgress {
                 if reference?.ink != nil {policy+=InkCommand.selected}
                 if let lens {
                     policy+=lens.instructions(readOnly:windows.readOnlySurface != nil)
-                }else if zoom.available,!collecting,voice?.provisional != true,reference==nil {
+                }else if !reviewingDraft,zoom.available,!collecting,voice?.provisional != true,reference==nil {
                     policy+=ZoomLens.offer
                 }
+                if tracksProgress,lens==nil {policy+="\n"+TaskProgress.policy}
                 let full=try payload(state,labels:labels)
                 let request=try model.request(policy:policy,input:try lens?.payload(full) ?? full,jpeg:lens?.jpeg ?? state.image,key:secret,canvas:permitsCanvas)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
@@ -456,8 +618,16 @@ struct DocumentProgress {
                 // A model handoff is terminal, even if its reason mentions HTTP 5xx.
                 throw review
             } catch let miss as VisualMiss {
+                standby?.cancel();standby=nil
+                feedback=nil;lastClick=nil;effect=nil
                 zoom.discard();finishPlanning();receipt=nil
-                session.endVisualWait(token:token,"画面更新，已撤销旧请求",interrupted:true)
+                switch miss {
+                case .pixels:trace.phase="target-moved"
+                case .covered:trace.phase="covered"
+                case .changed:trace.phase="frame-changed"
+                case .focus:trace.phase="focus-changed"
+                }
+                session.endVisualWait(token:token,miss.rawValue+"，正在重新观察",interrupted:true)
                 if marks>0 || windows.readOnlySurface != nil || reference?.ink != nil {
                     session.clearGuidance()
                     throw Problem("The marked window changed. Please point again.")
@@ -497,32 +667,98 @@ struct DocumentProgress {
         try await Task.sleep(for:.milliseconds(140*misses))
     }
     #if FLASHDIVE_LIVE_TEST
+    var testRound:((DiveObservation)throws->DualRound?)?
     var testPlan:((DiveObservation)throws ->String)?
+    var testGround:((JevGrounding)throws->DiveAction)?
     #endif
     func consume(_ request:URLRequest,_ state:DiveObservation,lens:ZoomLens?=nil)async throws->Result {
         let permitted=goal+(file.map{"\n"+$0.url.lastPathComponent} ?? "")
         var values=Set(dates.flatMap{[$0.day,$0.time].compactMap{$0}}).union(memoryTypeValues)
         if delivery != nil {values.insert("@"+String(written+1))}
+        let snapshot=taskProgress
+        let notes=tracksProgress && lens==nil ? ProgressNotes(goal:goal):nil
         #if FLASHDIVE_LIVE_TEST
+        if let round=try testRound?(state) {
+            let frame=turn
+            defer {if standby !== round {endRound(round,frame:frame)}}
+            return try await consume(events:round.events,state,dual:round)
+        }
         if let testPlan {
             let (events,channel)=AsyncThrowingStream<DivePacket,Error>.makeStream()
-            let action=try DiveAction(testPlan(state),goal:permitted,values:values)
-            channel.yield(.line(action));channel.yield(.end(.init(headers:0,firstText:0,complete:0)))
+            var parser=PlannerRows(goal:permitted,values:values,notes:notes)
+            for packet in try parser.feed(testPlan(state),final:true) {channel.yield(packet)}
+            channel.yield(.end(.init(headers:0,firstText:0,complete:0)))
             channel.finish()
-            return try await consume(events:events,state,lens:lens)
+            let result=try await consume(events:events,state,lens:lens)
+            if let notes {taskProgress.apply(notes,at:snapshot.version+1)}
+            return result
         }
         #endif
-        let stream=DiveStream(request,model:model,goal:permitted,values:values)
-        defer{stream.cancel()}
-        return try await consume(events:stream.events,state,lens:lens)
+        let stream=DiveStream(request,model:model,goal:permitted,values:values,notes:notes)
+        // A stream can outlive its round only for the winning visual action.
+        func retainNotes() {
+            guard let notes,taskProgress.version==snapshot.version+1 else{return}
+            stream.observer.cancel()
+            tail=(taskProgress.version,notes,stream)
+        }
+        let extra=session.secondaryArk
+        guard !reviewingDraft,focusedEditor==nil,session.dualPlanning,model == .ark,!extra.isEmpty,extra != secret,
+              lens==nil,reference==nil,windows.readOnlySurface==nil,!windows.isChild,state.surface.layer==0,
+              !collecting,delivery==nil,file==nil,voice?.provisional != true,input?.recovering != true,
+              !TaskMemory.protectedApp(app.bundleIdentifier ?? ""),!TaskMemory.sensitive(goal),
+              DiveSurface.visible(app).filter({$0.matches(state.rect)}).count==1 else{
+            defer{if tail==nil {stream.cancel()}}
+            let result=try await consume(events:stream.events,state,lens:lens)
+            retainNotes()
+            return result
+        }
+        let round=DualRound(snapshot:snapshot,deferNavigation:blockCount>0 || corrections>0),frame=revision,roundNumber=turn
+        round.stopStream={stream.cancel()}
+        let context=session.structureContext
+        let chrome=app.bundleIdentifier=="com.google.Chrome"
+        let recent=history,previous=lastClick?.action,observed=effect?.rawValue
+        let avoid=observed=="unchanged" ? previous:nil
+        round.start(stream.events,avoid:avoid){ [self] side in
+            try await side.plan(surface:state.surface,goal:goal,app:app.localizedName ?? "App",
+                recent:recent,key:extra,effect:observed,context:context,chrome:chrome,
+                avoid:avoid,validate:{ [self] in
+                    try self.check()
+                    guard self.session.dualPlanning,self.session.secondaryArk==extra,self.revision==frame,self.taskProgress.version==snapshot.version,
+                          self.session.structureContext==context else{throw CancellationError()}
+                    try self.windows.validate(state,identityOnly:true)
+                })
+        }
+        defer {if standby !== round {endRound(round,frame:roundNumber)}}
+        let result=try await consume(events:round.events,state,dual:round)
+        if round.winner=="vision" {
+            retainNotes()
+            if tail != nil {round.stopStream=nil}
+        }
+        return result
     }
-    func consume(events:AsyncThrowingStream<DivePacket,Error>,_ state:DiveObservation,lens:ZoomLens?=nil)async throws->Result {
+    func consume(events:AsyncThrowingStream<DivePacket,Error>,_ state:DiveObservation,lens:ZoomLens?=nil,dual:DualRound?=nil,recovery:Bool=false,focusOnly:Bool=false)async throws->Result {
         var finish=false
         var pending=[InkCommand]()
         for try await event in events {
             try check()
-            try windows.validate(state)
+            // Do not cancel a stream on every animated frame. Once we have
+            // an action we can validate its precise target or the whole frame.
+            let identityOnly:Bool
+            switch event {
+            case .tick,.firstText:identityOnly=true
+            case .line(let cmd):identityOnly=cmd.verb == .click && cmd.args.count==2 && lens==nil && !recovery && reference==nil && file==nil && !collecting && delivery==nil
+            default:identityOnly=false
+            }
+            try windows.validate(state,identityOnly:identityOnly)
             if let lens {try lens.validate(state,latest:windows.receiptImage(after:state))}
+            if reviewingDraft {
+                switch event {
+                case .line(let action) where action.verb != .hangup && action.verb != .confirm:
+                    throw DiveReview(message:"已尝试写入草稿，未确认结果，已停止以免重复。")
+                case .ink:throw DiveReview(message:"草稿待核对，未执行其他操作。")
+                default:break
+                }
+            }
             switch event {
             case .firstText(let elapsed):
                 trace.first=elapsed
@@ -559,9 +795,14 @@ struct DocumentProgress {
                 }
                 if file != nil,try !verifiedFile(){return try replan("尚未验证目标文件，请核实保存目录和完整文件名。")}
                 if voice?.provisional != true {await rememberVisibleFacts(state);try check()}
+                taskProgress.confirmPending()
                 return .finished
             case .line(let raw):
                 trace.action=raw.verb.rawValue
+                if let dual {
+                    guard dual.snapshot.version==taskProgress.version else{throw VisualMiss.changed}
+                    trace.phase=dual.winner
+                }
                 guard pending.isEmpty,marks==0 else{throw InkCommand.bad}
                 if raw.verb == .zoom {
                     finishPlanning();session.endVisualWait(token:token)
@@ -591,6 +832,12 @@ struct DocumentProgress {
                     let result=try blocked("No safe progress on this screen.")
                     pendingDiagnosis=true
                     return result
+                }
+                if suggested.writesAtPoint {
+                    guard mayFill,lens==nil,!recovery,
+                          !suggested.generated || mayCompose else {
+                        return try replan("当前步骤不允许点击并写入，请按本步骤的输入规则操作。")
+                    }
                 }
                 var action=suggested
                 if suggested.verb == .collect {
@@ -652,23 +899,22 @@ struct DocumentProgress {
                     }
                 }
                 var clickLabel:String? = lens != nil && raw.verb == .click && raw.args.count==1 ? String(raw.args[0].dropFirst()):nil
-                if suggested.verb == .click,suggested.args.count==1 {
+                if let dual,dual.winner != "vision",let item=dual.pick {clickLabel=item.label}
+                if suggested.verb == .click,suggested.args.count==1,action.args.count==1 {
                     session.endVisualWait(token:token)
-                    session.status("Locating control…")
                     let label=String(suggested.args[0].dropFirst())
-                    let words=try await words(in:state)
-                    try check();try windows.validate(state)
-                    if let click=try DiveAction.locate(label,in:words) {
+                    // Only legacy and special-purpose text actions need recognition.
+                    if let dual,let pick=dual.pick,pick.label.folded==label.folded,let click=pick.click,
+                       await Task.detached(priority:.userInitiated,operation:{DualControls.hit(pick,on:state.surface)}).value {
+                        action=click;trace.phase=pick.source+"-label"
+                    } else if (voice?.provisional==true || file != nil || collecting || delivery != nil || lens != nil || !dates.isEmpty || windows.isChild),
+                              let click=try DiveAction.locate(label,in:try await words(in:state)) {
                         action=click
-                    }else{
-                        if voice?.provisional==true {return .finished}
-                        do {action=try await ground(label,words:words,state:state)}
-                        catch let failure as JevGrounding.Failure {
-                            let count=DiveAction.exactMatches(label,in:words).count
-                            let hint=failure == .limited ? "":failure.feedback
-                            return try replan("文字不唯一或无法精确定位。完整匹配 \(count) 处。"+hint+"禁止重复该文字点击。请按当前画面改用坐标、局部放大或快捷键。")
-                        }
+                    } else {
+                        trace.phase="label-miss"
+                        return try replan("未点击。请根据截图改用 click,x,y、局部放大或快捷键，不要返回文字标签。")
                     }
+                    try check();try windows.validate(state)
                     clickLabel=label
                 }
                 if action.verb == .answer {
@@ -697,9 +943,11 @@ struct DocumentProgress {
                     reason="模型请求新截图";return .observe
                 }
                 guard steps<budget.actions else{throw Problem("Action budget reached without enough progress.")}
-                if [.type,.paste].contains(action.verb),lastInputSurface==state.surface,
-                   lastDispatch==action.args.first {
-                    return try replan("已在此窗口输入过相同内容，先核实，不重复写入。")
+                if let previous=input,previous.matches(action),inputEvidence(state) != .refocused {
+                    input?.withheld()
+                    trace.phase="input-review"
+                    let change=previous.origin==state.surface ? "":"窗口已变化。"
+                    return try blocked(change+"相同输入已跳过。请根据新截图核对目标框，已有正确文字就继续下一步。")
                 }
                 if try verifiedFile(){return .finished}
                 if let file,let fix=document.correction(action,window:state.surface.id,name:file.url.lastPathComponent){
@@ -709,32 +957,36 @@ struct DocumentProgress {
                     history.last==action.verb.rawValue {
                     return try replan("上次已派发此类动作，先核实，不重复新建或提交。")
                 }
+                if let focus=focusedEditor,focus.covers(action),input?.recovering != true {
+                    trace.phase="focus-repeat"
+                    return try replan("当前目标输入框已聚焦。禁止在框内重复点击。若目标正确请按输入规则继续，否则核对目标。")
+                }
+                if mayCompose,action.verb == .click,focusedEditor==nil,draftClicksWithoutFeedback>=2 {
+                    trace.phase="focus-unknown"
+                    throw DiveReview(message:"连续点击后仍无法确认编辑框焦点。请先聚焦目标框，网页可检查 FlashDive 扩展是否已获本站授权。")
+                }
                 if repeatedClick(action,state) {
-                    // A passive unchanged frame alone never authorizes another click.
-                    guard canGround,lens==nil,action.args.count==2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{
-                        return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
-                    }
-                    let labels=try await words(in:state)
-                    let hits=labels.filter{$0.box.contains(CGPoint(x:x/1000,y:y/1000))}
-                    guard let label=clickLabel ?? (hits.count==1 ? hits.first?.text:nil) else {
-                        return try blocked("上次点击未生效。核实目标，改用可见完整文字或其他入口。")
-                    }
-                    do {action=try await ground(label,words:labels,state:state,repeated:true)}
-                    catch let failure as JevGrounding.Failure {
-                        return try blocked("上次点击未生效。"+failure.feedback+"请换用其他入口。")
-                    }
-                    clickLabel=label
+                    return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
                 }
                 if let prior=voice?.prior,steps==prior.executedActions.count,prior.clickWindow==state.surface.id,
                    let click=prior.click,click.isNearbyClick(action) {
                     return try replan("此前已经点击该位置，请检查界面变化。")
                 }
-                var count=history.last==action.row && action.verb != .click ? repeats+1:0
+                var count=history.last==action.row && ![.click,.type,.paste].contains(action.verb) ? repeats+1:0
+                if tracksProgress,action.verb == .press,taskProgress.changedDirection {count=0}
                 if action.verb == .scroll,let old=scrollSource,
                    regionChanged(old,state.shot.image,CGRect(x:0,y:0,width:1,height:1)) {count=0}
                 if count>=3 || (count>0 && (![.scroll,.press].contains(action.verb) || action.row=="press,enter")){
-                    if [.type,.paste,.hotkey,.press].contains(action.verb) {throw Problem("阻止连续重复动作 · "+action.verb.rawValue)}
+                    if [.hotkey,.press].contains(action.verb) {throw Problem("阻止连续重复动作 · "+action.verb.rawValue)}
                     return try blocked("Repeated "+action.verb.rawValue+" without progress.")
+                }
+                if action.verb == .draft {
+                    guard mayCompose,let focus=focusedEditor,focus.empty==true,
+                          let live=try await editor(in:state),live.empty==true,focus.sameField(live) else {
+                        throw DiveReview(message:"无法确认同一个空白编辑框仍有焦点，未写入草稿。")
+                    }
+                    try windows.validate(state)
+                    trace.phase="draft"
                 }
                 let proposed=ProgressWatch.Entry(action,state)
                 if let cycle=progress.cycle(before:proposed) {
@@ -753,24 +1005,60 @@ struct DocumentProgress {
                     return try replan(rejected.message)
                 }
                 timings.dispatch+=timeNow()-began;timings.actions+=1
+                if action.verb == .draft {
+                    steps+=1
+                    // Never replay a write after uncertain delivery. Check only empty -> nonempty.
+                    var inserted=false
+                    for _ in 0..<3 {
+                        try await Task.sleep(for:.milliseconds(120))
+                        do {
+                            guard let focus=focusedEditor,let after=try await editor(in:state),focus.sameField(after) else{break}
+                            if after.empty==false {inserted=true;break}
+                        } catch is VisualMiss {break}
+                    }
+                    guard inserted else{throw DiveReview(message:"已尝试输入，未确认编辑框内容变化。请检查草稿，不会重复输入。")}
+                    history.append("draft")
+                    report("Draft typed · Review before sending")
+                    return .finished
+                }
                 if delivery != nil && action.verb == .paste {pendingVerification=action.args.first}
+                let scoped=reference != nil
                 if reference?.ink != nil {reference=nil}
                 progress.record(proposed)
+                if tracksProgress {
+                    taskProgress.record(action,on:state.surface)
+                    if let dual,dual.winner != "vision",let label=dual.pick?.label {
+                        taskProgress.noteTarget(label,goal:goal)
+                    }
+                }
                 receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
                 if let receipt {
                     feedback=ActionFeedback(receipt:receipt,before:ActionFeedback.sample(state.shot.image))
                 }
-                if [.type,.paste].contains(action.verb) {
-                    lastDispatch=action.args.first;lastInputSurface=state.surface
-                }else if [.click,.press,.hotkey].contains(action.verb) {
-                    lastDispatch=nil;lastInputSurface=nil
+                if let text=action.inputText,input?.matches(action) != true {
+                    input=InputRecovery(text,on:state.surface)
+                }else if input?.keep(after:action,on:state.surface,at:CaptureClock.now)==false {
+                    input=nil
                 }
                 idleObservations=0;askedToVerify=false;effect=nil
                 scrollSource=action.verb == .scroll ? state.shot.image:nil
                 if file != nil {document.dispatched(action,window:state.surface.id)}
-                if action.verb == .click {lastClick=(action,state.surface,state.shot.image)}
+                if action.verb == .click {
+                    let eligible=action.args.count==2 && !scoped && lens==nil && !collecting && delivery==nil && file==nil &&
+                        !windows.isChild && state.surface.layer==0 && voice?.provisional != true && model == .ark &&
+                        trace.phase != "jev-fallback" && !focusOnly &&
+                        (dual?.allowsRetry(after:action,goal:goal) ?? DualControl.navigation(goal))
+                    if !recovery {tried=[];missedLabel=clickLabel ?? ""}
+                    if eligible {tried.append(action);standby=dual}
+                    lastClick=(action,state.surface,state.shot.image,eligible ? feedback:nil)
+                }
                 else if ![.move,.canvas].contains(action.verb) {lastClick=nil}
                 corrections=0
+                if action.generated {
+                    // Post-write observation is read-only, even on a model retry.
+                    reviewingDraft=true
+                    resumable=false
+                }
                 steps+=1;misses=0;repeats=count;history.append(suggested.row)
                 checkpoint()
                 report("执行 \(steps) · "+activityRow(action))
@@ -781,14 +1069,14 @@ struct DocumentProgress {
                 }
                 if terminal {return .finished}
                 // One snapshot authorizes at most one dispatched action. Discard all trailing lines.
-                reason="上一步已派发，请通过新截图核实结果"
+                reason=action.writesAtPoint ? "上一步已单击并输入，核对目标框和正文，勿重复输入。":"上一步已派发，请通过新截图核实结果"
                 return .observe
             }
         }
         throw Problem("模型流提前结束。")
     }
     func perform(_ action:DiveAction,_ state:DiveObservation,label:String?=nil)async throws->Bool {
-        try check();try windows.validate(state)
+        try check();try windows.validate(state,identityOnly:action.verb == .click && action.args.count==2)
         let args=action.args
         switch action.verb {
         case .launch:
@@ -813,8 +1101,13 @@ struct DocumentProgress {
             let driver=DiveInput(app:app,pointer:session.pointer,session:session,surface:state.surface)
             if action.point {try driver.preflight(action,in:state.rect)}
             // A drop can present an editor or sheet, just like a click.
-            if [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
+            if action.writesAtPoint || [.click,.drag,.hotkey,.press,.type,.paste].contains(action.verb){
                 windows.arm(action,browser:session.browser(app))
+            }
+            if action.verb == .draft {
+                guard mayCompose,focusedEditor?.surface==state.surface,focusedEditor?.empty==true else{throw VisualMiss.changed}
+                Driver.type(action.args[0],to:app.processIdentifier)
+                return true
             }
             try await driver.dispatch(action,state:state,windows:windows,label:label,separateExcerpt:delivery != nil && written>0)
         }
@@ -986,7 +1279,8 @@ extension Session {
                 guard gen==token else{return}
                 if voice?.provisional != true {runner.rememberProgress()}
                 let summary=runner.completedFile.map{"已保存并验证 · "+$0.path} ?? "模型结束 · \(runner.steps) 步 · \(runner.revision) 轮观察"
-                if runner.marks>0 {status("Screen marked · "+String(runner.marks))}
+                if runner.reviewingDraft || runner.history.last=="draft" {status("Draft typed · Review before sending")}
+                else if runner.marks>0 {status("Screen marked · "+String(runner.marks))}
                 else if let reply=runner.answer {
                     status("Answer · "+reply)
                     log(Entry(title:"Answer · "+reply,detail:diveModel.rawValue))

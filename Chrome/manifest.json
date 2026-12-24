@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "FlashDive Structure",
+  "version": "0.47.2",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAomwqDw9pWtLJE77QpQFcTd408z7O1uW8+9MKb7kMKeE1DNifA5mU6Op7gkfaCcLP1PKhJd7yPQpD+9nmKjNRogsveWzJ4FS7GmTOP+tlOPSdktiSbvE1to8Fv8qZaHMr9k9E1XpDOYDQH52luvSt/oU4ZMunvfLMDIBtNFVHNhPPL4hRag7NdpZQsDkGLlzXqDqG5bYTZLRtkYhMC3DVpApp/Kg02b7G7JGPXJO7twoQOie9nk0owfqhKy6svnnJBm5Lr0eNobFuixeDVipSZxqwn6greWXO80Oy9d4sCQ7N8Css6m14gpfMWacHyajg4AICVgC7DOt7da5CX0d4PwIDAQAB",
+  "description": "Share visible navigation controls with FlashDive on approved sites during a task.",
+  "action": {
+    "default_title": "Allow or revoke FlashDive on this site"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "incognito": "not_allowed"
+}

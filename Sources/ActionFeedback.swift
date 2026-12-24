@@ -4,11 +4,11 @@ import AppKit
 /// animation elsewhere cannot be mistaken for evidence that a click succeeded.
 struct ActionFeedback {
     enum Effect:String {
-        case unknown, unchanged, highlight, elsewhere, changed, window, verified
+        case unknown, unchanged, highlight, elsewhere, changed, window, verified, focused
         var progress:Bool { self == .changed || self == .window || self == .verified }
     }
     static let policy="""
-    effect 描述上次动作后的本地视觉变化，不等同任务完成。unchanged 无变化，highlight 仅微小变化，elsewhere 仅目标外变化，均先检查加载、焦点或改用别的入口。changed 目标变化，window 窗口变化，verified 已校验，unknown 不确定。仅依据当前截图核实结果，不重复输入、保存或提交。仅找不到入口、加载失败或暂时无进展时可输出 blocked；涉及风险、权限、用户接管或不确定能否安全操作仍用 confirm。
+    effect 描述上次动作后的本地视觉变化，不等同任务完成。unchanged 无变化，highlight 仅微小变化，elsewhere 仅目标外变化，均先检查加载、焦点或改用别的入口。changed 目标变化，window 窗口变化，focused 上次点击的编辑区已聚焦，verified 已校验，unknown 不确定。仅依据当前截图核实结果，不重复输入、保存或提交。仅找不到入口、加载失败或暂时无进展时可输出 blocked；涉及风险、权限、用户接管或不确定能否安全操作仍用 confirm。
     """
     let receipt:VisualReceipt
     let before:[UInt8]
@@ -28,6 +28,12 @@ struct ActionFeedback {
         guard state.surface==receipt.surface else{return .window}
         guard state.shot.stamp>receipt.time else{return .unknown}
         return Self.compare(before,Self.sample(state.shot.image),near:receipt.action.verb == .click ? receipt.endpoint:nil)
+    }
+    func permitsRecovery(_ proposal:DiveAction,in state:DiveObservation,effect:Effect?)->Bool {
+        // Even a change away from the pointer may be a successful navigation.
+        guard effect == .unchanged,proposal.args.count==2,proposal.isNearbyClick(receipt.action),
+              !before.isEmpty,receipt.surface==state.surface,state.shot.stamp>receipt.time else{return false}
+        return evaluate(state) == .unchanged
     }
     static func compare(_ prior:[UInt8],_ current:[UInt8],near point:CGPoint?)->Effect {
         guard prior.count==w*h,current.count==prior.count else{return .unknown}

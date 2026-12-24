@@ -98,6 +98,7 @@ extension DiveLoop {
     var memoryTypeValues:Set<String> {Set(transfer?.values ?? [])}
 
     func activityRow(_ action:DiveAction)->String {
+        if action.writesAtPoint {return action.verb.rawValue+","+action.args.prefix(2).joined(separator:",")}
         guard [.type,.paste].contains(action.verb),let text=action.args.first,
               !goal.contains(text),delivery != nil || TaskMemory.requestsTransfer(goal) else{return action.row}
         return action.verb.rawValue+" · session excerpt"
@@ -133,9 +134,9 @@ extension DiveLoop {
         // The app can repeat only verbatim strings the user asked it to type.
         // File paths, OCR matches and model-generated action arguments stay out.
         pending.literals=history.compactMap{line in
-            let args=line.split(separator:",",maxSplits:1)
-            guard args.count==2,args[0]=="type" || args[0]=="paste",goal.contains(args[1]) else{return nil}
-            return String(args[1])
+            guard let action=try? DiveAction(line,goal:goal),let text=action.inputText,
+                  !action.generated,goal.contains(text) else{return nil}
+            return text
         }
         session.conversation.pending=pending
     }

@@ -4,20 +4,58 @@ struct Runner {
     @MainActor static func main() {
         do {
             try verify()
+            try inputChecks()
             try groundingChecks()
             try SchedulerChecks.diveProtocol()
             print("FEEDBACK PASS · display clock, stale frames, settling, selection, pointer, loops, protocol")
         } catch {print("FEEDBACK FAIL",error);exit(1)}
     }
 
+    static func inputChecks()throws {
+        let a=frame(0),b=frame(0,2)
+        let click=try DiveAction("click,300,260",goal:"")
+        let type=try DiveAction("type,测试文本",goal:"测试文本")
+        let paste=try DiveAction("paste,测试文本",goal:"测试文本")
+        let different=try DiveAction("type,另一段",goal:"另一段")
+        let labels=[Word(text:"Search",box:.zero)]
+        let visible=[Word(text:"搜索 测试文本",box:.zero)]
+        var input=InputRecovery("测试文本",on:a.surface)
+        precondition(input.matches(type) && input.matches(paste) && !input.matches(different))
+        precondition(!input.keep(after:click,on:a.surface,at:0))
+        input.withheld()
+        precondition(input.evidence(in:b,words:labels) == .unconfirmed)
+        precondition(input.keep(after:click,on:b.surface,at:1))
+        precondition(input.evidence(in:b,words:labels) == .unconfirmed)
+        precondition(input.keep(after:click,on:b.surface,at:0.9))
+        precondition(input.evidence(in:a,words:labels) == .unconfirmed)
+        precondition(input.evidence(in:b,words:[]) == .unconfirmed)
+        var found=input
+        precondition(found.evidence(in:b,words:visible) == .visible)
+        precondition(found.evidence(in:b,words:labels) == .previouslyVisible)
+        precondition(input.evidence(in:b,words:labels) == .refocused)
+        precondition(input.keep(after:paste,on:b.surface,at:1))
+        input.withheld()
+        precondition(input.keep(after:click,on:b.surface,at:0.9))
+        precondition(input.evidence(in:b,words:labels) == .exhausted)
+        let enter=try DiveAction("press,enter",goal:"")
+        precondition(!input.keep(after:enter,on:b.surface,at:1))
+        print("INPUT GUARD PASS · shared verbs, window, stale frame, OCR, bounded retry")
+    }
+
     static func groundingChecks()throws {
-        var sample=JevGrounding(goal:"Open the Atlas report",app:"Browser",label:"Read",cause:.ambiguous,
+        var sample=JevGrounding(goal:"Open the Atlas report",app:"Browser",label:"Read",cause:.unchanged,
             candidates:[CGRect(x:0.1,y:0.3,width:0.1,height:0.04),CGRect(x:0.1,y:0.6,width:0.1,height:0.04)],
             recent:["hotkey,cmd+l","type,hidden text","press,enter","click,150,320"],previous:[150,320],effect:"unchanged")
         let anchor=Word(text:"Atlas",box:CGRect(x:0.3,y:0.60,width:0.08,height:0.04))
         let sensitive=Word(text:"password",box:CGRect(x:0.2,y:0.60,width:0.08,height:0.04))
         sample.neighbors=JevGrounding.rowHints(sample.candidates,words:[anchor,sensitive])
         precondition(sample.neighbors==[[],["Atlas"]])
+        for cause:JevGrounding.Cause in [.missing,.ambiguous,.conflict,.unchanged] {
+            let early=JevGrounding(goal:"Open",app:"Test",label:"Read",cause:cause,candidates:[],recent:[],
+                                   previous:cause == .unchanged ? nil:[150,320],effect:"unchanged")
+            do {_=try early.request(jpeg:Data([1]),key:"fixture");throw Problem("Unexpected pre-click request")}
+            catch JevGrounding.Failure.unavailable {}
+        }
         let req=try sample.request(jpeg:Data([1]),key:"mock-secret")
         let data=req.httpBody!
         let body=try JSONSerialization.jsonObject(with:data) as! Ark.Object
@@ -80,6 +118,16 @@ struct Runner {
         let feedback=ActionFeedback(receipt:VisualReceipt(state,click,at:1),before:before)
         precondition(feedback.evaluate(frame(1)) == .unknown)
         precondition(feedback.evaluate(frame(0,2)) == .window)
+        let sent=ActionFeedback(receipt:VisualReceipt(state,click,at:0.9),before:before)
+        let other=try DiveAction("click,600,500",goal:"")
+        precondition(sent.permitsRecovery(click,in:state,effect:.unchanged))
+        precondition(!feedback.permitsRecovery(click,in:state,effect:.unchanged))
+        precondition(!sent.permitsRecovery(click,in:frame(0,2),effect:.unchanged))
+        precondition(!sent.permitsRecovery(click,in:frame(1),effect:.unchanged))
+        precondition(!sent.permitsRecovery(other,in:state,effect:.unchanged))
+        for effect:ActionFeedback.Effect? in [nil,.unknown,.changed,.window,.highlight,.elsewhere,.verified] {
+            precondition(!sent.permitsRecovery(click,in:state,effect:effect))
+        }
         var budget=TaskBudget()
         for _ in 0..<20 {budget.record(.elsewhere)}
         precondition(!budget.extendIfNeeded(steps:20,round:28,elapsed:230))

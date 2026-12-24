@@ -168,7 +168,11 @@ Open **Settings → Developer**, fill in the fields below, and click **Save in K
 | **Ark API key** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
 | **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used for voice decisions and optional visual recovery. Leave empty to use DeepSeek for that decision. |
 
-In builds from v0.41 source, enable **Settings → Jev visual recovery** to check unresolved click targets. This is off by default. Normal clicks need no extra request.
+In v0.47 source builds, vision and AX or DOM race to propose a low-risk click. A verified button, menu or text field can win even if its label differs from your wording. If a navigation click has no visible effect, FlashDive can try one distinct, verified alternative before asking Jev. Focusing a recognized text field does not trigger a second click. Enable **Settings → Jev visual recovery** to allow this last step.
+
+In v0.47 source builds you can also enable **Parallel planning**. Activate an invite or save your primary key first. Under **Settings → Developer**, enter a different Ark key and click **Save second key**. Return to Settings and switch on **Parallel planning**. This can add one Ark request per eligible step. To remove the key, clear the second field and save it. Your primary access stays intact.
+
+**Optional Chrome integration**. Enable **Structure context** to include visible headings and groups. Run `bash "/Applications/FlashDive.app/Contents/Resources/install-chrome.sh"`, then open `chrome://extensions`, enable Developer mode and load the unpacked folder `~/Library/Application Support/FlashDive/Chrome`. Click the extension on a site to grant or revoke access. Without a usable DOM, FlashDive can still use macOS Accessibility or vision.
 
 FlashDive saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
 
@@ -204,7 +208,8 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 | **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
-| **Current window image, request, app, target, nearby labels and recent action hints** | Jev (TypeSafe) | Only for unresolved clicks with visual recovery enabled |
+| **Current window image, request, app, last click, optional label and recent action hints** | Jev (TypeSafe) | After ineffective navigation clicks when no valid alternative remains and visual recovery is on |
+| **Command, app, recent action names and filtered control names, roles, centers, last effect and optional group headings** | DeepSeek via a second Ark key | During parallel planning when the focused window exposes usable controls |
 | **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images, selected ink & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
 
 ### Safety controls

@@ -1,0 +1,107 @@
+import Foundation
+
+/// One writer per DiveLoop. The only strings shared with the structural
+/// planner are excerpts of its own goal and bounded, non-text action facts.
+struct TaskProgress {
+    private(set) var version=0
+    private(set) var pending:String?
+    private(set) var completed=[String]()
+    private(set) var recent=[String]()
+    private(set) var effect:ActionFeedback.Effect?
+    private(set) var directions=0, changedDirections=0
+    private var directionSurface:DiveSurface?
+    private var clicks=[(point:DiveAction, surface:DiveSurface, step:Int)]()
+
+    static let policy="""
+    【任务进度】taskProgress 是执行记录，只执行 goal 未完成的部分。已到达目标画面立即 hangup，保留结果。禁止自行返回入口、重置、从头开始。pending 表示上次尝试，completed 表示已核实阶段。
+    【数量】directions 为连续方向按键数，changedDirections 为按键后画面有变化的次数。若只要求几次、几个回合等少量体验，changedDirections 达到 5 且画面显示任务已进行，立即只输出 hangup。用户明确要求完整多局或指定次数时按用户目标核实。
+    【严格输出】每轮第一行一个动作。多阶段任务输出 click 时，必须在动作后换行输出 @本次意图，意图必须从 goal 逐字截取2至32个字。若截图已确认上次 pending 完成，再换行输出 +上次pending原文。仅用一行 hangup 表示全部完成。不可执行第二个动作。
+    """
+    static func fact(_ row:String)->String? {
+        let a=row.split(separator:",",maxSplits:3,omittingEmptySubsequences:false).map(String.init)
+        guard let first=a.first,let verb=DiveVerb(rawValue:first) else{return nil}
+        switch verb {
+        case .click,.fill,.move,.scroll,.drag:
+            if a.count>=3,let x=Int(a[1]),let y=Int(a[2]),(0...1000).contains(x),(0...1000).contains(y) {
+                return "\(first),\(x),\(y)"
+            }
+        case .press,.hotkey:
+            if a.count==2,(verb == .press ? DiveAction.keys:DiveAction.shortcuts)[a[1]] != nil {return row}
+        default:break
+        }
+        return first
+    }
+    var fields:Ark.Object {
+        var state:Ark.Object=["version":version,"recent":recent]
+        if let pending {state["pending"]=pending}
+        if !completed.isEmpty {state["completed"]=completed}
+        if let effect {state["effect"]=effect.rawValue}
+        if directions>0 {state["directions"]=directions;state["changedDirections"]=changedDirections}
+        return state
+    }
+    mutating func record(_ action:DiveAction,on surface:DiveSurface) {
+        version+=1
+        effect=nil
+        if let fact=Self.fact(action.row) {recent=Array((recent+[fact]).suffix(6))}
+        if action.verb == .press && ["left","right","up","down"].contains(action.args[0]) {
+            if directionSurface != surface {directions=0;changedDirections=0}
+            directionSurface=surface
+            directions+=1
+        } else {
+            directionSurface=nil;directions=0;changedDirections=0
+        }
+        clicks.removeAll{version-$0.step>=6}
+        if action.verb == .click,action.args.count==2 {clicks.append((action,surface,version))}
+    }
+    mutating func observe(_ outcome:ActionFeedback.Effect) {
+        guard version>0,effect==nil else{return}
+        effect=outcome
+        if directions>0 && outcome == .changed {changedDirections+=1}
+    }
+    // An annotation describes the preceding screenshot and the action just
+    // dispatched from it. Pixels changing alone never complete a milestone.
+    mutating func apply(_ notes:ProgressNotes,at expected:Int) {
+        guard version==expected,version>0 else{return}
+        let (confirmed,intent)=notes.read()
+        if let confirmed,confirmed==pending {confirmPending()}
+        if let intent,intent != confirmed {pending=intent}
+    }
+    mutating func confirmPending() {
+        guard let stage=pending else{return}
+        completed=Array((completed.filter{$0 != stage}+[stage]).suffix(4))
+        pending=nil
+    }
+    func revisits(_ candidate:DualControl,on surface:DiveSurface)->Bool {
+        clicks.contains{$0.surface==surface && candidate.covers($0.point)}
+    }
+    mutating func noteTarget(_ label:String,goal:String) {
+        guard (2...32).contains(label.count),goal.contains(label),DualControl.eligible(label) else{return}
+        pending=label
+    }
+    var changedDirection:Bool {directions>0 && effect == .changed}
+    var shouldReview:Bool {
+        guard let last=recent.last else{return false}
+        if directions>0 || last.hasPrefix("fill,") || last=="type" || last=="paste" {return true}
+        return last.hasPrefix("click,") && effect != .unchanged
+    }
+}
+
+/// Per-request side channel. Never put annotations on the executable stream.
+/// The executor samples it once after settling, without waiting for more tokens.
+final class ProgressNotes:@unchecked Sendable {
+    private let lock=NSLock()
+    private let goal:String
+    private var confirmed:String?,intent:String?
+    init(goal:String){self.goal=goal}
+    func append(_ line:String) {
+        guard let prefix=line.first,prefix=="@" || prefix=="+" else{return}
+        let text=String(line.dropFirst()).clean
+        guard (2...32).contains(text.count),goal.contains(text),!TaskMemory.sensitive(text),
+              text.range(of:#"^[\p{L}\p{N} _-]+$"#,options:.regularExpression) != nil else{return}
+        lock.withLock {
+            if prefix=="@",intent==nil {intent=text}
+            if prefix=="+",confirmed==nil {confirmed=text}
+        }
+    }
+    func read()->(confirmed:String?,intent:String?) {lock.withLock{(confirmed,intent)}}
+}

@@ -7,7 +7,7 @@ import CoreVideo
         Task {
             do {
                 let dark=try buffer(0),light=try buffer(255)
-                try await hover(dark,light)
+                try clickRegion(dark,light)
                 try ocr(dark,light)
                 try await failedConversion(dark,light)
                 try await waiters(dark)
@@ -34,7 +34,7 @@ import CoreVideo
         while feed.waiterCount != count && timeNow()<until {try await Task.sleep(for:.milliseconds(1))}
         guard feed.waiterCount==count else{throw Problem("Expected \(count) waiting tasks, got \(feed.waiterCount)")}
     }
-    static func hover(_ dark:CVPixelBuffer,_ light:CVPixelBuffer)async throws {
+    static func clickRegion(_ dark:CVPixelBuffer,_ light:CVPixelBuffer)throws {
         let feed=Feed()
         defer{feed.stop()}
         feed.receive(pixelBuffer:dark)
@@ -43,48 +43,18 @@ import CoreVideo
             kCGWindowOwnerPID as String:getpid(),kCGWindowBounds as String:["X":CGFloat(0),"Y":0,"Width":160,"Height":100]]
         let state=DiveObservation(surface:DiveSurface(row)!,shot:shot,image:Data())
         let point=CGPoint(x:80,y:50)
-        // A newer but still pre-move frame must not satisfy the hover check.
-        feed.receive(pixelBuffer:dark)
-        let action=Task {
-            try await state.checkHover(near:point,feed:feed) {throw Problem("Missed the post-move frame")}
-        }
-        try await registered(feed)
-        // Deliver the first changed frame after the old 65 ms click deadline.
-        try await Task.sleep(for:.milliseconds(35))
         feed.receive(pixelBuffer:light)
-        do {try await action.value;throw Problem("Accepted a stale hover target")}
-        catch VisualMiss.pixels {}
-        let changed=try feed.checkedFrame()
-        // The real window delivered an unrelated refresh around 75 ms, then
-        // redrew the target. The early frame must not authorize the click.
-        feed.receive(pixelBuffer:dark)
-        let redraw=Task {
-            try await Task.sleep(for:.milliseconds(75))
-            feed.receive(pixelBuffer:dark)
-            try await Task.sleep(for:.milliseconds(20))
-            feed.receive(pixelBuffer:light)
-        }
-        do {
-            try await state.checkHover(near:point,feed:feed) {changed.image}
-            throw Problem("An early refresh authorized a click before the hover redraw")
-        } catch VisualMiss.pixels {}
-        try await redraw.value
-        feed.receive(pixelBuffer:dark)
-        var snapshots=0
-        try await state.checkHover(near:point,feed:feed) {snapshots+=1;return shot.image}
-        guard snapshots==1 else{throw Problem("Static window was not independently checked")}
-        do {
-            try await state.checkHover(near:point,feed:feed) {changed.image}
-            throw Problem("Ignored a changed static-window snapshot")
-        } catch VisualMiss.changed {}
-        do {
-            try await state.checkHover(near:point,feed:feed) {
-                feed.fail("Stopped during snapshot")
-                return shot.image
-            }
-            throw Problem("Accepted a snapshot after the stream failed")
-        } catch let error as Problem where error.localizedDescription=="Stopped during snapshot" {}
-        print("HOVER PASS · delayed change, early refresh, static window, stale and interrupted streams")
+        let other=try feed.checkedFrame().image
+        precondition(state.acceptsClick(shot.image,near:point))
+        precondition(!state.acceptsClick(other,near:point))
+        let ctx=CGContext(data:nil,width:shot.image.width,height:shot.image.height,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray:0,alpha:1));ctx.fill(CGRect(x:0,y:0,width:160,height:100))
+        ctx.setFillColor(CGColor(gray:1,alpha:1));ctx.fill(CGRect(x:0,y:0,width:160,height:10))
+        precondition(state.acceptsClick(ctx.makeImage()!,near:point))
+        ctx.fill(CGRect(x:75,y:46,width:10,height:8))
+        precondition(!state.acceptsClick(ctx.makeImage()!,near:point))
+        print("CLICK REGION PASS · unrelated banner, target shift and page replacement")
     }
     static func ocr(_ dark:CVPixelBuffer,_ light:CVPixelBuffer)throws {
         let feed=Feed()

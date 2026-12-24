@@ -447,6 +447,7 @@ private struct HomeAccess:View {
     @ObservedObject var s:Session
     @ObservedObject var live:LiveSpeech
     @State private var developer=false
+    @State private var second=""
     @State private var invite=""
     @State private var ark=""
     @State private var jev=""
@@ -455,7 +456,7 @@ private struct HomeAccess:View {
         if s.activateInvite(invite) {invite=""}
     }
     private func back(){
-        developer=false;ark="";jev="";s.keychainError=nil
+        developer=false;second="";ark="";jev="";s.keychainError=nil
     }
     var body:some View {
         VStack(alignment:.leading,spacing:8){
@@ -474,11 +475,18 @@ private struct HomeAccess:View {
                     }
                     Spacer()
                     Button("Developer"){
-                        invite="";ark=s.key;jev=s.jevKey;s.keychainError=nil;developer=true
+                        invite="";ark=s.key;jev=s.jevKey;second=s.secondaryArk;s.keychainError=nil;developer=true
                     }.disabled(locked)
                 }
             }
             if developer {
+                if s.storedKeys != nil {
+                    Text("Parallel planning · Second Ark key").font(.caption)
+                    SecureField("Second Ark API key",text:$second).textFieldStyle(.roundedBorder)
+                    Text("Keeps your current access. Clear this field and save to remove the second key.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Button("Save second key"){if s.saveSecondary(second){back()}}.disabled(locked || second==s.secondaryArk)
+                    Divider()
+                }
                 Text("DeepSeek · Volcengine Ark Coding").font(.caption)
                 SecureField("Ark API key",text:$ark).textFieldStyle(.roundedBorder)
                 Text("Jev · TypeSafe").font(.caption)
@@ -551,12 +559,33 @@ private struct HomeSettings:View {
                     Text("Visual tasks send the selected window, commands and recent context to DeepSeek via Ark. Explicit transfers may include matching text from another app.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Divider()
+                    Toggle("Parallel planning",isOn:$s.dualPlanning)
+                        .disabled(s.busy || s.liveSpeech.enabled || s.secondaryArk.isEmpty)
+                        .onChange(of:s.dualPlanning){ _, enabled in
+                            UserDefaults.standard.set(enabled,forKey:"dualPlanning")
+                        }
+                    Text(s.secondaryArk.isEmpty ? "Add a second Ark key under Developer after saving access." : "Sends the request, app, recent action names and filtered control labels to a second Ark key. May use two requests per step.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Toggle("Structure context",isOn:$s.structureContext)
+                        .disabled(!s.dualPlanning || s.busy || s.liveSpeech.enabled)
+                        .onChange(of:s.structureContext){ _, enabled in
+                            UserDefaults.standard.set(enabled,forKey:"structureContext")
+                        }
+                    Text("Adds visible headings and groups to the second Ark request. Uses Chrome on approved sites with the optional extension, otherwise Accessibility.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    if s.structureContext {
+                        let folder=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FlashDive/Chrome")
+                        if FileManager.default.fileExists(atPath:folder.appendingPathComponent("manifest.json").path) {
+                            Button("Show Chrome extension folder"){NSWorkspace.shared.activateFileViewerSelecting([folder])}
+                        }
+                    }
+                    Divider()
                     Toggle("Jev visual recovery",isOn:$s.jevGrounding)
                         .disabled(s.busy || (s.activeJev.isEmpty && !s.jevGrounding))
                         .onChange(of:s.jevGrounding){ _, enabled in
                             UserDefaults.standard.set(enabled,forKey:"jevGrounding")
                         }
-                    Text("For unresolved clicks, TypeSafe receives the window image, request, app, target, nearby text and recent action hints. Requires Jev access.")
+                    Text("After a navigation click shows no change and no usable alternative remains, TypeSafe can receive the window image, request, app, click position and recent action hints.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Divider()
                     Text("Live Voice").font(.subheadline.weight(.semibold))

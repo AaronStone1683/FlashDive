@@ -145,15 +145,26 @@ extension SchedulerChecks {
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")
         let goal="打开 Notes，在桌面新建 test.py，上海,FlashDive"
-        let cases=["click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,FlashDive","press,enter","hotkey,cmd+n","paste,FlashDive","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","blocked","wait,300","screenshot","hangup","answer,说明","collect,1,3","zoom,120,150,370,390"]
+        let cases=["fill,320,210,上海,FlashDive","click,320,210","click,1,2,right","drag,10,20,200,300","move,410,38","scroll,410,38,-2","type,上海,FlashDive","press,enter","hotkey,cmd+n","paste,FlashDive","launch,Notes","spotlight","space_left","space_right","canvas,20,20,说明","confirm,检查","blocked","wait,300","screenshot","hangup","answer,说明","collect,1,3","zoom,120,150,370,390"]
         var kinds=Set<DiveVerb>()
         for line in cases {
             let action=try DiveAction(line,goal:goal)
             guard action.row==line else{throw bad}
             kinds.insert(action.verb)
         }
+        let draft=try DiveAction("draft,Some original prose",goal:"Write a short reply")
+        kinds.insert(draft.verb)
+        let composed=try DiveAction("fill,450,350,Hello, world",goal:"Write a short reply")
+        guard composed.point,composed.generated,composed.inputText=="Hello, world" else{throw bad}
+        var fillRows=PlannerRows(goal:goal)
+        guard try fillRows.feed("fill,20,30,上海,").isEmpty,
+              case .line(let literal)=try fillRows.feed("FlashDive\n").first,
+              !literal.generated,literal.inputText=="上海,FlashDive",
+              (try? fillRows.feed("press,enter\n"))==nil,
+              (try? DiveAction("fill,20,30,@handle",goal:"Write a short reply"))==nil,
+              (try? DiveAction("fill,20,30,other",goal:"评论：原文"))==nil else{throw bad}
         guard kinds==Set(DiveVerb.allCases) else{throw bad}
-        for invalid in ["retry","replan","ask,Which item?","ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
+        for invalid in ["fill,1,2,extra","fill,-1,3,上海","fill,0,1001,上海","fill,1,2,上海,enter","fill,1,2,","compose,1,2,hello","draft,Some original prose","retry","replan","ask,Which item?","ax,3","save,desktop,py,test.py","click,1001,3","drag,-1,1,3,5","move,20","hotkey,cmd+q","type,extra","paste,extra","press,cmd+s","scroll,1,2,0","ax,0","launch,","click,1,1,foo","screenshot,1","save,desktop,py,untitled.py","wait,99999","click,1,2\npress,enter"] {
             guard (try? DiveAction(invalid,goal:goal))==nil else{throw bad}
         }
         guard !InkRequest.mayActOnInk("What happens if I click this?"),
@@ -313,7 +324,7 @@ extension SchedulerChecks {
         guard clock["tomorrow"]?.hasPrefix("2025-01-01")==true else{throw bad}
         print("FORM PASS · text content / exact bytes / temporal context / unique screenshot labels")
         print("DOCUMENT PASS · exact extension / move / premature typing / new window / nearby clicks")
-        print("DIVE PROTOCOL PASS · 21 个视觉原语、拒绝控件编号、流分片和模型隔离")
+        print("DIVE PROTOCOL PASS · \(kinds.count) 个视觉原语、拒绝控件编号、流分片和模型隔离")
     }
 }
 
@@ -494,13 +505,17 @@ extension Delegate {
     }
     private func checkZoomResume()async throws {
         let demo=DemoWindow()
-        let prior=session.simpleHome,level=session.window?.level
+        let prior=session.simpleHome,level=session.window?.level,originalFrame=session.window?.frame
         defer {
             demo.close();session.cancel();session.resetConversation();session.simpleHome=prior
             if let level {session.window?.level=level}
+            if let originalFrame {session.window?.setFrame(originalFrame,display:true)}
         }
-        let app=try await demo.open(mode:"--vision-direct")
+        // Mirror the real compact host. cancel() floats the window, and the
+        // full-size diagnostics host would cover the fixture on small displays.
         session.simpleHome=true
+        session.window?.setContentSize(homeSize)
+        let app=try await demo.open(mode:"--vision-direct")
         let runner=try await fixtureRunner(app)
         defer {runner.windows.stop()}
         let state=try await runner.windows.observe()
