@@ -13,7 +13,8 @@ import AppKit
         if mode==nil {session.restoreProviderKeys()}
         if mode=="--import-provider-keys" {
             guard ProviderKeys.local,let ark=readLine()?.clean,!ark.isEmpty,
-                  let jev=readLine()?.clean,!jev.isEmpty else{exit(1)}
+                  let jev=readLine()?.clean,!jev.isEmpty,
+                  ProviderKeys.validKey(ark),ProviderKeys.validKey(jev) else{exit(1)}
             do {
                 let keys=ProviderKeys(ark:ark,jev:jev)
                 try keys.save(replace:false)

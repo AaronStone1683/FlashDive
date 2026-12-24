@@ -602,9 +602,7 @@ extension Session {
         case .ark:return activeArk
         }
     }
-    var hasDiveKey:Bool {
-        diveModel == .local ? FileManager.default.isReadableFile(atPath:CodexBridge.keyFile.path):!diveKey.clean.isEmpty
-    }
+    var hasDiveKey:Bool {!diveKey.clean.isEmpty}
     func startDive(voice:SpokenCommand?=nil){
         guard !busy,axMode,appVision,!text.clean.isEmpty else{return}
         let goal=text.clean

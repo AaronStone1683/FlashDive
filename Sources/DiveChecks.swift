@@ -145,9 +145,12 @@ extension SchedulerChecks {
         guard (try? stream.finish())==nil else{throw bad}
         try stream.consume(#"{"model":"codex-local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#)
         guard try stream.finish()=="hangup" else{throw bad}
+        func rejects(_ body:()throws->String?)->Bool {
+            do{_=try body();return false}catch{return true}
+        }
         var incorrect=Ark.PlanStream(expected:CodexBridge.model)
-        guard (try? incorrect.consume(#"{"model":"other","choices":[]}"#))==nil,
-              (try? incorrect.consume(#"{"error":{"message":"test"}}"#))==nil else{throw bad}
+        guard rejects({try incorrect.consume(#"{"model":"other","choices":[]}"#)}),
+              rejects({try incorrect.consume(#"{"error":{"message":"test"}}"#)}) else{throw bad}
         print("BRIDGE PROTOCOL PASS · 本机端点、鉴权、截图、流式结束及错误")
         let request=try DiveModel.astra.request(policy:"test",input:"test",jpeg:nil,key:"fixture")
         guard request.timeoutInterval==120,request.url?.host=="portdan.com",

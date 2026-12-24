@@ -75,14 +75,18 @@ import AppKit
             let obj:Ark.Object=["model":model,"choices":[item]]
             return String(decoding:try JSONSerialization.data(withJSONObject:obj),as:UTF8.self)
         }
-        try stream.consume(packet("流程 最近 下载 pdf 3"))
+        func rejects(_ body:()throws->String?)->Bool {
+            do{_=try body();return false}catch{return true}
+        }
+        guard try stream.consume(packet("流程 最近 下载 pdf 3"))=="流程 最近 下载 pdf 3" else{throw bad}
         guard (try? stream.finish())==nil else{throw bad}
-        try stream.consume(packet(" → 编号 → TXT","stop"))
+        guard try stream.consume(packet(" → 编号 → TXT","stop"))==" → 编号 → TXT" else{throw bad}
         guard try stream.finish()=="流程 最近 下载 pdf 3 → 编号 → TXT",
-              (try? stream.consume(packet("extra")))==nil else{throw bad}
+              rejects({try stream.consume(packet("extra"))}) else{throw bad}
         var invalid=Ark.PlanStream()
-        guard (try? invalid.consume(packet("x","stop","other")))==nil,
-              (try? invalid.consume(packet("x","length")))==nil else{throw bad}
+        guard rejects({try invalid.consume(packet("x","stop","other"))}),
+              rejects({try invalid.consume(packet("x","length"))}),
+              rejects({try invalid.consume(#"{"model":"\#(Ark.model)","choices":[{"index":false,"delta":{"content":"x"},"finish_reason":"stop"}]}"#)}) else{throw bad}
         print("PLAN STREAM PASS · 分片、截断、额外步骤、模型校验")
     }
 }

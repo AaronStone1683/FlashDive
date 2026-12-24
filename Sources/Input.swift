@@ -4,6 +4,21 @@ struct Planner {
     let url:String
     let key:String
     let model:String
+    static func validateTextPlan(_ result:String,for goal:String)throws->String {
+        let sentence=result.hasPrefix("DESKTOP ") ? String(result.dropFirst(8)).clean:result
+        if result.hasPrefix("DESKTOP ") || sentence.hasPrefix("流程 ") {
+            let plan=try DesktopPlan(sentence)
+            try plan.checkOrder(for:goal)
+            return sentence
+        }
+        if let plan=try? DesktopPlan(sentence) {
+            try plan.checkOrder(for:goal)
+            return sentence
+        }
+        _=try Step.parse(sentence)
+        return sentence
+    }
+
     @MainActor func plan(goal:String,app:String,image:CGImage?,progress:@escaping @MainActor (String)->Void={_ in},timing:(Ark.PlanTiming)->Void={_ in}) async throws -> String {
         if url==Terra.endpoint {
             var bytes:Data?
@@ -50,15 +65,7 @@ struct Planner {
             try Task.checkCancellation()
             timing(metrics)
             if image != nil {_=try Step.parse(result);return result}
-            let sentence=result.hasPrefix("DESKTOP ") ? String(result.dropFirst(8)).clean:result
-            if result.hasPrefix("DESKTOP ") || sentence.hasPrefix("流程 ") {
-                let plan=try DesktopPlan(sentence)
-                try plan.checkOrder(for:goal)
-                return sentence
-            }
-            if (try? DesktopPlan(sentence)) != nil {return sentence}
-            _=try Step.parse(sentence)
-            return sentence
+            return try Self.validateTextPlan(result,for:goal)
         }
         req.httpBody=try JSONSerialization.data(withJSONObject:body)
         let session=URLSession(configuration:.ephemeral)
