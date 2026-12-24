@@ -147,7 +147,7 @@ extension DualControls {
               let window=element(e,"AXWindow"),CFEqual(w,window),
               get(e,"AXEnabled") as? Bool==true,get(e,"AXFocused") as? Bool==true,
               get(e,"AXEditable") as? Bool != false,
-              !["AXSecureTextField","AXPasswordField","AXSearchField"].contains(get(e,"AXSubrole") as? String ?? ""),
+              !["AXSecureTextField","AXPasswordField"].contains(get(e,"AXSubrole") as? String ?? ""),
               let b=bounds(e),rect.intersects(b) else{return nil}
         // Exclude the browser's own address bar, find bar and toolbar fields.
         if browser {
@@ -163,7 +163,9 @@ extension DualControls {
         var writable=DarwinBoolean(false)
         let canSet=AXUIElementIsAttributeSettable(e,"AXValue" as CFString,&writable) == .success && writable.boolValue
         guard canSet || get(e,"AXEditable") as? Bool==true else{return nil}
-        let n=get(e,"AXNumberOfCharacters") as? Int
+        // Search focus can direct literal input, never authorize an original draft.
+        let search=get(e,"AXSubrole") as? String=="AXSearchField"
+        let n=search ? nil:get(e,"AXNumberOfCharacters") as? Int
         let box=CGRect(x:(b.minX-rect.minX)*1000/rect.width,y:(b.minY-rect.minY)*1000/rect.height,
                        width:b.width*1000/rect.width,height:b.height*1000/rect.height)
         return EditorFocus(surface:surface,box:box,empty:n.map{$0==0},element:e)

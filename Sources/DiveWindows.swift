@@ -82,7 +82,11 @@ struct DiveObservation {
 }
 
 struct DiveSuggestions {
-    private enum Source {case text,browserFocus}
+    private enum Source {case text,browserFocus,editorClick(DiveAction)}
+    var editorPopup:Bool {
+        if case .editorClick = active?.source {return true}
+        return false
+    }
     enum Focus {case parent,child,unknown}
     private var pending:Source?
     private var active:(id:CGWindowID,source:Source)?
@@ -91,6 +95,7 @@ struct DiveSuggestions {
     mutating func arm(_ action:DiveAction,browser:Bool) {
         unresolved=nil
         if action.inputText != nil {pending = .text}
+        else if action.verb == .click && action.args.count==2 {pending = .editorClick(action)}
         else if browser && ["hotkey,cmd+l","hotkey,cmd+t","hotkey,cmd+f"].contains(action.row) {pending = .browserFocus}
         else {pending=nil}
     }
@@ -98,7 +103,7 @@ struct DiveSuggestions {
     // nil means the window is not a suggestion candidate. If AX times out,
     // remember only this candidate so a retry can resolve it after disarming,
     // even if a newly opened dialog gains a title or resizes before recovery.
-    mutating func candidateFocus(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focus:@autoclosure ()->Focus)->Focus? {
+    mutating func candidateFocus(_ top:DiveSurface,over current:DiveSurface,newlyOpened:Bool,focus:@autoclosure ()->Focus,editor:@autoclosure ()->EditorFocus?=nil)->Focus? {
         let source=active?.id==top.id ? active?.source : (newlyOpened ? pending:nil)
         let pendingChild=unresolved==top.id
         active=nil;unresolved=nil
@@ -109,7 +114,7 @@ struct DiveSuggestions {
                   current.rect.contains(CGPoint(x:top.rect.midX,y:top.rect.midY)) else{return false}
             // Browser shortcuts can also open dialogs. Only follow an autocomplete
             // list anchored near the toolbar, even after the initial arm expires.
-            if source == .browserFocus {
+            if case .browserFocus=source {
                 return current.layer==0 && current.rect.contains(top.rect) &&
                     top.rect.minY-current.rect.minY<=min(120,current.rect.height/4)
             }
@@ -117,6 +122,12 @@ struct DiveSuggestions {
         }()
         if matchesCandidate,let source {
             let result=focus()
+            // A plain click can open a real dialog or menu. Keep the parent
+            // only for a non-key popup anchored to the actual focused field.
+            if result == .parent,case .editorClick(let click)=source {
+                guard let field=editor(),field.surface==current,field.covers(click),
+                      field.anchors(top.rect) else{return nil}
+            }
             if result != .child {active=(top.id,source)}
             if result == .unknown && (newlyOpened || pendingChild) {unresolved=top.id}
             return result
@@ -135,6 +146,7 @@ struct DiveSuggestions {
     private var known:Set<CGWindowID>
     private var deadline=0.0
     private var suggestions=DiveSuggestions()
+    var editorPopup:Bool {suggestions.editorPopup}
     private var feed:Feed?
     private(set) var current:DiveSurface
     private(set) var revision=0
@@ -238,7 +250,8 @@ struct DiveSuggestions {
         // containing the typed text. Hit testing still rejects covered points.
         let newlyOpened=armed && !known.contains(top.id)
         let focus=all.contains(current) ? suggestions.candidateFocus(top,over:current,newlyOpened:newlyOpened,
-            focus:Self.focus(in:app,parent:current,child:top,visible:visible)):nil
+            focus:Self.focus(in:app,parent:current,child:top,visible:visible),
+            editor:DualControls.focus(current,browser:false)):nil
         if let focus {
             try Self.foreground(app)
             switch focus {

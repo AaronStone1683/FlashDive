@@ -11,6 +11,14 @@ struct EditorFocus {
         guard action.verb == .click,action.args.count>=2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
         return box.contains(CGPoint(x:x,y:y))
     }
+    func anchors(_ popup:CGRect)->Bool {
+        let r=surface.rect
+        let field=CGRect(x:r.minX+box.minX*r.width/1000,y:r.minY+box.minY*r.height/1000,
+                         width:box.width*r.width/1000,height:box.height*r.height/1000)
+        let gap=max(popup.minY-field.maxY,field.minY-popup.maxY)
+        let overlap=min(popup.maxX,field.maxX)-max(popup.minX,field.minX)
+        return (-6...36).contains(gap) && overlap>=min(field.width,popup.width)*0.5
+    }
     func sameField(_ other:Self)->Bool {
         guard surface==other.surface,box==other.box else{return false}
         if let element,let next=other.element {return CFEqual(element,next)}

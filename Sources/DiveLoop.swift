@@ -214,7 +214,8 @@ struct DocumentProgress {
         if let focus=focusedEditor,focus.surface==state.surface {
             let box=focus.box
             info["focusedEditor"]=[box.minX,box.minY,box.maxX,box.maxY].map{Int($0.rounded())}
-            if mayCompose {info["draftAllowed"]=focus.empty==true}
+            if windows.editorPopup {info["suggestionsOpen"]=true}
+            if mayCompose {info["draftAllowed"]=focus.empty==true && !windows.editorPopup}
         }
         if let evidence=inputEvidence(state) {info["inputReview"]=evidence.hint}
         if priorSteps>0 {info["resumedAfterSteps"]=priorSteps}
@@ -495,7 +496,7 @@ struct DocumentProgress {
                    (hasClickReceipt || feedback==nil),!collecting,delivery==nil,file==nil,
                    windows.readOnlySurface==nil,voice?.provisional != true,
                    !TaskMemory.protectedApp(app.bundleIdentifier ?? ""),
-                   (mayCompose || pixelEffect == .unchanged || pixelEffect == .highlight || pixelEffect == .elsewhere ||
+                   (mayCompose || windows.editorPopup || pixelEffect == .unchanged || pixelEffect == .highlight || pixelEffect == .elsewhere ||
                     (pixelEffect==nil && effect == .focused)),
                    let focus=try await editor(in:state),focus.covers(last.action) {
                     focusedEditor=focus
@@ -972,6 +973,11 @@ struct DocumentProgress {
                    let click=prior.click,click.isNearbyClick(action) {
                     return try replan("此前已经点击该位置，请检查界面变化。")
                 }
+                if action.row=="press,esc",history.last==action.row,effect == .unchanged,
+                   receipt?.surface==state.surface {
+                    trace.phase="escape-review"
+                    return try replan("上一次 Esc 后画面没有变化，禁止继续按 Esc。核对输入框或弹层，改用可见入口。")
+                }
                 var count=history.last==action.row && ![.click,.type,.paste].contains(action.verb) ? repeats+1:0
                 if tracksProgress,action.verb == .press,taskProgress.changedDirection {count=0}
                 if action.verb == .scroll,let old=scrollSource,
@@ -981,7 +987,7 @@ struct DocumentProgress {
                     return try blocked("Repeated "+action.verb.rawValue+" without progress.")
                 }
                 if action.verb == .draft {
-                    guard mayCompose,let focus=focusedEditor,focus.empty==true,
+                    guard mayCompose,!windows.editorPopup,let focus=focusedEditor,focus.empty==true,
                           let live=try await editor(in:state),live.empty==true,focus.sameField(live) else {
                         throw DiveReview(message:"无法确认同一个空白编辑框仍有焦点，未写入草稿。")
                     }

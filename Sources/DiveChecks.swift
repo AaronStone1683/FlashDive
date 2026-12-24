@@ -140,7 +140,25 @@ extension SchedulerChecks {
             suggestions.arm(try DiveAction(row,goal:""),browser:true)
             guard suggestions.candidateFocus(list,over:main,newlyOpened:true,focus:.parent)==nil else{throw bad}
         }
-        print("AUTOCOMPLETE PASS · browser shortcuts / text / focused and titled children")
+        let field=EditorFocus(surface:main,box:CGRect(x:330,y:36,width:150,height:32),empty:true)
+        let popup=DiveSurface(pid:100,id:4,rect:CGRect(x:484,y:110,width:270,height:214),layer:0,untitled:true)
+        let fieldClick=try DiveAction("click,405,50",goal:"")
+        suggestions.arm(fieldClick,browser:false)
+        guard suggestions.candidateFocus(popup,over:main,newlyOpened:true,focus:.parent,editor:field) == .parent,
+              suggestions.editorPopup,
+              suggestions.candidateFocus(popup,over:main,newlyOpened:false,focus:.parent,editor:field) == .parent,
+              suggestions.candidateFocus(popup,over:main,newlyOpened:false,focus:.child,editor:field) == .child,
+              !suggestions.editorPopup else{throw bad}
+        suggestions.arm(fieldClick,browser:false)
+        guard suggestions.candidateFocus(popup,over:main,newlyOpened:true,focus:.parent)==nil,
+              suggestions.candidateFocus(dialog,over:main,newlyOpened:true,focus:.parent,editor:field)==nil,
+              suggestions.candidateFocus(popup,over:main,newlyOpened:true,focus:.unknown,editor:field) == .unknown else{throw bad}
+        suggestions.disarm()
+        guard suggestions.candidateFocus(popup,over:main,newlyOpened:false,focus:.parent,editor:field) == .parent else{throw bad}
+        suggestions=DiveSuggestions()
+        suggestions.arm(try DiveAction("click,743,62",goal:""),browser:false)
+        guard suggestions.candidateFocus(popup,over:main,newlyOpened:true,focus:.parent,editor:field)==nil else{throw bad}
+        print("AUTOCOMPLETE PASS · editor clicks, browser shortcuts, text, focused and titled children")
     }
     static func diveProtocol()throws {
         let bad=Problem("通用动作协议回归失败")

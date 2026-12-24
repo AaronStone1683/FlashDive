@@ -7,6 +7,8 @@ import AppKit
         Task {
             do {
                 try SchedulerChecks.diveProtocol()
+                try SchedulerChecks.diveWindowPolicy()
+                try await escapeRecovery()
                 try await pointWrite(.virtual)
                 try await pointWrite(.system)
                 try await pointWrite(.virtual,compose:true)
@@ -236,6 +238,37 @@ import AppKit
             throw Problem("Missed alternate. "+actual+" / "+s.traceReport)
         }
         print("ALTERNATE PASS ·",phases,"· native button receipts, no OCR")
+    }
+    static func escapeRecovery()async throws {
+        let target=DemoWindow()
+        defer{target.close()}
+        let app=try await target.open(mode:"--draft-editor")
+        let s=Session()
+        s.axMode=true;s.appVision=true;s.simpleHome=true
+        s.text="输入 你好, FlashDive";s.key="fixture"
+        s.apps=[app];s.selected=app.processIdentifier;s.boundTarget=app;s.running=true
+        try await s.activate(app,visual:true)
+        defer{s.cancel()}
+        let runner=try DiveLoop(s,app:app,token:s.gen)
+        try await Task.sleep(for:.milliseconds(550))
+        let plan=["press,esc","press,esc","fill,280,407,你好, FlashDive","hangup"]
+        var i=0
+        runner.testPlan={ [unowned runner] frame in
+            guard i<plan.count else{throw Problem("Unexpected extra plan after Esc.")}
+            if i==2 {
+                guard runner.steps==1,try runner.payload(frame).contains("上一次 Esc") else{
+                    throw Problem("Unchanged Escape repeated. "+s.traceReport)
+                }
+            }
+            defer{i+=1}
+            return plan[i]
+        }
+        try await runner.run()
+        let result=try target.received()
+        guard runner.steps==2,result=="FILL\n",s.traces.contains(where:{$0.phase=="escape-review" && $0.dispatch==0}) else{
+            throw Problem("Escape replan failed. "+s.traceReport)
+        }
+        print("ESCAPE PASS · no second Esc, resumed with one write")
     }
     static func duplicateInput(miss:Bool)async throws {
         let target=DemoWindow()
