@@ -13,7 +13,7 @@ final class LiveSpeechStream {
         request.requiresOnDeviceRecognition=true
         request.shouldReportPartialResults=true
         request.taskHint = .dictation
-        request.addsPunctuation=false
+        request.addsPunctuation=true
         request.contextualStrings=Array(hints.prefix(64))
     }
     func append(_ buffer:AVAudioPCMBuffer){
@@ -288,8 +288,9 @@ final class LiveAudio {
             // on the transcription timeline, never at the last partial string.
             let words=result?.bestTranscription.segments ?? []
             let pauses=zip(words,words.dropFirst()).compactMap { a,b -> String? in
-                guard b.timestamp-a.timestamp-a.duration>=0.32,
-                      let range=Range(b.substringRange,in:phrase) else{return nil}
+                let gap=b.timestamp-a.timestamp-a.duration
+                guard gap>=VoiceRules.shortPause,let range=Range(b.substringRange,in:phrase),
+                      VoiceRules.timedBoundary(gap:gap,tail:String(phrase[range.lowerBound...])) else{return nil}
                 return String(phrase[..<range.lowerBound])
             }
             let final=result?.isFinal==true
@@ -392,7 +393,8 @@ final class LiveAudio {
             return
         }
         warm(s,now:now)
-        if let active=judging,!turn.contains(active) || (active.tentative && (final || turn.hasBoundary(active))) {
+        if let active=judging,!turn.contains(active) || (active.tentative && (final || turn.hasBoundary(active) ||
+            (active.launch==nil && VoiceRules.opensApp(turn.pending)))) {
             cancelDecision()
         }
         if s.running && VoiceTurn.correction(turn.pending) {s.cancel(reason:"Voice correction.")}
@@ -414,7 +416,12 @@ final class LiveAudio {
         guard enabled,decision==nil,!turn.pending.isEmpty,!VoiceTurn.nonRequest(turn.pending),let s=session,s.areaPicker==nil,
               let piece=turn.next(now:now,quiet:quiet,
                   allowProbe:s.areaSelection==nil && !s.inkPad.drawing && !s.running && previews.count<2 && (preview==nil || preview?.command.action != nil),
-                  streaming:streaming,previewBase:preview?.piece.text),
+                  streaming:streaming,previewBase:preview?.piece.text,
+                  resolve:{ text in
+                      guard s.selected==0,s.areaSelection==nil,!s.inkPad.drawing,s.secondPID==0,
+                            VoiceRules.opensApp(text) else{return nil}
+                      return VoiceRules.launch(text,apps:s.applicationChoices)
+                  }),
               turn.contains(piece) else{return}
         if hasAudio {
             s.log(Entry(title:"Speech · "+piece.phase.rawValue,detail:"Since ASR update · \(Int(max(0,now-turn.changed)*1000)) ms"))
@@ -424,7 +431,7 @@ final class LiveAudio {
         judging=piece
         // Pin previews before waiting on the network. If the user switches
         // windows, never transplant a command onto the newly focused window.
-        let prepared=piece.tentative ? VoicePreflight(piece.text,session:s):nil
+        let prepared=piece.tentative ? VoicePreflight(piece.launch?.command ?? piece.text,session:s):nil
         decisionAudioTime=audio.lastVoice
         decision=Task { [weak self] in
             guard let self else{return}
@@ -441,7 +448,7 @@ final class LiveAudio {
                 let start=timeNow()
                 let ready:Bool
                 do {
-                    if piece.phase == .boundary && VoiceTurn.isResume(piece.text) {ready=true}
+                    if piece.launch != nil || (piece.phase == .boundary && VoiceTurn.isResume(piece.text)) {ready=true}
                     else {ready=try await self.judge(piece,previous:self.turn.previous)}
                 }
                 catch let transient as URLError where [.timedOut,.networkConnectionLost,.cannotConnectToHost].contains(transient.code) {
@@ -456,7 +463,8 @@ final class LiveAudio {
                 guard self.current(id,piece) else{return}
                 let elapsed=Int((timeNow()-start)*1000)
                 s.traceVoice(stage:"decision",ms:elapsed)
-                s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(self.provider.rawValue) · \(piece.phase.rawValue) · \(elapsed) ms"))
+                let source=piece.launch == nil ? self.provider.rawValue : (piece.tentative ? "Local pause":"Local clause")
+                s.log(Entry(title:ready ? "Voice ready":"Waiting for more speech",detail:"\(source) · \(piece.phase.rawValue) · \(elapsed) ms"))
                 guard ready else{self.turn.waited(piece);return}
                 // A normal continuation waits for the current operation. Only
                 // an explicit stop/correction preempts already dispatched work.
@@ -466,7 +474,11 @@ final class LiveAudio {
                 }
                 guard self.current(id,piece),s.simpleHome,s.homeDraft.clean.isEmpty,s.areaPicker==nil,
                       (s.window as? DiveWindow)?.editor?.hasMarkedText() != true else{return}
-                if let prepared,!prepared.valid(piece.text,session:s) {
+                if let local=piece.launch {
+                    guard s.selected==0,s.areaSelection==nil,!s.inkPad.drawing,s.secondPID==0,
+                          VoiceRules.launch(piece.text,apps:s.applicationChoices)==local else{return}
+                }
+                if let prepared,!prepared.valid(piece.launch?.command ?? piece.text,session:s) {
                     s.log(Entry(title:"Skipped preview · target changed",detail:"Voice"));return
                 }
                 self.submit(piece,session:s)
@@ -480,7 +492,7 @@ final class LiveAudio {
     }
     private func current(_ id:Int,_ piece:VoiceTurn.Piece)->Bool {
         enabled && gateSerial==id && !Task.isCancelled && turn.contains(piece) &&
-            (piece.phase != .settled || audio.lastVoice==decisionAudioTime)
+            (!(piece.phase == .settled || (piece.launch != nil && piece.tentative)) || audio.lastVoice==decisionAudioTime)
     }
     private func judge(_ piece:VoiceTurn.Piece,previous:String)async throws->Bool {
         #if FLASHDIVE_LIVE_TEST
@@ -493,7 +505,7 @@ final class LiveAudio {
         let heard=piece.text
         let acoustic=(!piece.tentative && context?.text==heard) ? context?.value:nil
         let correction=s.areaSelection==nil && s.selected==0 ? acoustic?.launch(in:s.applicationChoices):nil
-        let input=correction ?? (heard.hasSuffix(".") ? VoiceContext.trimLaunchPeriod(heard,apps:s.applicationChoices):heard)
+        let input=piece.launch?.command ?? correction ?? (heard.hasSuffix(".") ? VoiceContext.trimLaunchPeriod(heard,apps:s.applicationChoices):heard)
         if correction != nil {s.log(Entry(title:"Resolved an app name from on-device speech alternatives",detail:"Voice"))}
         if heard.folded==turn.previous.folded,now-turn.submitted<2 {
             turn.commit(heard,now:now)
@@ -505,10 +517,8 @@ final class LiveAudio {
         guard !piece.tentative || (s.areaSelection==nil && InkRequest.intent(input)==nil) else{return}
         let launch=s.areaSelection==nil && s.selected==0 && EntryIntent.parse(input)?.kind == .open &&
             AppTarget.match(input,in:s.applicationChoices)?.openOnly==true
-        if piece.tentative && launch {
-            guard (turn.pending==heard || turn.hasBoundary(piece)),let name=EntryIntent.parse(input)?.name,
-                  s.applicationChoices.contains(where:{$0.aliases.contains(name.folded)}) else{return}
-        }
+        if piece.launch != nil && !launch {return}
+        if piece.tentative && launch && piece.launch==nil {return}
         // A close request cannot use the speculative navigation executor.
         if piece.tentative,let intent=EntryIntent.parse(input),intent.kind != .open {return}
         let tentative=piece.tentative && !launch

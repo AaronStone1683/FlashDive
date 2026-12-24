@@ -3,7 +3,11 @@
 # --form takes Ark then Jev keys via stdin and shares only the test window.
 set -eu
 cd "$(dirname "$0")"
-case "$*" in ""|--jev|--form) ;; *) echo "usage: ./check-voice.sh [--jev | --form]" >&2;exit 2;; esac
+if [[ "$#" == 3 && "$1" == --local-audio ]]; then
+    [[ -r "$2" && -r "$3" ]] || exit 2
+else
+    case "$*" in ""|--jev|--form) ;; *) echo "usage: ./check-voice.sh [--jev | --form | --local-audio browser.aiff weather.aiff]" >&2;exit 2;; esac
+fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 app="$out/VoiceFixture.app"
@@ -19,6 +23,8 @@ codesign --force --sign - "$app"
 if [[ "$*" == --form ]]; then
     say -v Tingting -r 170 -o "$out/form.aiff" "请帮我查看项目概览里面这个月团队所有成员正在进行的详细工作进度。"
     "$exe" --form "$out/form.aiff"
+elif [[ "$#" == 3 ]]; then
+    "$exe" "$@" </dev/null
 elif [[ "$#" == 1 ]]; then
     say -v Tingting -o "$out/first.aiff" "请帮我打开浏览器。"
     say -v Tingting -o "$out/second.aiff" "然后搜索明天上海的天气。"

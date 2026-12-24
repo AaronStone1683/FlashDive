@@ -8,6 +8,7 @@ struct VoiceTurn {
         let text:String
         // An unbroken utterance may have a stable prefix without an endpoint.
         let phase:VoiceGate.Phase
+        var launch:VoiceRules.Launch?=nil
         var tentative:Bool {phase == .preview}
     }
     private(set) var pending=""
@@ -16,8 +17,10 @@ struct VoiceTurn {
     private(set) var changed=0.0
     private(set) var revision=0
     private var finalResume=false
+    private var endpoint=false
+    private var question=false
     private var carry=""
-    private var consumed=""
+    private var consumed=[String]()
     private var spoken=""
     private var breaks=[String]()
     private var tried=Set<String>()
@@ -30,7 +33,7 @@ struct VoiceTurn {
     private var stable=""
     private var lastProbe=0.0
     private static let separators=CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"，,。！？!?；;"))
-    private static let clauses=try! NSRegularExpression(pattern:#"[，。！？；,;!?](?!\d)|\.(?=\s)|然后|接着|下一步|再帮我|并且|\s+(?:and then|then|next)\s+"#,options:.caseInsensitive)
+    private static let clauses=try! NSRegularExpression(pattern:#"[，。！？；,;!?](?!\d)|\.(?=\s)|然后|接着|接下来|随后|下一步|再帮我|并且|\s+(?:and then|then|next)\s+"#,options:.caseInsensitive)
     static func isResume(_ text:String)->Bool {
         let phrase=text.clean.trimmingCharacters(in:CharacterSet(charactersIn:"。！!.")).clean.lowercased()
         return ["继续","继续执行","继续刚才的任务","恢复任务","resume","continue","resume task","continue task"].contains(phrase)
@@ -63,10 +66,26 @@ struct VoiceTurn {
         if rest=="." {return ""}
         return String(rest).trimmingCharacters(in:separators)
     }
+    // Automatic punctuation can be added or removed between already
+    // dispatched clauses. Still reject changes to the actual words.
+    private func remainder(_ words:String)->String? {
+        var rest=words
+        for prefix in consumed {
+            guard let tail=Self.suffix(rest,after:prefix) else{return nil}
+            rest=tail
+        }
+        return rest.trimmingCharacters(in:Self.separators)
+    }
     func contains(_ piece:Piece)->Bool {
         if piece.phase == .settled {return pending==piece.text}
         guard let tail=Self.suffix(pending,after:piece.text) else{return false}
-        return !Self.correction(tail) && !Self.control(tail) && !Self.nonRequest(tail)
+        if piece.launch != nil && !piece.tentative && !hasBoundary(piece) {return false}
+        if question && (piece.tentative || piece.launch != nil || !tail.isEmpty || VoiceRules.opensApp(pending)) {return false}
+        if !tail.isEmpty {
+            if VoiceRules.objection(tail) || VoiceRules.needsEndpoint(piece.text) {return false}
+            if piece.launch != nil && !VoiceRules.startsTask(tail) {return false}
+        }
+        return true
     }
     func hasBoundary(_ piece:Piece)->Bool {
         breaks.contains(piece.text)
@@ -76,7 +95,7 @@ struct VoiceTurn {
         if !prefix.isEmpty && !breaks.contains(prefix) {breaks.append(prefix)}
     }
     mutating func hear(_ words:String,now:Double,final:Bool=false,pauses:[String]=[])->Update {
-        guard let tail=Self.suffix(words,after:consumed) else{return .revised}
+        guard let tail=remainder(words) else{return .revised}
         if Self.control(tail) {return .stop}
         // A correction starting a fresh ASR segment supersedes pending work.
         // Don't let a slow gate commit the earlier target after the correction.
@@ -84,17 +103,29 @@ struct VoiceTurn {
         if corrected {carry="";stable="";breaks=[];tried=[];recheck=nil}
         let next=[carry,tail].filter{!$0.isEmpty}.joined(separator:" ").trimmingCharacters(in:Self.separators)
         finalResume=final && Self.isResume(next) && Self.isResume(words)
+        endpoint=final
+        question=words.clean.last.map{"？?".contains($0)} == true
+        // Rebuild evidence on each hypothesis. A comma or word timestamp can
+        // disappear even if the normalized words themselves are unchanged.
+        breaks.removeAll()
+        if !carry.isEmpty && carry != next {mark(carry)}
         for pause in pauses {
-            if let part=Self.suffix(pause,after:consumed),!part.isEmpty {
+            if let part=remainder(pause),!part.isEmpty {
                 let candidate=[carry,part].filter{!$0.isEmpty}.joined(separator:" ")
-                if next.hasPrefix(candidate) {mark(candidate)}
+                if next.hasPrefix(candidate) && !VoiceRules.needsEndpoint(candidate) {mark(candidate)}
             }
         }
         spoken=words
-        if next==pending && !corrected {
-            if final {mark(next)}
-            return .unchanged
+        let ns=next as NSString
+        for match in Self.clauses.matches(in:next,range:NSRange(location:0,length:ns.length)) where match.range.location>0 {
+            let prefix=ns.substring(to:match.range.location)
+            if VoiceRules.needsEndpoint(prefix) {break}
+            if Self.control(ns.substring(from:NSMaxRange(match.range))) {return .stop}
+            mark(prefix)
         }
+        if final || words.clean.last.map({"，,。！!；;".contains($0)}) == true {mark(next)}
+        if !final && !breaks.contains(next) && next==pending {tried.remove(next)}
+        if next==pending && !corrected {return .unchanged}
         let old=corrected ? "":pending
         if !old.isEmpty,let diff=Self.suffix(next,after:old) {
             if Self.control(diff) {return .stop}
@@ -104,29 +135,36 @@ struct VoiceTurn {
             tried=tried.filter{next.hasPrefix($0.hasPrefix("~") ? String($0.dropFirst()):$0)}
         }
         changed=now;revision+=1;pending=next
-        breaks.removeAll{Self.suffix(next,after:$0)==nil}
-        let ns=next as NSString
-        for match in Self.clauses.matches(in:next,range:NSRange(location:0,length:ns.length)) where match.range.location>0 {
-            if Self.control(ns.substring(from:NSMaxRange(match.range))) {return .stop}
-            mark(ns.substring(to:match.range.location))
-        }
-        if final {mark(next)}
         return corrected ? .corrected:.changed
     }
     mutating func boundary(){
-        carry=pending;spoken="";consumed=""
+        carry=pending;spoken="";consumed=[]
     }
-    mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false,previewBase:String?=nil)->Piece? {
+    mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false,previewBase:String?=nil,
+                       resolve:((String)->VoiceRules.Launch?)?=nil)->Piece? {
         // A bare continuation can dispatch a real suspended task locally.
         // Never treat a partial "continue…" as that command.
         if Self.isResume(pending) && !finalResume {return nil}
-        let pause=quiet>=0.32 && now-changed>=0.18
+        guard !VoiceRules.withoutConnector(pending).isEmpty else{return nil}
+        let pause=quiet>=VoiceRules.wordGap && now-changed>=0.18
         // A microphone pause may precede the final recognition callback.
         // Probe it early, but only commit at a known transcript boundary.
         if pause && !streaming {mark(pending)}
         let solid=breaks.filter{!tried.contains($0) && !VoiceRecognition.incompleteAddress($0) &&
             ($0==pending || ($0.last?.isNumber != true && !Self.isResume($0)))}
-        if let first=solid.filter({contains(Piece(text:$0,phase:.boundary))}).min(by:{$0.count<$1.count}) {
+        for first in solid.sorted(by:{$0.count<$1.count}) {
+            guard contains(Piece(text:first,phase:.boundary)),!VoiceRules.withoutConnector(first).isEmpty else{continue}
+            let whole=first==pending
+            let local=question ? nil:resolve?(first)
+            if let local {
+                let piece=Piece(text:first,phase:.boundary,launch:local)
+                guard contains(piece) else{continue}
+                tried.insert(first)
+                return piece
+            }
+            // A trailing comma can be revised. Only a local launch may
+            // consume it before the next words or an actual ASR endpoint.
+            if streaming && whole && !endpoint {continue}
             tried.insert(first)
             return Piece(text:first,phase:.boundary)
         }
@@ -135,12 +173,24 @@ struct VoiceTurn {
             recheck=nil
             return Piece(text:pending,phase:.settled)
         }
-        guard allowProbe,now-lastProbe >= (pause ? 0.32:0.85) else{return nil}
+        guard allowProbe,!question,!VoiceRules.needsEndpoint(pending) else{return nil}
+        if streaming && !endpoint,let resolve,VoiceRules.opensApp(pending) {
+            // A stalled partial is not a pause. Require both clocks and
+            // never promote a short app alias or a loose catalog match.
+            guard quiet>=VoiceRules.shortPause,now-changed>=VoiceRules.stableText,
+                  !tried.contains("~"+pending),!VoiceRecognition.incompleteAddress(pending),
+                  !tried.contains(pending) else{return nil}
+            tried.insert("~"+pending)
+            guard let local=resolve(pending),local.acceptsPause else{return nil}
+            return Piece(text:pending,phase:.preview,launch:local)
+        }
+        guard now-lastProbe >= (pause ? 0.32:0.85) else{return nil}
         let sample=now-changed>=0.18 ? pending:stable
         if let previewBase {
             guard let added=Self.suffix(sample,after:previewBase),added.folded.count>=4 else{return nil}
         }
         guard sample.count>=4,!tried.contains(sample),!tried.contains("~"+sample),
+              !streaming || VoiceRules.canProbe(sample),
               pending.hasPrefix(sample),!VoiceRecognition.incompleteAddress(sample),contains(Piece(text:sample,phase:.preview)) else{return nil}
         lastProbe=now;tried.insert("~"+sample)
         return Piece(text:sample,phase:.preview)
@@ -148,13 +198,23 @@ struct VoiceTurn {
     mutating func commit(_ text:String,now:Double){
         guard let rest=Self.suffix(pending,after:text) else{return}
         finalResume=false;previous=text;submitted=now
-        if !rest.isEmpty,spoken.hasSuffix(rest) {
-            consumed=String(spoken.dropLast(rest.count));carry=""
-        }else{consumed=spoken;carry=rest}
+        // While a final result is being judged, the recognizer may already
+        // have rolled over. Only consume words from this recognition segment.
+        let current=remainder(spoken) ?? ""
+        if !rest.isEmpty,current.hasSuffix(rest) {
+            let part=String(current.dropLast(rest.count)).trimmingCharacters(in:Self.separators)
+            if !part.isEmpty {consumed.append(part)}
+            carry=""
+        }else if !current.isEmpty,rest.hasSuffix(current) {
+            carry=String(rest.dropLast(current.count)).clean
+        }else{
+            if !current.isEmpty {consumed.append(current)}
+            carry=rest
+        }
         breaks=breaks.compactMap{Self.suffix($0,after:text)}.filter{!$0.isEmpty}
         pending=rest;stable="";revision+=1;tried=[];lastProbe=now
     }
     mutating func discard(_ words:String) {
-        carry="";consumed=words;spoken=words;pending="";stable="";breaks=[];tried=[];revision+=1
+        carry="";consumed=words.isEmpty ? []:[words];spoken=words;pending="";stable="";breaks=[];tried=[];revision+=1
     }
 }

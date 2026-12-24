@@ -80,7 +80,7 @@ Click a preview to download the full clip at 1× speed (1920 × 1248, 60 fps). E
 - **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
 - **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
 - **Live Voice** transcribes Mandarin or US English on your Mac. Click the waveform to start listening. FlashDive decides when to act and queues follow-up requests as you speak.
-- **Fast voice start gate.** Delegates “is this spoken request ready to act on?” to **Jev** (TypeSafe) or **DeepSeek** so the visual planner only runs on actionable commands.
+- **Voice commands in source builds** use punctuation, transitions and short pauses to separate tasks. Clear requests to open an app can run locally. **Jev** or **DeepSeek** decides when other requests are ready.
 - **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
 - **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
 
@@ -93,7 +93,9 @@ FlashDive separates speech readiness from visual action planning. Audio is trans
 ```mermaid
 flowchart LR
     T["Typed command"] --> P
-    V["On-device speech<br/>Live Voice"] --> G{"Start decision<br/>Jev or DeepSeek"}
+    V["On-device speech<br/>Live Voice"] --> L{"Local speech rules"}
+    L -->|Direct app launch| E
+    L -->|Other requests| G{"Start decision<br/>Jev or DeepSeek"}
     G -->|ready| P["Visual planner<br/>DeepSeek via Ark"]
     W["Target window<br/>frame & visible text"] --> P
     P -->|one action at a time| E["macOS executor<br/>Accessibility & input"]
@@ -180,6 +182,7 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 
 - **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let FlashDive choose the app. Open the clock in Settings to review **Activity**.
 - **Live Voice.** Choose Mandarin or US English under **Settings → Language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
+- **Short pauses in source builds** With automatic targeting, try “Open Calendar, then show tomorrow’s schedule.” FlashDive can launch a uniquely identified app and keep the rest of the request. A distinct Chinese app name can also trigger after 180 ms of silence and 150 ms of stable text. Names ending in Latin letters or digits wait for a clause boundary. Look for `Local pause` or `Local clause` in Activity. Corrections can cancel pending actions. Apps that have already opened stay open.
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
