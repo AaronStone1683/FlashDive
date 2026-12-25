@@ -8,7 +8,7 @@ struct EditorFocus {
     var element:AXUIElement?
     var documentNode:String?
     func covers(_ action:DiveAction)->Bool {
-        guard action.verb == .click,action.args.count>=2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
+        guard action.verb == .click || action.writesAtPoint,action.args.count>=2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
         return box.contains(CGPoint(x:x,y:y))
     }
     func anchors(_ popup:CGRect)->Bool {
@@ -39,7 +39,16 @@ enum DraftRequest {
         func matches(_ p:String)->Bool {text.range(of:p,options:[.regularExpression,.caseInsensitive]) != nil}
         guard !TaskMemory.sensitive(text),
               !matches(#"不要(?!发布|提交|发送)|别写|不许|禁止|只读|仅查看|原文|原样|逐字|复制|粘贴|转发|[「“”」"]|(?:内容|评论|回复|输入|写入)\s*[:：]|\b(do not|don't|never|verbatim|exactly|copy|paste|read only)\b"#) else{return false}
-        return matches(#"(?:写|拟|起草|撰写|生成|创作|编写|润色|代写|发一?[条个]|留一?[条个]|做一?个|给出|进行|发表).{0,16}(?:评论|回复|留言|短评|评价|反馈|草稿|文案|短文|邮件|一段话|感想|祝福|消息|建议)|(?:评论|回复|留言|点评)(?:一下|一条|一句|一段|几句|一两句|下|这个|这篇|这条|第[一二三\d])|(?:帮我|请|替我|帮忙|这里|这儿|下面|下方|自己|直接|^)(?:在.{0,18})?(?:评论|回复|留言|点评)(?:[。！!，,]|$)|\b(?:write|compose|draft|generate|leave)\b.{0,60}\b(?:comment|reply|message|response|review|feedback|note|email|paragraph|caption|post)\b|\b(?:comment on|reply to)\b"#)
+        // This grants permission to invent prose, not a classification of the
+        // whole goal. A trailing payload is literal by default. Whitespace and
+        // ASR punctuation around the verb must not expand that permission.
+        let compact=text.filter{!$0.isWhitespace}
+        let writing=#"(?:写|拟|起草|撰写|生成|创作|编写|润色|代写|发一?[条个]|留一?[条个]|做一?个|给出|进行|发表).{0,16}(?:评论|回复|留言|短评|评价|反馈|草稿|文案|短文|邮件|一段话|感想|祝福|消息|建议)"#
+        let request=#"(?:帮我|请|替我|帮忙|这里|这儿|下面|下方|自己|直接|^|[，,。]|然后|接着)(?:在.{0,18})?(?:评论|回复|留言|点评)"#
+        let subject=#"(?:一下|一条|一句|一段|几句|一两句|下)?(?:(?:这|那|第[一二三\d]+)(?:个|篇|条|封)?(?:文章|帖子|内容|视频|邮件|消息|作品|动态|记录|回答))?"#
+        let end=#"(?:[。！!]*$|[，,。]?(?:不要|别)(?:发送|发布|提交)[。！!]*$)"#
+        if compact.range(of:"(?:"+writing+"|"+request+subject+")"+end,options:.regularExpression) != nil {return true}
+        return matches(#"\b(?:write|compose|draft|generate|leave)\b.{0,60}\b(?:comment|reply|message|response|review|feedback|note|email|paragraph|caption|post)\b(?:\s+(?:on|about|to|for|regarding)\s+[^:：]+)?[.!]*$|\b(?:comment on|reply to)\s+[^:：]+$"#)
     }
     static func valid(_ text:String)->Bool {
         (1...240).contains(text.count) && !TaskMemory.sensitive(text) &&

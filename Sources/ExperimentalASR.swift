@@ -132,17 +132,22 @@ import Foundation
 }
 
 /// AVAudioConverter preserves resampling state across input buffers. Both
-/// conversion and the blocking pipe writes run on a single background queue.
-private final class AudioPump: @unchecked Sendable {
+/// conversion and delivery run on a single background queue.
+final class AudioPump: @unchecked Sendable {
     let pipe=Pipe()
-    private let queue=DispatchQueue(label:"FlashDive.SenseVoice.audio",qos:.userInitiated)
+    private let queue=DispatchQueue(label:"FlashDive.ASR.audio",qos:.userInitiated)
     private let lock=NSLock()
     private var closed=false
     private var outstanding=0.0
     private var converter:AVAudioConverter?
-    private let format=AVAudioFormat(standardFormatWithSampleRate:16000,channels:1)!
+    private let format:AVAudioFormat
+    private let sendPCM16:((Data)throws->Void)?
 
-    init() {
+    init(sendPCM16:((Data)throws->Void)?=nil) {
+        self.sendPCM16=sendPCM16
+        format=AVAudioFormat(commonFormat:sendPCM16==nil ? .pcmFormatFloat32:.pcmFormatInt16,
+                             sampleRate:16000,channels:1,interleaved:false)!
+
         // An isolated worker failure must not terminate the desktop client.
         _=fcntl(pipe.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)
     }
@@ -193,10 +198,14 @@ private final class AudioPump: @unchecked Sendable {
             status.pointee = .haveData
             return input
         }
-        guard result != .error,let samples=output.floatChannelData?[0] else{throw ExperimentalASR.Failure.unavailable}
-        if output.frameLength>0 {
+        guard result != .error else{throw ExperimentalASR.Failure.unavailable}
+        guard output.frameLength>0 else{return}
+        if let sendPCM16,let samples=output.int16ChannelData?[0] {
+            // macOS arm64 and x86_64 both store signed Int16 little-endian.
+            try sendPCM16(Data(bytes:samples,count:Int(output.frameLength)*2))
+        }else if let samples=output.floatChannelData?[0] {
             let pcm=Data(bytes:samples,count:Int(output.frameLength)*MemoryLayout<Float>.size)
             try pipe.fileHandleForWriting.write(contentsOf:pcm)
-        }
+        }else{throw ExperimentalASR.Failure.unavailable}
     }
 }

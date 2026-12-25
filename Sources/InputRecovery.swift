@@ -77,3 +77,62 @@ struct InputRecovery {
         return .refocused
     }
 }
+
+/// A point write is one uninterrupted gesture. Only the *next* observation
+/// can authorize recovery. Never infer emptiness from pixels or OCR absence.
+struct FillReview {
+    let action:DiveAction
+    let surface:DiveSurface
+    private(set) var attempted:Double
+    private(set) var refocus:DiveAction?
+    private(set) var retried=false
+    private(set) var field:EditorFocus?
+    private(set) var status:Status = .unknown
+    enum Status:String {
+        case unknown,empty,occupied,mismatch,exhausted
+        var hint:String {
+            switch self {
+            case .unknown:return "未取得目标框状态，核对正文。若截图明确显示原落点偏离且目标框为空，可返回 click,x,y,focus 重新定位到附近编辑行一次，暂不重输。不可用它点击按钮或提交。"
+            case .empty:return "目标编辑框为空。若截图确认目标正确且确实为空，只能用 type 加上次完整原文补写一次。不可提交。"
+            case .occupied:return "目标框已有内容。逐字核对用户原文，不要重复写入或自动推断已提交。"
+            case .mismatch:return "焦点或窗口与上一次输入不匹配。核对目的地，禁止重输或提交。"
+            case .exhausted:return "已尝试恢复，未确认写入。不要重输或提交。"
+            }
+        }
+    }
+    init(_ action:DiveAction,on surface:DiveSurface,at time:Double) {
+        self.action=action;self.surface=surface;attempted=time
+    }
+    func nearby(_ click:DiveAction)->Bool {
+        guard click.verb == .click,click.args.count==2,let x=Double(click.args[0]),let y=Double(click.args[1]),
+              let a=Double(action.args[0]),let b=Double(action.args[1]) else{return false}
+        return abs(x-a)<=120 && abs(y-b)<=60
+    }
+    mutating func observe(_ current:DiveSurface,focus:EditorFocus?) {
+        guard status != .mismatch,status != .occupied,status != .exhausted else{return}
+        guard current==surface else{status = .mismatch;return}
+        guard let focus else{
+            status = retried || field != nil || refocus != nil ? .exhausted:.unknown
+            return
+        }
+        guard focus.surface==surface,focus.covers(refocus ?? action),
+              field?.sameField(focus) != false else{status = .mismatch;return}
+        field=focus
+        if focus.empty==false {status = .occupied}
+        else if retried {status = .exhausted}
+        else if focus.empty==true {status = .empty}
+        else {status = .unknown}
+    }
+    mutating func reposition(_ click:DiveAction,at time:Double)->Bool {
+        guard status == .unknown,field==nil,refocus==nil,!retried,nearby(click) else{return false}
+        refocus=click;attempted=time
+        return true
+    }
+    func permits(_ proposal:DiveAction,on current:DiveSurface,live:EditorFocus?,now:Double)->Bool {
+        guard !retried,!action.generated,status == .empty,current==surface,now-attempted>=0.35,
+              let field,field.empty==true,let live,live.empty==true,field.sameField(live),
+              proposal.inputText==action.inputText,!proposal.generated else{return false}
+        return !proposal.writesAtPoint || live.covers(proposal)
+    }
+    mutating func didRetry(at time:Double){retried=true;attempted=time;status = .unknown}
+}

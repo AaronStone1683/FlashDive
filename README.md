@@ -79,7 +79,7 @@ Click a preview to download the full clip at 1× speed (1920 × 1248, 60 fps). E
 
 - **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
 - **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
-- **Live Voice** transcribes Mandarin or US English on your Mac. Click the waveform to start listening. FlashDive decides when to act and queues follow-up requests as you speak.
+- **Live Voice** transcribes Mandarin or US English on your Mac by default, with optional Doubao streaming recognition. Click the waveform to start listening. FlashDive decides when to act and queues follow-up requests as you speak.
 - **Voice commands in source builds** use punctuation, transitions and short pauses to separate tasks. Clear requests to open an app can run locally. **Jev** or **DeepSeek** decides when other requests are ready.
 - **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
 - **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
@@ -88,12 +88,12 @@ Click a preview to download the full clip at 1× speed (1920 × 1248, 60 fps). E
 
 ## How it works
 
-FlashDive separates speech readiness from visual action planning. Audio is transcribed on your Mac; once a request is ready, FlashDive captures the target window, asks DeepSeek for the next concrete action, executes it, and re-observes the window until the task finishes or you take over.
+FlashDive separates speech readiness from visual action planning. Audio is transcribed on your Mac or by Doubao. Once a request is ready, FlashDive captures the target window, asks DeepSeek for the next concrete action, executes it, and re-observes the window until the task finishes or you take over.
 
 ```mermaid
 flowchart LR
     T["Typed command"] --> P
-    V["On-device speech<br/>Live Voice"] --> L{"Local speech rules"}
+    V["Local or Doubao ASR<br/>Live Voice"] --> L{"Local speech rules"}
     L -->|Direct app launch| E
     L -->|Other requests| G{"Start decision<br/>Jev or DeepSeek"}
     G -->|ready| P["Visual planner<br/>DeepSeek via Ark"]
@@ -151,7 +151,7 @@ Click the sliders icon on the floating bar to open **Settings**. Click each perm
 | --- | --- |
 | **Accessibility** | Click, type, and send keyboard shortcuts |
 | **Screen Recording** *(Screen & System Audio Recording on some versions)* | Inspect the target window before each action |
-| **Microphone & Speech Recognition** | Transcribe speech on your Mac (requested on first voice use; optional for typing) |
+| **Microphone & Speech Recognition** | Live Voice needs microphone access. Apple Speech also needs Speech Recognition. Typing requires neither. |
 
 If FlashDive does not appear in a list, launch it from **Applications** and click the permission in FlashDive Settings again. Where available, use the **＋** button to add `/Applications/FlashDive.app`, then quit and reopen FlashDive if macOS prompts you.
 
@@ -181,9 +181,12 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 ### 3. Type or speak
 
 - **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let FlashDive choose the app. Open the clock in Settings to review **Activity**.
-- **Live Voice.** Choose Mandarin or US English under **Settings → Language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
+- **Browser follow-ups in v0.52.0 source builds.** After opening a results page, try “Open the second result.” FlashDive checks the previous browser window before acting. It includes at most the last completed request when the window and title still match. If the original window is unavailable, bring it forward and retry. For a new task, name the site or choose **New session** in Settings.
+- **Live Voice.** Choose the on-device language in **Settings → Live Voice → Local language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
 - **Short pauses in source builds** With automatic targeting, try “Open Calendar, then show tomorrow’s schedule.” FlashDive can launch a uniquely identified app and keep the rest of the request. A distinct Chinese app name can also trigger after 180 ms of silence and 150 ms of stable text. Names ending in Latin letters or digits wait for a clause boundary. Look for `Local pause` or `Local clause` in Activity. Corrections can cancel pending actions. Apps that have already opened stay open.
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
+- **Doubao streaming recognition (optional).** Activate an invite or save developer access first. [Enable streaming ASR 2.0 with Volcengine](https://docs.volcengine.com/docs/doubao-voice/realtime-voice-access-guide?lang=zh), enter its separate key under **Settings → Live Voice → Volcengine Speech API key** and click **Save & use Doubao**. Invites do not include this service. Volcengine receives live audio and custom vocabulary while listening. Charges may apply.
+- **Switching recognizers.** Wait for **Listening…** before speaking. Check **Activity** for the active recognizer. If Doubao disconnects, repeat the unfinished command after local recognition starts. FlashDive uses SenseVoice when installed and enabled, otherwise Apple Speech. Restart the mic to retry Doubao. Turn off **Prefer Doubao ASR** for local transcription or click **Remove key** to delete just the speech key.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
 ### 4. Try drawing and voice in v0.35
@@ -207,7 +210,7 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 
 | Data | Where it goes | When |
 | --- | --- | --- |
-| **Raw microphone audio** | **Stays on your Mac** (on-device transcription) | Always local |
+| **Microphone audio & custom vocabulary** | Local by default, Volcengine with Doubao enabled | Only streamed while Doubao is listening, including background audio during pauses |
 | **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |

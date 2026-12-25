@@ -6,6 +6,8 @@ import AppKit
         NSApplication.shared.setActivationPolicy(.accessory)
         Task {
             do {
+                try await browserPair()
+                if CommandLine.arguments.contains("--browser-pair") {exit(0)}
                 try SchedulerChecks.diveProtocol()
                 try SchedulerChecks.diveWindowPolicy()
                 try await escapeRecovery()
@@ -14,7 +16,10 @@ import AppKit
                 try await pointWrite(.virtual,compose:true)
                 try await pointWrite(.virtual,compose:true,unexpected:true)
                 try await draft()
-                try await unconfirmedEditor()
+                try await navigationBeforeEditor()
+                try await lostFill(refocus:false)
+                try await lostFill(refocus:true)
+                try await lostFill(refocus:true,ordinary:true)
                 try await clickRecovery()
                 try await fallback(axFirst:false)
                 try await fallback(axFirst:true)
@@ -28,6 +33,31 @@ import AppKit
             catch {print("LONG TASK FAIL",error.localizedDescription);exit(1)}
         }
         NSApplication.shared.run()
+    }
+    static func browserPair()async throws {
+        let target=DemoWindow()
+        defer{target.close()}
+        let app=try await target.open(mode:"--browser-pair")
+        let s=Session()
+        s.axMode=true;s.appVision=true;s.simpleHome=true;s.running=true
+        s.text="查看第二个条目";s.apps=[app];s.pointer = .virtual;s.key="fixture"
+        defer{s.cancel()}
+        let all=DiveSurface.visible(app)
+        guard let board=all.first(where:{$0.titleStamp=="Board fixture".hashValue}),
+              all.first?.titleStamp=="Other fixture".hashValue else{throw Problem("Browser pair did not start in reverse order")}
+        let page=BrowserPage(board)
+        try await s.restoreBrowser(app,page:page,token:s.gen)
+        let runner=try DiveLoop(s,app:app,token:s.gen)
+        runner.pageOnly=true
+        runner.testPlan={ [unowned runner] state in
+            guard state.surface.id==page.window,try runner.payload(state).contains("pageScope") else{
+                throw Problem("Wrong browser surface")
+            }
+            return runner.steps==0 ? "click,500,500":"hangup"
+        }
+        try await runner.run()
+        guard try target.received().clean=="1" else{throw Problem("Expected exactly one click in the restored window")}
+        print("BROWSER PAIR PASS · raised original same-size window and clicked once")
     }
     static func pointWrite(_ pointer:DivePointer,compose:Bool=false,unexpected:Bool=false)async throws {
         let target=DemoWindow()
@@ -106,10 +136,10 @@ import AppKit
         }
         print("DRAFT PASS · one focus click, different coordinate in same editor suppressed, exact Unicode draft, no Return")
     }
-    static func unconfirmedEditor()async throws {
+    static func navigationBeforeEditor()async throws {
         let target=DemoWindow()
         defer{target.close()}
-        let app=try await target.open(mode:"--excerpt-source")
+        let app=try await target.open(mode:"--draft-editor")
         let s=Session()
         s.axMode=true;s.appVision=true;s.simpleHome=true
         s.text="Draft a reply";s.key="fixture";s.pointer = .virtual
@@ -120,17 +150,51 @@ import AppKit
         let runner=try DiveLoop(s,app:app,token:s.gen)
         _=try await runner.windows.observe()
         try await Task.sleep(for:.milliseconds(700))
+        let plan=["click,300,780","click,400,780","click,500,780","fill,280,407,这段观察很细致，也很有启发。","hangup"]
         var i=0
         runner.testPlan={_ in
-            i+=1
-            guard i<=3 else{throw Problem("Repeated clicks with no feedback")}
-            return "click,"+String(200+i*100)+",780"
+            guard i<plan.count else{throw Problem("Extra navigation")}
+            defer{i+=1}
+            return plan[i]
         }
-        do {try await runner.run();throw Problem("No editor guard")}
-        catch is DiveReview {
-            guard runner.steps==2,s.traces.last?.phase=="focus-unknown" else{throw Problem(s.traceReport)}
+        try await runner.run()
+        let result=try target.received()
+        guard runner.steps==4,result=="DRAFT\n" else{throw Problem(s.traceReport)}
+        print("NAVIGATION PASS · three unrelated clicks, then one draft")
+    }
+    static func lostFill(refocus:Bool,ordinary:Bool=false)async throws {
+        let target=DemoWindow()
+        defer{target.close()}
+        let app=try await target.open(mode:refocus ? "--input-miss":"--input-empty")
+        let s=Session()
+        s.axMode=true;s.appVision=true;s.simpleHome=true
+        s.text="Input Atlas";s.key="fixture";s.pointer = .virtual
+        s.apps=[app];s.selected=app.processIdentifier;s.boundTarget=app;s.running=true
+        try await s.activate(app,visual:true)
+        s.watchOperator(token:s.gen,pointerActions:false)
+        defer{s.cancel()}
+        let runner=try DiveLoop(s,app:app,token:s.gen)
+        try await Task.sleep(for:.milliseconds(600))
+        let plan=ordinary ? ["fill,280,407,Atlas","click,320,407","type,Atlas","confirm,Verify"] : ["fill,280,407,Atlas"]+(refocus ? ["click,320,407,focus"]:[])+["type,Atlas","type,Atlas","hangup"]
+        var i=0
+        runner.testPlan={_ in
+            guard i<plan.count else{throw Problem("Unexpected fill loop")}
+            defer{i+=1}
+            return plan[i]
         }
-        print("FOCUS PASS · no editable target, third click refused")
+        do {try await runner.run()}
+        catch is DiveReview where ordinary {
+            let result=try target.received()
+            guard runner.steps==2,result=="WRITE\n",s.traces.contains(where:{$0.phase=="write-withheld"}) else{throw Problem(s.traceReport)}
+            print("WRITE PASS · ordinary click never authorizes another write")
+            return
+        }
+        let result=try target.received()
+        guard runner.steps==(refocus ? 3:2),result=="WRITE\nWRITE\n",
+              s.traces.filter({$0.phase=="write-retry"}).count==1,
+              s.traces.contains(where:{$0.phase=="write-withheld" && $0.dispatch==0}),
+              !s.traceReport.contains("Atlas") else{throw Problem(result+s.traceReport)}
+        print("WRITE PASS · dropped first write, refocus",refocus,"one retry, duplicate refused")
     }
     static func clickRecovery()async throws {
         let target=DemoWindow()

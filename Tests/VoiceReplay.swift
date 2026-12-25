@@ -20,6 +20,7 @@ struct Runner {
         v.receipt={commands.append($0);print("RECEIPT",$0);fflush(stdout)}
         let args=CommandLine.arguments
         if args.count==1 {
+            try await checkDoubao(s)
             var level=SpeechLevel()
             for i in 0..<60 {_=level.voiced(i%2==0 ? 0.005:0.006,duration:0.02)}
             guard !level.voiced(0.005,duration:0.02),level.voiced(0.045,duration:0.02) else{throw Problem("Background noise pinned speech detection.")}

@@ -8,6 +8,7 @@ struct HomeConversation {
     struct Progress {
         let generation:Int, process:pid_t
         var facts=[String](), literals=[String]()
+        var surface:DiveSurface?
         var steps=0
         var lastVerb:String?
     }
@@ -24,10 +25,13 @@ extension Session {
         return app
     }
 
-    func contextFor(_ app:NSRunningApplication)->[[String:String]] {
+    func contextFor(_ app:NSRunningApplication,page:DiveSurface?=nil)->[[String:String]] {
         guard simpleHome,!app.isTerminated,
               selected==0 || selected==app.processIdentifier else{return []}
-        // Returning to a previously used app only recalls that app's own turns.
+        if browser(app) {
+            guard let page,page.pid==app.processIdentifier else{return []}
+            return conversation.tasks.pageContext(appID:app.bundleIdentifier ?? "",current:BrowserPage(page))
+        }
         return conversation.tasks.context(appID:app.bundleIdentifier ?? "",process:app.processIdentifier)
     }
 
@@ -36,12 +40,14 @@ extension Session {
         guard simpleHome,let app=boundTarget,!app.isTerminated else{return}
         let id=app.bundleIdentifier ?? ""
         let pending=conversation.pending.flatMap{$0.generation==gen && $0.process==app.processIdentifier ? $0:nil}
+        let surface=pending?.surface ?? DiveSurface.visible(app).first
         var tasks=conversation.tasks
         tasks.record(appID:id,process:app.processIdentifier,app:app.localizedName ?? id,
                      goal:text.clean,outcome:outcome,steps:pending?.steps ?? 0,lastVerb:pending?.lastVerb,
-                     facts:pending?.facts ?? [],literals:pending?.literals ?? [],navigationOnly:pending==nil && launchOnly)
+                     facts:pending?.facts ?? [],literals:pending?.literals ?? [],navigationOnly:pending==nil && launchOnly,
+                     page:browser(app) ? surface.map(BrowserPage.init):nil)
         conversation.expiry?.cancel()
-        conversation=HomeConversation(app:app,surface:DiveSurface.visible(app).first,tasks:tasks)
+        conversation=HomeConversation(app:app,surface:surface,tasks:tasks)
         scheduleExpiry()
     }
 
@@ -129,6 +135,7 @@ extension DiveLoop {
         var pending=session.conversation.pending.flatMap{
             $0.generation==token && $0.process==app.processIdentifier ? $0:nil
         } ?? HomeConversation.Progress(generation:token,process:app.processIdentifier)
+        pending.surface=windows.current
         pending.steps=steps
         pending.lastVerb=history.last.flatMap{$0.split(separator:",").first.map(String.init)}
         // The app can repeat only verbatim strings the user asked it to type.

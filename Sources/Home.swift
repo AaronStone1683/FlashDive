@@ -405,6 +405,9 @@ private struct HomeHistory:View {
                                 let t=s.traces[i]
                                 VStack(alignment:.leading,spacing:3){
                                     Text("#\(t.frame)  \(t.phase) · \(t.action)  \(t.effect)").lineLimit(1)
+                                    if t.intent != "—" || t.outcome != "—" {
+                                        Text([t.intent,t.outcome].filter{$0 != "—"}.joined(separator:" · ")).foregroundStyle(.secondary)
+                                    }
                                     Text([t.settle,t.capture,t.ocr,t.model,t.dispatch].map{String(Int($0*1000))}.joined(separator:"  /  "))
                                         .monospacedDigit().foregroundStyle(.secondary)
                                 }.frame(maxWidth:.infinity,alignment:.leading)
@@ -527,6 +530,43 @@ private struct HomeAccess:View {
     }
 }
 
+private struct DoubaoSettings:View {
+    @ObservedObject var s:Session
+    @ObservedObject var live:LiveSpeech
+    @AppStorage(DoubaoASR.preferenceKey) private var enabled=false
+    @State private var speechKey=""
+    @State private var error:String?
+    private var saved:Bool {s.storedKeys?.doubao != nil}
+    private func save(_ key:String) {
+        if s.saveDoubao(key) {
+            speechKey="";error=nil;enabled = !key.isEmpty
+        }else{error=s.keychainError ?? "Save access first."}
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:6){
+            if saved {
+                Toggle("Prefer Doubao ASR",isOn:$enabled)
+            }else{
+                Text("Doubao ASR · optional").fontWeight(.medium)
+            }
+            Text("When enabled, Live Voice streams microphone audio and your vocabulary to Volcengine. Charges may apply. Falls back to local recognition.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if s.storedKeys != nil {
+                SecureField("Volcengine Speech API key",text:$speechKey)
+                    .accessibilityLabel("Volcengine Speech API key")
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("Save & use Doubao"){save(speechKey)}.disabled(speechKey.clean.isEmpty)
+                    if saved {Button("Remove key"){save("")}}
+                }
+                if let error {Text(error).font(.caption).foregroundStyle(.orange)}
+            }else{
+                Text("Activate an invite or save developer access first.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.controlSize(.small).disabled(s.busy || live.enabled)
+    }
+}
+
 private struct HomeSettings:View {
     @State private var contentHeight:CGFloat=460
     @AppStorage(ExperimentalASR.preferenceKey) private var senseVoice=false
@@ -591,24 +631,25 @@ private struct HomeSettings:View {
                     Text("Live Voice").font(.subheadline.weight(.semibold))
                     Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    DoubaoSettings(s:s,live:s.liveSpeech)
                     Picker("Start decision",selection:$s.voiceGate){
                         ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
                     }
-                    Text("Audio stays on your Mac. Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
+                    Text("Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Picker("Language",selection:$language){
+                    Picker("Local language",selection:$language){
                         Text("中文（普通话）").tag("zh-CN")
                         Text("English (US)").tag("en-US")
                     }
                     Toggle("SenseVoice + Silero · Beta",isOn:$senseVoice)
                         .disabled(s.liveSpeech.enabled || s.busy || (!ExperimentalASR.available && !senseVoice))
                     if senseVoice || !ExperimentalASR.available {
-                        Text(ExperimentalASR.available ? "Local recognition. Falls back to Apple Speech if unavailable. Vocabulary applies to Apple only." : "Optional local models unavailable. Using Apple Speech.")
+                        Text(ExperimentalASR.available ? "Local fallback uses SenseVoice, then Apple Speech. Vocabulary applies to Apple and Doubao." : "Local recognition uses Apple Speech.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
                         .textFieldStyle(.roundedBorder)
-                        .help("Up to 24 comma-separated terms, stored locally. Applied next time you start the mic.")
+                        .help("Up to 24 comma-separated terms. Shared with Doubao when enabled. Applies at next mic start.")
                     VoiceShortcutSettings()
                     Button {
                         isPresented=false

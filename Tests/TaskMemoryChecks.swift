@@ -6,6 +6,7 @@ struct Runner {
         Task {
             do {
                 try verify()
+                try browserChecks()
                 try await checkExcerpts()
                 print("MEMORY PASS · scoped turns, transfers, literal parser, invalidation, OCR and privacy")
                 exit(0)
@@ -44,6 +45,51 @@ struct Runner {
         }
         memory.expire(now:Date().addingTimeInterval(901))
         guard memory.nextExpiry()==nil else{throw Problem("Expired content still retained")}
+    }
+
+    static func browserChecks()throws {
+        func surface(_ id:CGWindowID,_ title:String,_ pid:pid_t=101)->DiveSurface {
+            DiveSurface([kCGWindowOwnerPID as String:pid,kCGWindowNumber as String:id,
+                kCGWindowLayer as String:0,kCGWindowName as String:title,
+                kCGWindowBounds as String:["X":11,"Y":200,"Width":1000,"Height":640] as [String:CGFloat]])!
+        }
+        let old=surface(1,"Inbox"),board=surface(2,"Board"),tab=surface(2,"Another tab")
+        let page=BrowserPage(board)
+        var memory=TaskMemory()
+        func record(_ s:DiveSurface,_ goal:String,_ outcome:String="finished") {
+            memory.record(appID:"browser",process:s.pid,app:"Browser",goal:goal,outcome:outcome,page:BrowserPage(s))
+        }
+        record(old,"Read the first message")
+        record(board,"Open the discussion board")
+        guard try page.resolve([old,board])==board,
+              memory.context(appID:"browser",process:101).isEmpty,
+              (try? page.resolve([old]))==nil,(try? page.resolve([old,tab]))==nil,
+              (try? page.resolve([surface(2,"Board",102)]))==nil,
+              memory.pageContext(appID:"browser",current:page).compactMap({$0["goal"]})==["Open the discussion board"],
+              memory.pageContext(appID:"browser",current:BrowserPage(old)).isEmpty,
+              memory.pageContext(appID:"browser",current:BrowserPage(tab)).isEmpty,
+              memory.pageContext(appID:"browser",current:BrowserPage(surface(3,"Board"))).isEmpty,
+              memory.pageContext(appID:"browser",current:page,now:Date().addingTimeInterval(901)).isEmpty
+              else{throw Problem("Browser isolation")}
+        record(board,"Try again","interrupted")
+        guard memory.pageContext(appID:"browser",current:page).isEmpty else{throw Problem("Backfilled an interrupted turn")}
+        let unknown=surface(3,"")
+        record(unknown,"Unknown")
+        guard memory.pageContext(appID:"browser",current:BrowserPage(unknown)).isEmpty else{throw Problem("Missing title")}
+        for goal in ["进入第一个帖子，然后评论","请帮我查看第二条记录","然后，回复一下","打开第 3 项","open the first post","click the next result"] {
+            guard BrowserPage.relative(goal) else{throw Problem("Missed continuation "+goal)}
+        }
+        for goal in ["打开浏览器搜索第一条新闻","打开日历","搜索第三方工具","切换到第一个标签页","open the first window","go to example.org","在新窗口打开第一条记录"] {
+            guard !BrowserPage.relative(goal) else{throw Problem("Unexpected continuation "+goal)}
+        }
+        let goal="进入第一个项目"
+        guard try !BrowserPage.allows(DiveAction("hotkey,cmd+l",goal:goal),goal:goal),
+              try !BrowserPage.allows(DiveAction("type,example.org",goal:goal),goal:goal),
+              try BrowserPage.allows(DiveAction("click,400,500",goal:goal),goal:goal),
+              DualControls.isBrowserUI(["AXButton","AXToolbar","AXWindow"]),
+              !DualControls.isBrowserUI(["AXButton","AXToolbar","AXWebArea","AXWindow"]),
+              !DualControls.isBrowserUI([]) else{throw Problem("Page action boundary")}
+        print("BROWSER MEMORY PASS · reordered windows, same title, changed tab, expiry, interruption, scopes")
     }
 
     @MainActor static func verify() throws {

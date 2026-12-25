@@ -5,6 +5,7 @@ struct Runner {
         do {
             try verify()
             try inputChecks()
+            try fillChecks()
             try groundingChecks()
             try SchedulerChecks.diveProtocol()
             print("FEEDBACK PASS · display clock, stale frames, settling, selection, pointer, loops, protocol")
@@ -40,6 +41,61 @@ struct Runner {
         let enter=try DiveAction("press,enter",goal:"")
         precondition(!input.keep(after:enter,on:b.surface,at:1))
         print("INPUT GUARD PASS · shared verbs, window, stale frame, OCR, bounded retry")
+    }
+
+    static func fillChecks()throws {
+        for verb in ["评论","留言","回复"] {
+            for separator in [""," ","，","：",": ","， "] {
+                let body="这个设计很清晰"
+                let goal="进入第一项，然后"+verb+separator+body
+                precondition(!DraftRequest.requested(goal),goal)
+                let action=try DiveAction("fill,500,560,"+body,goal:goal)
+                precondition(!action.generated)
+                precondition((try? DiveAction("fill,500,560,替代文字",goal:goal))==nil)
+            }
+        }
+        for goal in ["写一条反馈","给我写一段评论","请回复这封邮件","Draft a reply","Write a comment about the interface"] {
+            precondition(DraftRequest.requested(goal),goal)
+        }
+        let a=frame(0).surface,b=frame(0,2).surface
+        let box=CGRect(x:200,y:400,width:400,height:50)
+        let focus=EditorFocus(surface:a,box:box,empty:true,documentNode:"doc-1")
+        let occupied=EditorFocus(surface:a,box:box,empty:false,documentNode:"doc-1")
+        let other=EditorFocus(surface:a,box:box,empty:true,documentNode:"doc-2")
+        let fill=try DiveAction("fill,350,421,Atlas",goal:"Enter Atlas")
+        let type=try DiveAction("type,Atlas",goal:"Enter Atlas")
+        let miss=try DiveAction("fill,350,462,Atlas",goal:"Enter Atlas")
+        var review=FillReview(fill,on:a,at:1)
+        review.observe(a,focus:focus)
+        precondition(review.permits(type,on:a,live:focus,now:2))
+        precondition(!review.permits(type,on:a,live:occupied,now:2))
+        precondition(!review.permits(type,on:a,live:other,now:2))
+        precondition(!review.permits(type,on:b,live:focus,now:2))
+        precondition(!review.permits(type,on:a,live:focus,now:1.2))
+        precondition(!review.permits(miss,on:a,live:focus,now:2))
+        review.didRetry(at:2)
+        review.observe(a,focus:focus)
+        precondition(review.status == .exhausted && !review.permits(type,on:a,live:focus,now:3))
+        var moved=FillReview(miss,on:a,at:0)
+        moved.observe(a,focus:nil)
+        let click=try DiveAction("click,350,421",goal:"")
+        let far=try DiveAction("click,750,821",goal:"")
+        precondition(!moved.reposition(far,at:1))
+        precondition(moved.reposition(click,at:1))
+        moved.observe(a,focus:focus)
+        precondition(moved.permits(type,on:a,live:focus,now:2))
+        moved.observe(a,focus:occupied)
+        precondition(!moved.permits(type,on:a,live:focus,now:3))
+        var progress=TaskProgress()
+        progress.record(click,on:a)
+        progress.noteTarget("Details",goal:"Open Details")
+        progress.record(fill,on:a)
+        precondition(progress.pending==nil && progress.completed.isEmpty)
+        let note=ProgressNotes(goal:"Open Details")
+        note.append("+Details")
+        progress.apply(note,at:2)
+        precondition(progress.completed==["Details"])
+        print("FILL PASS · literal vs generated, delayed writes, refocus, one retry, changed fields, navigation notes")
     }
 
     static func groundingChecks()throws {

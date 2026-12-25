@@ -73,25 +73,28 @@ enum DualControls {
     }
     // Keep the nearest semantic group in memory. Never fetch AXValue,
     // editable contents, URLs or the underlying AX object in a model request.
-    static func scan(_ surface:DiveSurface,context:Bool=false)->[DualControl] {
+    static func scan(_ surface:DiveSurface,context:Bool=false,pageOnly:Bool=false)->[DualControl] {
         let end=timeNow()+0.24
         let root=AXUIElementCreateApplication(surface.pid)
         AXUIElementSetMessagingTimeout(root,0.06)
         guard let win=element(root,"AXFocusedWindow"),let rect=bounds(win),surface.matches(rect),
               get(win,"AXRole") as? String=="AXWindow",get(win,"AXMinimized") as? Bool != true else{return []}
         var list=[DualControl](),groups=[Int:String]()
-        var queue:[(AXUIElement,Int)]=[(win,0)],index=0,parents=[Int]()
+        var queue:[(AXUIElement,Int,Bool)]=[(win,0,false)],index=0,parents=[Int]()
         while index<queue.count && list.count<96 && timeNow()<end && !Task.isCancelled {
-            let (node,parent)=queue[index];index+=1
+            let (node,parent,insidePage)=queue[index];index+=1
             AXUIElementSetMessagingTimeout(node,0.025)
             guard let role=get(node,"AXRole") as? String,get(node,"AXHidden") as? Bool != true else{continue}
             if ["AXSecureTextField","AXTextArea","AXImage","AXSheet","AXDialog","AXPasswordField"].contains(role){continue}
+            let web=insidePage || role=="AXWebArea"
+            if pageOnly && !web && browserRoles.contains(role) {continue}
             if DualControl.roles.contains(role) {
+                if pageOnly && !web {continue}
                 if let item=control(node,win,surface.rect,role) {list.append(item);parents.append(parent)}
                 continue
             }
             var group=parent
-            if context {
+            if context && (!pageOnly || web) {
                 let grouping=["AXRow","AXGroup","AXListItem","AXArticle","AXCell","AXToolbar"].contains(role)
                 if grouping {group=index}
                 if grouping || role=="AXHeading" || (role=="AXStaticText" && group>0 && groups[group]==nil),
@@ -104,7 +107,7 @@ enum DualControls {
             if left>0 {
                 var values:CFArray?
                 if AXUIElementCopyAttributeValues(node,"AXChildren" as CFString,0,min(96,left),&values) == .success,
-                   let children=values as? [AXUIElement] {queue+=children.map{($0,group)}}
+                   let children=values as? [AXUIElement] {queue+=children.map{($0,group,web)}}
             }
         }
         guard !Task.isCancelled,let current=element(root,"AXFocusedWindow"),CFEqual(current,win) else{return []}
@@ -113,6 +116,31 @@ enum DualControls {
         }
         return list
     }
+    private static let browserRoles:Set<String>=["AXToolbar","AXTabGroup","AXTab","AXMenuBar"]
+    static func isBrowserUI(_ roles:[String])->Bool {
+        !roles.contains("AXWebArea") && !browserRoles.isDisjoint(with:roles)
+    }
+    // Veto a known browser control, never require a web accessibility tree for vision.
+    static func browserUI(_ action:DiveAction,on surface:DiveSurface)->Bool {
+        guard action.args.count>=2,let x=Double(action.args[0]),let y=Double(action.args[1]) else{return false}
+        let root=AXUIElementCreateApplication(surface.pid)
+        AXUIElementSetMessagingTimeout(root,0.035)
+        var node:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(root,Float(surface.rect.minX+x*surface.rect.width/1000),
+            Float(surface.rect.minY+y*surface.rect.height/1000),&node) == .success else{return false}
+        var roles=[String]()
+        let deadline=timeNow()+0.035
+        for _ in 0..<18 {
+            guard let current=node,timeNow()<deadline,!Task.isCancelled else{break}
+            AXUIElementSetMessagingTimeout(current,0.02)
+            guard let role=get(current,"AXRole") as? String else{break}
+            roles.append(role)
+            if role=="AXWebArea" || role=="AXWindow" {break}
+            node=element(current,"AXParent")
+        }
+        return isBrowserUI(roles)
+    }
+
     static func hit(_ item:DualControl,on surface:DiveSurface)->Bool {
         if item.source=="dom" {return ChromeStructure.scan(surface).contains(item)}
         if !item.group.isEmpty && !scan(surface,context:true).contains(item) {return false}

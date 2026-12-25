@@ -5,7 +5,8 @@ import AppKit
 @MainActor final class SpokenCommand {
     let provisional:Bool
     let prior:SpokenCommand?
-    let surface:DiveSurface?
+    private(set) var surface:DiveSurface?
+    func bindPage(_ actual:DiveSurface) {surface=actual}
     private let context:VoiceContext?
     var needsLabels:Bool {context?.needsLabels==true}
     func screenHint(in words:[Word])->String? {context?.hint(in:words)}

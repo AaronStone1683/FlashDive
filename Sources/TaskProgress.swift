@@ -5,6 +5,7 @@ import Foundation
 struct TaskProgress {
     private(set) var version=0
     private(set) var pending:String?
+    private var priorNavigation:String?
     private(set) var completed=[String]()
     private(set) var recent=[String]()
     private(set) var effect:ActionFeedback.Effect?
@@ -15,7 +16,7 @@ struct TaskProgress {
     static let policy="""
     【任务进度】taskProgress 是执行记录，只执行 goal 未完成的部分。已到达目标画面立即 hangup，保留结果。禁止自行返回入口、重置、从头开始。pending 表示上次尝试，completed 表示已核实阶段。
     【数量】directions 为连续方向按键数，changedDirections 为按键后画面有变化的次数。若只要求几次、几个回合等少量体验，changedDirections 达到 5 且画面显示任务已进行，立即只输出 hangup。用户明确要求完整多局或指定次数时按用户目标核实。
-    【严格输出】每轮第一行一个动作。多阶段任务输出 click 时，必须在动作后换行输出 @本次意图，意图必须从 goal 逐字截取2至32个字。若截图已确认上次 pending 完成，再换行输出 +上次pending原文。仅用一行 hangup 表示全部完成。不可执行第二个动作。
+    【严格输出】每轮第一行一个动作。多阶段任务输出 click 时，必须在动作后换行输出 @本次意图，意图必须从 goal 逐字截取2至32个字。若截图已确认上次 pending 完成，再换行输出 +上次pending原文。进入编辑步骤时也可在 fill 或 type 后另起一行 +上次pending原文。priorNavigation 是已尝试的历史导航，缺少标注不代表失败。依据当前截图核实目标身份，匹配时继续，不匹配时不得写入或提交。仅用一行 hangup 表示全部完成。不可执行第二个动作。
     """
     static func fact(_ row:String)->String? {
         let a=row.split(separator:",",maxSplits:3,omittingEmptySubsequences:false).map(String.init)
@@ -34,6 +35,7 @@ struct TaskProgress {
     var fields:Ark.Object {
         var state:Ark.Object=["version":version,"recent":recent]
         if let pending {state["pending"]=pending}
+        if let priorNavigation {state["priorNavigation"]=priorNavigation}
         if !completed.isEmpty {state["completed"]=completed}
         if let effect {state["effect"]=effect.rawValue}
         if directions>0 {state["directions"]=directions;state["changedDirections"]=changedDirections}
@@ -42,6 +44,10 @@ struct TaskProgress {
     mutating func record(_ action:DiveAction,on surface:DiveSurface) {
         version+=1
         effect=nil
+        if action.inputText != nil,let pending {
+            priorNavigation=pending
+            self.pending=nil
+        }else if action.verb == .click {priorNavigation=nil}
         if let fact=Self.fact(action.row) {recent=Array((recent+[fact]).suffix(6))}
         if action.verb == .press && ["left","right","up","down"].contains(action.args[0]) {
             if directionSurface != surface {directions=0;changedDirections=0}
@@ -64,12 +70,19 @@ struct TaskProgress {
         guard version==expected,version>0 else{return}
         let (confirmed,intent)=notes.read()
         if let confirmed,confirmed==pending {confirmPending()}
+        else if let confirmed,confirmed==priorNavigation {
+            priorNavigation=nil
+            complete(confirmed)
+        }
         if let intent,intent != confirmed {pending=intent}
     }
     mutating func confirmPending() {
         guard let stage=pending else{return}
-        completed=Array((completed.filter{$0 != stage}+[stage]).suffix(4))
+        complete(stage)
         pending=nil
+    }
+    private mutating func complete(_ stage:String) {
+        completed=Array((completed.filter{$0 != stage}+[stage]).suffix(4))
     }
     func revisits(_ candidate:DualControl,on surface:DiveSurface)->Bool {
         clicks.contains{$0.surface==surface && candidate.covers($0.point)}

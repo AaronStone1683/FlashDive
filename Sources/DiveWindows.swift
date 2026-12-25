@@ -12,7 +12,8 @@ enum VisualMiss:String,LocalizedError {
 
 struct DiveSurface:Equatable {
     let pid:pid_t,id:CGWindowID,rect:CGRect,layer:Int
-    // Keep only the empty-name signal locally. A missing name is inconclusive.
+    // Process-random hash for local continuity only. Never log or send window titles.
+    private(set) var titleStamp:Int?
     let untitled:Bool
     // A title change can affect popup classification, but not the pinned frame.
     static func ==(lhs:Self,rhs:Self)->Bool {
@@ -36,6 +37,7 @@ struct DiveSurface:Equatable {
               w>0,h>0 else{return nil}
         self.init(pid:pid,id:id,rect:CGRect(x:x,y:y,width:w,height:h),layer:layer,
                   untitled:(row[kCGWindowName as String] as? String)=="")
+        if let name=row[kCGWindowName as String] as? String,!name.clean.isEmpty {titleStamp=name.clean.hashValue}
     }
     static func visible(_ app:NSRunningApplication,panels:Bool=false)->[Self] {
         windowList().compactMap(Self.init).filter{

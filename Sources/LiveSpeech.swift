@@ -52,6 +52,10 @@ struct SpeechLevel {
 final class LiveAudio {
     private let lock=NSLock()
     private var stream:LiveSpeechStream?
+    private var cloud:DoubaoASR?
+    func useDoubao(_ next:DoubaoASR?) {
+        lock.lock();cloud=next;lock.unlock()
+    }
     private var experimental:ExperimentalASR?
     func useExperimental(_ next:ExperimentalASR?) {
         lock.lock();experimental=next;lock.unlock()
@@ -100,9 +104,10 @@ final class LiveAudio {
         }
         if draining,handoff.count<96,let copy=buffer.copy() as? AVAudioPCMBuffer {handoff.append(copy)}
         else {stream?.append(buffer)}
-        let local=experimental
+        let local=experimental,remote=cloud
         lock.unlock()
         local?.append(buffer)
+        remote?.append(buffer)
     }
 }
 
@@ -117,7 +122,8 @@ final class LiveAudio {
     private var recognition:SFSpeechRecognitionTask?
     private var experimental:ExperimentalASR?
     private var useLocal=false
-    private var hasAudio:Bool {experimental != nil || recognizer != nil}
+    private var cloud:DoubaoASR?
+    private var hasAudio:Bool {cloud != nil || experimental != nil || recognizer != nil}
     private var context:(text:String,value:VoiceContext)?
     private var warmup:Task<Void,Never>?
     private var lastWarm=0.0
@@ -163,29 +169,29 @@ final class LiveAudio {
                 let format=input.outputFormat(forBus:0)
                 guard format.sampleRate>0,format.channelCount>0 else{throw Problem("No microphone input.")}
                 let names=s.apps.compactMap(\.localizedName)+s.applicationChoices.map(\.name)
-                if ExperimentalASR.enabled && ExperimentalASR.available {
-                    useLocal=true
+                if UserDefaults.standard.bool(forKey:DoubaoASR.preferenceKey),let key=s.storedKeys?.doubao {
+                    caption="Connecting to Doubao…"
+                    let remote=DoubaoASR(socket:VolcSpeechSocket(key:key))
                     do {
-                        let local=try await ExperimentalASR.open(language:language,onResult:{ [weak self] text,final in
-                            guard let self,self.generation==id,self.useLocal,self.experimental != nil else{return}
-                            self.localTranscript(text,final:final)
+                        try await remote.connect(keywords:VoiceRecognition.vocabulary())
+                        guard generation==id else{remote.stop();return}
+                        cloud=remote
+                        remote.listen(onResult:{ [weak self] text,final in
+                            guard let self,self.generation==id,self.cloud != nil else{return}
+                            self.streamTranscript(text,final:final)
                         },onFailure:{ [weak self] in
-                            guard let self,self.generation==id,self.useLocal else{return}
-                            self.useLocal=false
-                            if self.experimental != nil {self.fallback(language:language,names:names,token:id)}
+                            self?.cloudFailed(language:language,names:names,token:id)
                         })
-                        guard generation==id else{local.stop();return}
-                        if useLocal {
-                            experimental=local;audio.useExperimental(local)
-                            caption="Listening…";segmentStarted=timeNow();startClock()
-                            s.log(Entry(title:"SenseVoice · on device",detail:"Voice"))
-                        }else{local.stop()}
-                    }catch{if generation==id {useLocal=false}}
+                        audio.useDoubao(remote)
+                        caption="Listening…";segmentStarted=timeNow();startClock()
+                        s.log(Entry(title:"Doubao · Seed-ASR Realtime 2.0",detail:"Voice"))
+                    }catch{
+                        guard generation==id else{return}
+                        s.log(Entry(title:"Doubao unavailable · check Speech key, access and network. Using local recognition.",detail:"Voice"))
+                    }
                 }
-                guard generation==id else{return}
-                if experimental==nil {
-                    if ExperimentalASR.enabled {s.log(Entry(title:"SenseVoice unavailable · using Apple Speech",detail:"Voice"))}
-                    try await connectApple(language:language,names:names,token:id)
+                if cloud==nil {
+                    try await startLocal(s,language:language,names:names,id:id)
                     guard generation==id else{return}
                 }
                 let sink=audio
@@ -200,7 +206,48 @@ final class LiveAudio {
             } catch {if generation==id {fail(error.localizedDescription)}}
         }
     }
-    private func localTranscript(_ text:String,final:Bool){
+    private func cloudFailed(language:String,names:[String],token:Int){
+        guard generation==token,let s=session,cloud != nil else{return}
+        audio.useDoubao(nil);cloud?.stop();cloud=nil
+        renewal?.cancel();renewal=nil
+        dropPending("Doubao disconnected · switching to local recognition. Please repeat.")
+        turn.boundary();transcript="";firstTranscript=nil
+        caption="Preparing local recognition…"
+        startup=Task {
+            defer{if generation==token {startup=nil}}
+            guard generation==token else{return}
+            do {try await startLocal(s,language:language,names:names,id:token)}
+            catch {if generation==token {fail(error.localizedDescription)}}
+        }
+    }
+    private func startLocal(_ s:Session,language:String,names:[String],id:Int)async throws {
+        if ExperimentalASR.enabled && ExperimentalASR.available {
+            useLocal=true
+            do {
+                let local=try await ExperimentalASR.open(language:language,onResult:{ [weak self] text,final in
+                    guard let self,self.generation==id,self.useLocal,self.experimental != nil else{return}
+                    self.streamTranscript(text,final:final)
+                },onFailure:{ [weak self] in
+                    guard let self,self.generation==id,self.useLocal else{return}
+                    self.useLocal=false
+                    if self.experimental != nil {self.fallback(language:language,names:names,token:id)}
+                })
+                guard generation==id else{local.stop();return}
+                if useLocal {
+                    experimental=local;audio.useExperimental(local)
+                    caption="Listening…";segmentStarted=timeNow();startClock()
+                    s.log(Entry(title:"SenseVoice · on device",detail:"Voice"))
+                }else{local.stop()}
+            }catch{if generation==id {useLocal=false}}
+        }
+        guard generation==id else{return}
+        if experimental==nil {
+            if ExperimentalASR.enabled {s.log(Entry(title:"SenseVoice unavailable · using Apple Speech",detail:"Voice"))}
+            try await connectApple(language:language,names:names,token:id)
+            guard generation==id else{return}
+        }
+    }
+    private func streamTranscript(_ text:String,final:Bool){
         if !text.clean.isEmpty {
             hear(final ? VoiceRecognition.finalized(text):text,final:final)
         }else if final && !transcript.isEmpty {
@@ -362,7 +409,7 @@ final class LiveAudio {
             let onset=audio.speechOnset
             if onset>0 && onset>=segmentStarted-1.25 && onset<=now {s.traceVoice(stage:"asr",ms:Int((now-onset)*1000))}
             let detail=onset>0 && onset>=segmentStarted-1.25 && onset<=now
-                ? "Speech onset · \(Int((now-onset)*1000)) ms":"Local ASR"
+                ? "Speech onset · \(Int((now-onset)*1000)) ms":(cloud==nil ? "Local ASR":"Doubao ASR")
             s.log(Entry(title:final ? "First transcript (final)":"First partial transcript",detail:detail))
         }
         switch turn.hear(transcript,now:now,final:final,pauses:pauses){
@@ -558,6 +605,7 @@ final class LiveAudio {
         renewal?.cancel();renewal=nil
         if let escape {NSEvent.removeMonitor(escape);self.escape=nil}
         engine?.inputNode.removeTap(onBus:0);engine?.stop();engine=nil
+        audio.useDoubao(nil);cloud?.stop();cloud=nil
         useLocal=false;audio.useExperimental(nil);experimental?.stop();experimental=nil
         audio.replace(nil);audio=LiveAudio()
         recognition?.cancel();recognition=nil;recognizer=nil
@@ -576,6 +624,7 @@ final class LiveAudio {
         if withAudio {try connect(language:"zh-CN",hints:s.apps.compactMap(\.localizedName))}else{startClock()}
     }
     func inject(_ phrase:String){hear(phrase)}
+    func injectStream(_ text:String,_ final:Bool){streamTranscript(text,final:final)}
     func injectFinal(_ phrase:String){hear(phrase,final:true);turn.boundary();transcript=""}
     func inject(_ buffer:AVAudioPCMBuffer){audio.append(buffer)}
     #endif

@@ -4,9 +4,14 @@ import Foundation
 /// name into an address or silently substitute a contact from a dictionary.
 enum VoiceRecognition {
     static let termsKey="voiceCustomTerms"
-    static func hints(language:String,apps:[String],custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
+    static func vocabulary(_ custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
+        var seen=Set<String>()
         let terms=custom.components(separatedBy:CharacterSet(charactersIn:",，、\n;；"))
-            .map(\.clean).filter{(1...64).contains($0.count)}.prefix(24)
+            .map(\.clean).filter{(1...64).contains($0.count) && seen.insert($0.folded).inserted}
+        return Array(terms.prefix(24))
+    }
+    static func hints(language:String,apps:[String],custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
+        let terms=vocabulary(custom)
         let actions=language.hasPrefix("zh") ?
             ["打开","启动","显示","查看","搜索","新建","切换","关闭","输入","暂停","停止","等一下","撰写","邮件","邮箱地址","收件人","主题","日程","会议","提醒事项"] :
             ["open","launch","show","search","create","switch","close","type","pause","stop","compose","email","recipient","meeting","reminder"]

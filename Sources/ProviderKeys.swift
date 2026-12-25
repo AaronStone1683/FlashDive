@@ -10,6 +10,7 @@ struct ProviderKeys:Codable,Equatable {
     let jev:String
     var invite:String?=nil
     var secondArk:String?=nil
+    var doubao:String?=nil
     var empty:Bool {ark.isEmpty && jev.isEmpty && invite==nil}
     static var local:Bool {Bundle.main.bundleIdentifier=="dev.glide.macos.local"}
 
@@ -19,6 +20,7 @@ struct ProviderKeys:Codable,Equatable {
     }
     var valid:Bool {
         guard Self.validKey(ark),Self.validKey(jev) else{return false}
+        if let doubao {guard Self.validKey(doubao),!doubao.isEmpty,doubao != ark,doubao != jev,doubao != secondArk else{return false}}
         if let secondArk {guard Self.validKey(secondArk),!secondArk.isEmpty,secondArk != ark else{return false}}
         if let invite {return ark.isEmpty && jev.isEmpty && InvitePack.normalize(invite)==invite}
         return !ark.isEmpty
@@ -68,6 +70,21 @@ struct ProviderKeys:Codable,Equatable {
 }
 
 extension Session {
+    func saveDoubao(_ key:String)->Bool {
+        guard !busy,!liveSpeech.enabled,var entry=storedKeys else{return false}
+        let value=key.clean
+        guard value.isEmpty || (ProviderKeys.validKey(value) && ![activeArk,activeJev,secondaryArk].contains(value)) else{
+            keychainError="Use a separate Volcengine Speech API key."
+            return false
+        }
+        entry.doubao=value.isEmpty ? nil:value
+        do {
+            try entry.save(replace:true)
+            storedKeys=entry;keychainError=nil
+            UserDefaults.standard.set(!value.isEmpty,forKey:DoubaoASR.preferenceKey)
+            return true
+        }catch{keychainError=error.localizedDescription;return false}
+    }
     var secondaryArk:String {storedKeys?.secondArk ?? ""}
     func saveSecondary(_ key:String)->Bool {
         guard !busy,!liveSpeech.enabled,var entry=storedKeys else{return false}
@@ -119,7 +136,7 @@ extension Session {
         guard !busy,!liveSpeech.enabled else{return false}
         do {
             guard let code=InvitePack.normalize(input) else{throw Problem("Enter the full 32-character invite code.")}
-            try applyAccess(ProviderKeys(ark:"",jev:"",invite:code,secondArk:storedKeys?.secondArk),save:true)
+            try applyAccess(ProviderKeys(ark:"",jev:"",invite:code,secondArk:storedKeys?.secondArk,doubao:storedKeys?.doubao),save:true)
             voiceGate = .jev
             return true
         }catch{keychainError=error.localizedDescription;return false}
@@ -127,7 +144,7 @@ extension Session {
     func useDeveloperKeys(ark:String,jev:String)->Bool {
         guard !busy,!liveSpeech.enabled else{return false}
         do {
-            let entry=ProviderKeys(ark:ark.clean,jev:jev.clean,secondArk:storedKeys?.secondArk)
+            let entry=ProviderKeys(ark:ark.clean,jev:jev.clean,secondArk:storedKeys?.secondArk,doubao:storedKeys?.doubao)
             guard !entry.ark.isEmpty,ProviderKeys.validKey(entry.ark),ProviderKeys.validKey(entry.jev) else{
                 throw Problem("Enter an Ark key using printable ASCII characters without spaces.")
             }

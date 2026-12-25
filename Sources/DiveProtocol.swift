@@ -64,7 +64,7 @@ struct DiveAction:Equatable {
     }
     static let fillPolicy="""
 
-    目标输入区已在截图中可见且需要点击后输入时，优先直接返回一行 fill,x,y,原文。坐标对准输入框内文字行或占位文字的正中心，不要点上边框。以整张截图为基准将横纵坐标分别归一化为 0 到 1000。一次完成单击和输入，禁止拆成 click 再等待焦点。除明确允许的代写外，原文来源与 type 相同，保留正文中的逗号。已聚焦时直接 type。需要先展开编辑器、切换页面或选中已有内容时先单独操作。不要对按钮、提交入口、密码框或不确定的目标用 fill。写入后先核对新截图，禁止重复写入或在同一行追加回车。
+    依据完整 goal 区分指定正文与请你代写。用户已说出正文时，即使没有引号、空格或冒号，也只填用户指定的完整原文，不能改写。用户只要求查看、搜索时不要写作。目标输入区已在截图中可见且需要点击后输入时，优先直接返回一行 fill,x,y,原文。坐标对准输入框内文字行或占位文字的正中心，不要点上边框。以整张截图为基准将横纵坐标分别归一化为 0 到 1000。一次完成单击和输入，禁止拆成 click 再等待焦点。除明确允许的代写外，原文来源与 type 相同，保留正文中的逗号。已聚焦时直接 type。需要先展开编辑器、切换页面或选中已有内容时先单独操作。不要对按钮、提交入口、密码框或不确定的目标用 fill。写入后先核对新截图，禁止重复写入或在同一行追加回车。
     """
     static let keys:[String:UInt16]=["enter":36,"tab":48,"space":49,"esc":53,"left":123,"right":124,"down":125,"up":126]
     static let shortcuts:[String:UInt16]=["cmd+n":45,"cmd+s":1,"cmd+l":37,"cmd+t":17,"cmd+f":3,"cmd+a":0,"cmd+,":43,"cmd+shift+n":45,"cmd+shift+d":2,"cmd+shift+o":31,"cmd+alt+l":37]
@@ -89,7 +89,7 @@ struct DiveAction:Equatable {
                   (0..<(v == .drag ? 4:2)).allSatisfy({number($0,0...1000)}) else{throw bad}
             if v == .scroll && (!number(2,-6...6) || a[2]=="0"){throw bad}
             if v == .canvas && !(1...64).contains(a[2].count){throw bad}
-            if v == .click && a.count==3 && !["left","right","double"].contains(a[2]){throw bad}
+            if v == .click && a.count==3 && !["left","right","double","focus"].contains(a[2]){throw bad}
         case .zoom:
             guard a.count==4,a.indices.allSatisfy({number($0,0...1000)}),
                   let left=Int(a[0]),let top=Int(a[1]),let right=Int(a[2]),let bottom=Int(a[3]),

@@ -14,7 +14,7 @@ app="$out/VoiceFixture.app"
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 exe="$app/Contents/MacOS/FlashDive"
-./compiler.sh -D FLASHDIVE_LIVE_TEST -swift-version 5 -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift Tests/VoiceReplay.swift -o "$exe"
+./compiler.sh -D FLASHDIVE_LIVE_TEST -swift-version 5 -whole-module-optimization -target arm64-apple-macosx15.0 Sources/*.swift Tests/VoiceReplay.swift Tests/DoubaoReplay.swift -o "$exe"
 if [[ "$*" == --form ]]; then
     ./compiler.sh Tests/VoiceForm.swift -o "$app/Contents/MacOS/DiveTarget"
 fi

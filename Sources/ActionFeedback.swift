@@ -27,7 +27,7 @@ struct ActionFeedback {
     func evaluate(_ state:DiveObservation)->Effect {
         guard state.surface==receipt.surface else{return .window}
         guard state.shot.stamp>receipt.time else{return .unknown}
-        return Self.compare(before,Self.sample(state.shot.image),near:receipt.action.verb == .click ? receipt.endpoint:nil)
+        return Self.compare(before,Self.sample(state.shot.image),near:receipt.action.verb == .click || receipt.action.writesAtPoint ? receipt.endpoint:nil)
     }
     func permitsRecovery(_ proposal:DiveAction,in state:DiveObservation,effect:Effect?)->Bool {
         // Even a change away from the pointer may be a successful navigation.
@@ -73,10 +73,12 @@ struct RoundTrace {
     var frame=0
     var phase="task",action="observe",effect="—"
     var settle=0.0,capture=0.0,ocr=0.0,model=0.0,dispatch=0.0
+    // Closed categories only. Never export a goal, a field value or free-form reason.
+    var intent="—",outcome="—"
     var first:Double?
     var line:String {
         let values=[settle,capture,ocr,model,dispatch].map{String(max(0,Int(($0*1000).rounded())))}
-        return ([String(frame),phase,action,effect]+values+[first.map{String(Int($0*1000))} ?? "-"]).joined(separator:"\t")
+        return ([String(frame),phase,action,effect]+values+[first.map{String(Int($0*1000))} ?? "-",intent,outcome]).joined(separator:"\t")
     }
 }
 
@@ -90,6 +92,6 @@ struct RoundTrace {
         traces=Array((traces+[trace]).suffix(96))
     }
     var traceReport:String {
-        (["round\tphase\taction\tprior_effect\tsettle_ms\tcapture_ms\tocr_ms\tmodel_or_voice_ms\tdispatch_ms\tfirst_text_ms"]+traces.map(\.line)).joined(separator:"\n")
+        (["round\tphase\taction\tprior_effect\tsettle_ms\tcapture_ms\tocr_ms\tmodel_or_voice_ms\tdispatch_ms\tfirst_text_ms\tintent\tdecision"]+traces.map(\.line)).joined(separator:"\n")
     }
 }

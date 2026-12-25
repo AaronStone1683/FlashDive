@@ -111,6 +111,21 @@ final class PageFixture:NSView {
         print(page);fflush(stdout)
     }
 }
+if CommandLine.arguments.contains("--browser-pair") {
+    w.animationBehavior = .none
+    w.title="Board fixture"
+    w.contentView=PageFixture(frame:w.contentView!.bounds)
+    let other=NSWindow(contentRect:w.contentRect(forFrameRect:w.frame),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    other.animationBehavior = .none
+    other.title="Other fixture"
+    w.makeKeyAndOrderFront(nil)
+    other.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.4){print("READY");fflush(stdout)}
+    DispatchQueue.main.asyncAfter(deadline:.now()+20){exit(2)}
+    app.run()
+    exit(0)
+}
 if CommandLine.arguments.contains("--pages") {
     w.animationBehavior = .none
     w.contentView=PageFixture(frame:w.contentView!.bounds)
@@ -146,10 +161,10 @@ final class EditorFixture:NSView,NSTextFieldDelegate {
         print("WRITE");fflush(stdout)
         guard firstWrite else{return}
         firstWrite=false
-        if CommandLine.arguments.contains("--input-miss") {
+        if CommandLine.arguments.contains("--input-miss") || CommandLine.arguments.contains("--input-empty") {
             field.currentEditor()?.string=""
             field.stringValue=""
-            host.makeFirstResponder(nil)
+            if CommandLine.arguments.contains("--input-miss") {host.makeFirstResponder(nil)}
         }else{
             host.setFrameOrigin(NSPoint(x:host.frame.minX+22,y:host.frame.minY))
         }
@@ -204,7 +219,7 @@ final class EditorFixture:NSView,NSTextFieldDelegate {
         result.stringValue="预览内容    "+field.stringValue
     }
 }
-let inputFixture=CommandLine.arguments.contains("--input-miss") || CommandLine.arguments.contains("--input-reflow")
+let inputFixture=CommandLine.arguments.contains("--input-empty") || CommandLine.arguments.contains("--input-miss") || CommandLine.arguments.contains("--input-reflow")
 if inputFixture || CommandLine.arguments.contains("--draft-editor") || CommandLine.arguments.contains("--dual-input") || CommandLine.arguments.contains("--vision-input") || CommandLine.arguments.contains("--vision-direct"){
     let scene=EditorFixture(frame:NSRect(x:0,y:0,width:700,height:410))
     w.contentView=scene;w.makeKeyAndOrderFront(nil);app.activate(ignoringOtherApps:true)

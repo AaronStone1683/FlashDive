@@ -86,6 +86,11 @@ import AppKit
         let goal="Open Atlas"
         let q=DualQuery(goal:goal,app:"Test",recent:["click,120,220","type,hidden"],items:[item])
         let body=String(decoding:try q.request(key:"mock-secret").httpBody!,as:UTF8.self)
+        var scoped=q
+        scoped.pageOnly=true
+        let scopedBody=String(decoding:try scoped.request(key:"mock-secret").httpBody!,as:UTF8.self)
+        guard !body.contains("pageScope"),scopedBody.contains("pageScope"),
+              !scopedBody.contains("previousTurns"),!scopedBody.contains("type,hidden") else{throw Problem("Page scope leaked history")}
         precondition(!body.contains("hidden") && !body.contains("mock-secret") && !body.contains("image_url"))
         precondition(!DualControl.eligible("Password") && !DualControl.eligible("test@example.com") && !DualControl.eligible("支付"))
         for role in DualControl.roles {

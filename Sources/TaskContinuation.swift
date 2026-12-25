@@ -16,6 +16,7 @@ struct TaskCheckpoint {
     let steps:Int
     let lastLiteral:String?
     let day:Date
+    var pageOnly=false
     var valid:Bool {
         timeNow()-created<TaskMemory.lifetime && Calendar.current.isDateInToday(day) &&
         !app.isTerminated && app.processIdentifier==surface.pid

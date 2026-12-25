@@ -7,6 +7,7 @@ struct TaskMemory {
         let appID:String, process:Int32, app:String, goal:String, outcome:String
         let steps:Int, lastVerb:String?, facts:[String], literals:[String], time:Date
         let navigationOnly:Bool
+        let page:BrowserPage?
         var context:[String:String] {
             var fields=["goal":goal,"outcome":outcome,"app":app]
             if steps>0 {fields["steps"]=String(steps)}
@@ -31,7 +32,7 @@ struct TaskMemory {
     }
     mutating func record(appID:String,process:Int32,app:String,goal:String,outcome:String,
                          steps:Int=0,lastVerb:String?=nil,facts:[String]=[],literals:[String]=[],
-                         navigationOnly:Bool=false,now:Date=Date()) {
+                         navigationOnly:Bool=false,page:BrowserPage?=nil,now:Date=Date()) {
         // An unrecordable task breaks the chain. "Previous" must never
         // fall back to a different, older item after a sensitive request.
         guard !Self.protectedApp(appID),!Self.sensitive(goal),!goal.isEmpty else{
@@ -44,12 +45,20 @@ struct TaskMemory {
                       steps:steps,lastVerb:lastVerb,
                       facts:finished ? Self.bounded(facts):[],
                       literals:finished ? Self.bounded(literals.filter{goal.contains($0)}):[],
-                      time:now,navigationOnly:navigationOnly)
+                      time:now,navigationOnly:navigationOnly,page:page)
         turns=Array(recent(now:now).suffix(Self.capacity-1))+[turn]
     }
 
     func context(appID:String,process:Int32,now:Date=Date())->[[String:String]] {
-        Array(recent(now:now).filter{$0.appID==appID && $0.process==process}.suffix(3)).map(\.context)
+        Array(recent(now:now).filter{$0.appID==appID && $0.process==process && $0.page==nil}.suffix(3)).map(\.context)
+    }
+    // Only a contiguous, completed turn on this exact surface can be recalled.
+    // Never search backwards past a different target or a failed turn.
+    func pageContext(appID:String,current:BrowserPage,now:Date=Date())->[[String:String]] {
+        guard let last=recent(now:now).last,last.outcome=="finished",
+              last.appID==appID,last.process==current.pid,last.page==current,
+              current.titleStamp != nil else{return []}
+        return [last.context]
     }
     func transfer(goal:String,destination:String,now:Date=Date())->Transfer? {
         guard Self.requestsTransfer(goal),!Self.protectedApp(destination) else{return nil}
