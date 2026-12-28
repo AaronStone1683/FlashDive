@@ -1,0 +1,13 @@
+# Scoped session recall
+
+This is in-memory context for the current session. The eight-turn buffer expires after 15 minutes per turn. No screenshot, sound, document URL, browser document ID or browser title is sent as a memory identifier. The existing planner can receive bounded prior goals and, for a retrospective reference, a short filtered observed excerpt per turn. Ordinary independent goals receive no previous turns.
+
+A continuation can use at most six consecutive turns. A requested number of previous items caps that range further. Previous actions never authorize a new write. The native-app scope checks process and window. Chrome also checks the opaque document UUID supplied by the already authorized extension when dual planning and structure context are enabled. A document change can join the history only through a restored continuation in the same window. Unknown document identity limits browser recall to the existing single-turn weak scope with no recorded observations. A lost or mismatched previously known document rejects automatic restoration. Browser observations are not reinjected after the first action.
+
+To transfer several historical results, name an unambiguous destination and an explicit count. The most recent N compatible turns must each have exactly one matching result or verbatim user input. Duplicate, ambiguous, interrupted, missing or expired history is insufficient. The transfer path reuses the numbered delivery and verification loop. No live re-read substitutes for missing multi-turn history. Title requests require previous title requests with unambiguous retained results. Reading a result does not automatically capture a generic page heading.
+
+## Offline comparison
+
+A synthetic replay of the pre-change memory implementation from 9230edb used seven completed title requests on one page. Its page context returned one goal and its cached transfer helper returned a single candidate for a two-title request. The previous routing layer could then fall back to reading the live source. The new offline fixture returns six relevant turns when asked for six and two ordered candidates when asked for two. It also checks separate-window and same-title document isolation, prompt filtering, native scope, timeout and exact-count failure paths.
+
+Run `./check-memory.sh` and `./check-transfer.sh` without arguments. These offline checks use synthetic history and local images. They do not measure real application task completion or validate Chrome permissions on a user's active tab. At the scheduled interactive test, compare two same-titled tabs, a page refresh, a restored relative navigation and a separate app with a blank document.

@@ -32,6 +32,10 @@ enum WindowTransfer {
     // Ordinals (e.g. "the fifth item") still mean a single selection.
     static func requestedCount(_ goal:String)->Int? {
         let options:String.CompareOptions=[.regularExpression,.caseInsensitive]
+        let names=["one","two","three","four","five","six","seven","eight","nine","ten"]
+        if let phrase=goal.range(of:#"\b(?:previous|last|these|those)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:entries|rows?|titles?|headlines?|lines?|items?|articles?|results?|queries|keywords?)\b"#,options:options),
+           let numeral=goal[phrase].split(whereSeparator:{$0.isWhitespace}).dropFirst().first,
+           let index=names.firstIndex(of:numeral.lowercased()) {return index+1}
         let patterns=[#"(?<![第0-9一二三四五六七八九十])(?:前|共|这|最前)?\s*([1-9][0-9]*|[一二三四五六七八九十两]+)\s*(?:条|个|项|篇|行)"#,
                       #"\b(?:first|top|these|last|all)\s+([1-9][0-9]*)\b"#,
                       #"\b([1-9][0-9]*)\s+(?:entries|rows|titles|headlines|lines|items|articles|results)\b"#]
@@ -130,7 +134,12 @@ enum WindowTransfer {
         let previous=conversation.tasks.recent().last
         let cached=conversation.tasks.transfer(goal:goal,destination:destination.id)
         let item:TaskMemory.Transfer
-        if let cached,source==nil,reference==nil,requested==nil || requested==cached.values.count,
+        if let count=TaskMemory.historicalCount(goal),reference==nil {
+            guard let cached,cached.values.count==count,source==nil else{
+                throw Problem("Could not match all requested previous results. Nothing was written.")
+            }
+            item=cached
+        } else if let cached,source==nil,reference==nil,requested==nil || requested==cached.values.count,
            cached.kind=="userText" || goal.range(of:#"当前|这个|标题|第.{1,3}条|\b(?:current|this|title|first|second|headline)\b"#,options:[.regularExpression,.caseInsensitive])==nil {
             item=cached
         } else {

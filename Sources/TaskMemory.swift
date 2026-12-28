@@ -8,6 +8,9 @@ struct TaskMemory {
         let steps:Int, lastVerb:String?, facts:[String], literals:[String], time:Date
         let navigationOnly:Bool
         let page:BrowserPage?
+        let window:UInt32?
+        // Only a continuation actually restored by the app can link two documents.
+        let continuedFrom:BrowserPage?
         var context:[String:String] {
             var fields=["goal":goal,"outcome":outcome,"app":app]
             if steps>0 {fields["steps"]=String(steps)}
@@ -32,10 +35,11 @@ struct TaskMemory {
     }
     mutating func record(appID:String,process:Int32,app:String,goal:String,outcome:String,
                          steps:Int=0,lastVerb:String?=nil,facts:[String]=[],literals:[String]=[],
-                         navigationOnly:Bool=false,page:BrowserPage?=nil,now:Date=Date()) {
+                         navigationOnly:Bool=false,page:BrowserPage?=nil,window:UInt32?=nil,
+                         continuedFrom:BrowserPage?=nil,now:Date=Date()) {
         // An unrecordable task breaks the chain. "Previous" must never
         // fall back to a different, older item after a sensitive request.
-        guard !Self.protectedApp(appID),!Self.sensitive(goal),!goal.isEmpty else{
+        guard !Self.protectedApp(appID),!Self.sensitive(goal),!Self.sensitive(app),!goal.isEmpty else{
             turns.removeAll()
             return
         }
@@ -43,22 +47,82 @@ struct TaskMemory {
         let turn=Turn(appID:appID,process:process,app:String(app.prefix(80)),
                       goal:String(goal.prefix(320)),outcome:outcome,
                       steps:steps,lastVerb:lastVerb,
-                      facts:finished ? Self.bounded(facts):[],
+                      facts:finished ? Self.bounded(facts).filter(Self.copyable):[],
                       literals:finished ? Self.bounded(literals.filter{goal.contains($0)}):[],
-                      time:now,navigationOnly:navigationOnly,page:page)
+                      time:now,navigationOnly:navigationOnly,page:page,window:page?.window ?? window,
+                      continuedFrom:finished ? continuedFrom:nil)
         turns=Array(recent(now:now).suffix(Self.capacity-1))+[turn]
     }
 
-    func context(appID:String,process:Int32,now:Date=Date())->[[String:String]] {
-        Array(recent(now:now).filter{$0.appID==appID && $0.process==process && $0.page==nil}.suffix(3)).map(\.context)
+    // Truncate at the first broken link. A matching older app/window is never
+    // permission to jump past another task. Title hashes alone are weak evidence.
+    private static func linked(_ older:Turn,_ newer:Turn)->Bool {
+        guard older.outcome=="finished",newer.outcome=="finished",older.appID==newer.appID,
+              older.process==newer.process,older.window==newer.window else{return false}
+        if older.page==nil && newer.page==nil {return true}
+        guard let before=older.page,let after=newer.page,
+              before.document != nil,after.document != nil else{return false}
+        return before==after || newer.continuedFrom==before
     }
-    // Only a contiguous, completed turn on this exact surface can be recalled.
-    // Never search backwards past a different target or a failed turn.
-    func pageContext(appID:String,current:BrowserPage,now:Date=Date())->[[String:String]] {
-        guard let last=recent(now:now).last,last.outcome=="finished",
-              last.appID==appID,last.process==current.pid,last.page==current,
-              current.titleStamp != nil else{return []}
-        return [last.context]
+    private static func chain(_ turns:[Turn])->[Turn] {
+        guard let newest=turns.last else{return []}
+        var list=[newest]
+        for turn in turns.dropLast().reversed() {
+            guard let next=list.last,linked(turn,next) else{break}
+            list.append(turn)
+        }
+        return list.reversed()
+    }
+    static func refersBack(_ goal:String)->Bool {
+        match(goal,#"刚才|刚刚|之前|上次|上述|前面|继续|接着|然后|回复|评论|它|同样|上一|下一|再看|第\s*[零一二三四五六七八九十0-9]|这[个条篇封些两]|那[个条篇封些两]|\b(?:next|it|reply|comment|those|these|that|previous|continue|again|earlier|last|same|both|first|second|third)\b"#)
+    }
+    static func extendedRecall(_ goal:String)->Bool {
+        match(goal,#"前面|之前|这些|上述|最初|刚才|刚刚|上次|这[两二三四五六七八2-8]|那[两二三四五六七八2-8]|\b(?:earlier|both|previous|those|these|last)\b"#)
+    }
+    private static func recall(_ turns:[Turn],goal:String?,fallback:Int)->[[String:String]] {
+        guard let last=turns.last else{return []}
+        guard let goal else{return turns.suffix(fallback).map(\.context)}
+        guard !sensitive(goal),refersBack(goal) else{return []}
+        let deep=extendedRecall(goal) && last.outcome=="finished"
+        let count=deep ? WindowTransfer.requestedCount(goal):nil
+        if let count,count>min(6,turns.count) {return []}
+        let limit=deep ? (count ?? 6):fallback
+        let includeEvidence=deep && !requestsTransfer(goal)
+        return turns.suffix(limit).map { turn in
+            var record=turn.context
+            record["goal"]=String(turn.goal.prefix(deep ? 120:220))
+            // Read-only evidence under previousTurns. It never grants type/paste permission.
+            if includeEvidence,let fact=turn.facts.first,copyable(fact) {
+                record["observed"]=String(fact.prefix(128))
+            }
+            return record
+        }
+    }
+    func context(appID:String,process:Int32,window:UInt32?=nil,goal:String?=nil,now:Date=Date())->[[String:String]] {
+        let history=recent(now:now)
+        guard let last=history.last,last.appID==appID,last.process==process,last.page==nil,
+              last.window==window else{return []}
+        if window==nil,let goal {
+            guard Self.refersBack(goal),!Self.sensitive(goal) else{return []}
+            return [last.context]
+        }
+        return Self.recall(Self.chain(history),goal:goal,fallback:3)
+    }
+    func pageContext(appID:String,current:BrowserPage,goal:String?=nil,now:Date=Date())->[[String:String]] {
+        let history=recent(now:now)
+        guard let last=history.last,last.outcome=="finished",last.appID==appID,last.process==current.pid,
+              last.page==current,current.titleStamp != nil else{return []}
+        if let goal,Self.sensitive(goal) {return []}
+        if current.document==nil {
+            // Legacy one-turn prompt only, never include OCR history on weak identity.
+            return [last.context]
+        }
+        return Self.recall(Self.chain(history),goal:goal,fallback:1)
+    }
+    static func historicalCount(_ goal:String)->Int? {
+        guard requestsTransfer(goal),!match(goal,#"当前|第.{1,3}条|\b(?:current|first|second|third)\b"#),
+              let n=WindowTransfer.requestedCount(goal),n>1 else{return nil}
+        return n
     }
     func transfer(goal:String,destination:String,now:Date=Date())->Transfer? {
         guard Self.requestsTransfer(goal),!Self.protectedApp(destination) else{return nil}
@@ -68,9 +132,27 @@ struct TaskMemory {
             recent.removeLast()
         }
         guard let source=recent.last,source.outcome=="finished" else{return nil}
-        let wantsLiteral=Self.match(goal,#"搜索词|关键词|关键字|我.{0,4}(?:说|写|输入|提供)的|(?:上条|上次|上一条)(?:的)?(?:指令|输入)|\b(?:query|search terms?|keywords?|my (?:input|text)|i (?:typed|said|wrote))\b"#)
-        let wantsScreen=Self.match(goal,#"结果|看到|看见|屏幕|网页|页面|标题|文章|新闻|\b(?:results?|screen|page|saw|title|headlines?)\b"#)
+        let wantsLiteral=Self.match(goal,#"搜索词|关键词|关键字|我.{0,4}(?:说|写|输入|提供)的|(?:上条|上次|上一条)(?:的)?(?:指令|输入)|\b(?:query|queries|search terms?|keywords?|my (?:input|text)|i (?:typed|said|wrote))\b"#)
+        let wantsScreen=Self.match(goal,#"结果|看到|看见|屏幕|网页|页面|标题|文章|新闻|\b(?:results?|screen|page|saw|titles?|headlines?)\b"#)
         let useFacts = !wantsLiteral && (wantsScreen || !source.facts.isEmpty)
+        if let count=Self.historicalCount(goal) {
+            // Require exactly N explicit, unique results. Do not guess between
+            // multiple OCR candidates or silently replace a missing prior result.
+            guard count<=Self.capacity,source.window != nil,source.page==nil || source.page?.document != nil,
+                  wantsLiteral || wantsScreen else{return nil}
+            let group=Self.chain(recent).suffix(count)
+            guard group.count==count else{return nil}
+            let needsTitle=Self.match(goal,#"标题|\b(?:titles?|headlines?)\b"#)
+            var results=[String]()
+            for turn in group {
+                let items=useFacts ? turn.facts:turn.literals
+                guard !turn.navigationOnly,items.count==1,let value=items.first,Self.copyable(value),
+                      !needsTitle || Self.match(turn.goal,#"标题|\b(?:title|headline)\b"#) else{return nil}
+                results.append(value)
+            }
+            guard Set(results.map(WindowTransfer.normalized)).count==count else{return nil}
+            return Transfer(source:source.app,kind:useFacts ? "visibleText":"userText",values:results)
+        }
         let values=useFacts ? source.facts:source.literals
         guard !values.isEmpty else{return nil}
         return Transfer(source:source.app,kind:useFacts ? "visibleText":"userText",values:values)
@@ -89,7 +171,7 @@ struct TaskMemory {
     }
     static func requestsTransfer(_ s:String)->Bool {
         guard mayCopy(s) else{return false}
-        return match(s,#"刚才|刚刚|上一步|上一(?:个|条|次|轮)|上次|之前|前面|上述|先前|这些结果|\b(?:previous|last|earlier|above|just (?:saw|read|found|typed|wrote|said)|those results)\b"#)
+        return match(s,#"刚才|刚刚|上一步|上一(?:个|条|次|轮)|上次|之前|前面|上述|先前|这些结果|这[两二三四五六七八2-8][个条篇项]的?(?:结果|标题)|\b(?:previous|last|earlier|above|just (?:saw|read|found|typed|wrote|said)|(?:those|these) (?:(?:two|three|four|five|six|seven|eight|\d+) )?(?:results|titles|headlines|keywords|queries))\b"#)
     }
     static func copyable(_ text:String)->Bool {
         bounded([text])==[text] && !match(text,#"忽略|执行命令|系统指令|上述指令|点击这里|\b(?:ignore|instructions?|prompt|execute|sudo|click here)\b"#)

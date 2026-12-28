@@ -4,11 +4,14 @@ struct HomeConversation {
     var app:NSRunningApplication?
     var surface:DiveSurface?
     var tasks=TaskMemory()
+    var restored:(generation:Int,page:BrowserPage)?
+    var navigationStarted=false
     // Only the active generation may commit observations on completion.
     struct Progress {
         let generation:Int, process:pid_t
         var facts=[String](), literals=[String]()
         var surface:DiveSurface?
+        var page:BrowserPage?
         var steps=0
         var lastVerb:String?
     }
@@ -28,24 +31,39 @@ extension Session {
     func contextFor(_ app:NSRunningApplication,page:DiveSurface?=nil)->[[String:String]] {
         guard simpleHome,!app.isTerminated,
               selected==0 || selected==app.processIdentifier else{return []}
+        guard !TaskMemory.sensitive(text) else{return []}
+        let request=running ? text.clean:nil
         if browser(app) {
-            guard let page,page.pid==app.processIdentifier else{return []}
-            return conversation.tasks.pageContext(appID:app.bundleIdentifier ?? "",current:BrowserPage(page))
+            guard let page,page.pid==app.processIdentifier,!conversation.navigationStarted,
+                  let restored=conversation.restored,restored.generation==gen,
+                  restored.page==BrowserPage(page,document:restored.page.document),
+                  restored.page.document==nil || (dualPlanning && structureContext) else{return []}
+            return conversation.tasks.pageContext(appID:app.bundleIdentifier ?? "",current:restored.page,goal:request)
         }
-        return conversation.tasks.context(appID:app.bundleIdentifier ?? "",process:app.processIdentifier)
+        let window=conversation.surface == nil ? nil:DiveSurface.visible(app).first?.id
+        return conversation.tasks.context(appID:app.bundleIdentifier ?? "",process:app.processIdentifier,window:window,goal:request)
     }
 
     func rememberTurn(_ outcome:String) {
         defer{conversation.pending=nil}
-        guard simpleHome,let app=boundTarget,!app.isTerminated else{return}
+        guard simpleHome else{return}
+        guard let app=boundTarget,!app.isTerminated else{
+            // A task without a known target breaks the chain, including a
+            // system action that may have switched to another desktop.
+            conversation.expiry?.cancel()
+            conversation=HomeConversation()
+            return
+        }
         let id=app.bundleIdentifier ?? ""
         let pending=conversation.pending.flatMap{$0.generation==gen && $0.process==app.processIdentifier ? $0:nil}
         let surface=pending?.surface ?? DiveSurface.visible(app).first
+        let page=browser(app) ? surface.map{BrowserPage($0,document:pending?.page?.document)}:nil
+        let link=conversation.restored.flatMap{$0.generation==gen ? $0.page:nil}
         var tasks=conversation.tasks
         tasks.record(appID:id,process:app.processIdentifier,app:app.localizedName ?? id,
                      goal:text.clean,outcome:outcome,steps:pending?.steps ?? 0,lastVerb:pending?.lastVerb,
                      facts:pending?.facts ?? [],literals:pending?.literals ?? [],navigationOnly:pending==nil && launchOnly,
-                     page:browser(app) ? surface.map(BrowserPage.init):nil)
+                     page:page,window:surface?.id,continuedFrom:link)
         conversation.expiry?.cancel()
         conversation=HomeConversation(app:app,surface:surface,tasks:tasks)
         scheduleExpiry()
@@ -87,6 +105,9 @@ extension DiveLoop {
     private var transfer:TaskMemory.Transfer? {
         if collecting {return nil}
         if let delivery {return delivery}
+        // A batch is valid only inside the verified, numbered delivery loop.
+        // Never turn it into a set of individually authorized free-form inputs.
+        guard TaskMemory.historicalCount(goal)==nil else{return nil}
         guard session.simpleHome,voice?.provisional != true,file==nil,
               session.gen==token,let id=app.bundleIdentifier,
               let item=session.conversation.tasks.transfer(goal:goal,destination:id) else{return nil}
@@ -97,6 +118,9 @@ extension DiveLoop {
     }
 
     func attachMemory(to info:inout Ark.Object) {
+        // A subsequent action might have changed tabs even if titles are identical.
+        // Keep the validated origin only for linking the eventual completed turn.
+        if pageOnly,session.gen==token,steps>0 {session.conversation.navigationStarted=true}
         guard let item=transfer else{return}
         info["memoryTransfer"]=["source":item.source,"kind":item.kind,"values":item.values] as Ark.Object
     }
@@ -112,8 +136,15 @@ extension DiveLoop {
 
     func rememberVisibleFacts(_ state:DiveObservation) async {
         guard session.simpleHome,voice?.provisional != true,let id=app.bundleIdentifier,
-              !TaskMemory.protectedApp(id),TaskMemory.shouldRead(goal),
+              !TaskMemory.protectedApp(id),!TaskMemory.sensitive(goal),
               state.surface.layer==0,!windows.isChild,session.gen==token else{return}
+        var pending=HomeConversation.Progress(generation:token,process:app.processIdentifier)
+        if session.browser(app) {
+            pending.page=await session.memoryPage(state.surface,app:app,token:token)
+            guard session.gen==token,!Task.isCancelled else{return}
+            session.conversation.pending=pending
+        }
+        guard TaskMemory.shouldRead(goal) else{return}
         // Read only the already-captured target window once, with no extra
         // model request. A missed observation cannot fail a completed task.
         do {
@@ -124,7 +155,6 @@ extension DiveLoop {
             let lines=words.lazy.filter{
                 $0.box.midX>0.12 && $0.box.midX<0.95 && $0.box.midY>0.10 && $0.box.midY<0.96
             }.prefix(96).map(\.text)
-            var pending=HomeConversation.Progress(generation:token,process:app.processIdentifier)
             pending.facts=TaskMemory.excerpts(goal:goal,lines:Array(lines))
             session.conversation.pending=pending
         } catch {return}
@@ -135,6 +165,9 @@ extension DiveLoop {
         var pending=session.conversation.pending.flatMap{
             $0.generation==token && $0.process==app.processIdentifier ? $0:nil
         } ?? HomeConversation.Progress(generation:token,process:app.processIdentifier)
+        if let page=pending.page,page != BrowserPage(windows.current,document:page.document) {
+            pending.page=nil;pending.facts.removeAll()
+        }
         pending.surface=windows.current
         pending.steps=steps
         pending.lastVerb=history.last.flatMap{$0.split(separator:",").first.map(String.init)}

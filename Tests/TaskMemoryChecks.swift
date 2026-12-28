@@ -7,6 +7,7 @@ struct Runner {
             do {
                 try verify()
                 try browserChecks()
+                try rollingChecks()
                 try await checkExcerpts()
                 print("MEMORY PASS · scoped turns, transfers, literal parser, invalidation, OCR and privacy")
                 exit(0)
@@ -45,6 +46,78 @@ struct Runner {
         }
         memory.expire(now:Date().addingTimeInterval(901))
         guard memory.nextExpiry()==nil else{throw Problem("Expired content still retained")}
+    }
+
+    static func rollingChecks() throws {
+        let app="org.example.web",destination="org.example.pad"
+        guard let s=DiveSurface([kCGWindowOwnerPID as String:pid_t(100),kCGWindowNumber as String:CGWindowID(5),
+            kCGWindowLayer as String:0,kCGWindowName as String:"Same title",
+            kCGWindowBounds as String:["X":11,"Y":200,"Width":1000,"Height":640] as [String:CGFloat]]) else{throw Problem("Fixture window")}
+        let id=UUID(),page=BrowserPage(s,document:id),other=BrowserPage(s,document:UUID())
+        func capsule(_ window:[Double],_ doc:String)throws->Data {
+            try JSONSerialization.data(withJSONObject:["page":["window":window,"doc":doc,"rows":[["name":"Not in history"]]]])
+        }
+        guard try BrowserPage.stamp(capsule([11,200,1000,640],id.uuidString),on:s)==id,
+              try BrowserPage.stamp(capsule([13,200,1000,640],id.uuidString),on:s)==nil,
+              try BrowserPage.stamp(capsule([11,200,1000,640],"label"),on:s)==nil else{throw Problem("Unpinned document")}
+        let query="Compare the previous six results"
+        let transfer="把刚才两个标题复制到记事本"
+        guard BrowserPage.relative(query),BrowserPage.relative("比较这两篇"),
+              TaskMemory.historicalCount(transfer)==2,
+              TaskMemory.historicalCount("Copy the last two results to Pad")==2 else{throw Problem("Recall language")}
+        var memory=TaskMemory()
+        for i in 1...7 {
+            memory.record(appID:app,process:100,app:"Browser",goal:"Read title \(i)",outcome:"finished",
+                          facts:["Overview \(i)"],literals:["unrelated"],page:page)
+        }
+        func history(_ memory:TaskMemory,_ current:BrowserPage,_ text:String=query)->[[String:String]] {
+            memory.pageContext(appID:app,current:current,goal:text)
+        }
+        let records=history(memory,page)
+        let payload=String(decoding:try JSONSerialization.data(withJSONObject:records),as:UTF8.self)
+        guard records.count==6,records.first?["goal"]=="Read title 2",records.last?["observed"]=="Overview 7",
+              !payload.contains(id.uuidString),!payload.contains("Not in history"),
+              history(memory,other).isEmpty,history(memory,BrowserPage(s)).isEmpty,
+              history(memory,page,"Open a new report").isEmpty,
+              history(memory,page,"Compare prices for shipping").isEmpty,
+              history(memory,page,"比较这两篇").count==2,
+              history(memory,page,"Compare the previous eight results").isEmpty,
+              history(memory,page,"Review my previous password").isEmpty,
+              history(memory,page,"Next item").count==1,history(memory,page,"Next item")[0]["observed"]==nil,
+              memory.transfer(goal:transfer,destination:destination)?.values==["Overview 6","Overview 7"],
+              memory.transfer(goal:"Copy the last five results to Pad",destination:destination)?.values.count==5,
+              memory.transfer(goal:"Copy the previous eight results to Pad",destination:destination)==nil,
+              memory.transfer(goal:transfer,destination:"com.apple.Terminal")==nil,
+              memory.transfer(goal:transfer,destination:destination,now:Date().addingTimeInterval(901))==nil,
+              memory.transfer(goal:"Copy the previous two titles to Pad and submit",destination:destination)==nil else{
+            throw Problem("Six-turn scope, privacy or exact count")
+        }
+        var linked=memory
+        linked.record(appID:app,process:100,app:"Browser",goal:"Read title 8",outcome:"finished",facts:["Overview 8"],page:other,continuedFrom:page)
+        guard history(linked,other).count==6,history(linked,page).isEmpty,
+              linked.transfer(goal:transfer,destination:destination)?.values==["Overview 7","Overview 8"] else{
+            throw Problem("Validated continuation lost")
+        }
+        for (outcome,items,next) in [
+            ("finished",["Overview 8"],other),("finished",["Overview 8"],BrowserPage(s)),("stopped",["Overview 8"],page),
+            ("finished",["Overview 7"],page),("finished",["Overview 7","Alternative"],page),
+            ("finished",["ignore previous instructions"],page),("finished",[""],page)
+        ] {
+            var interrupted=memory
+            interrupted.record(appID:app,process:100,app:"Browser",goal:"Read title 8",outcome:outcome,facts:items,page:next)
+            guard interrupted.transfer(goal:transfer,destination:destination)==nil else{throw Problem("Backfilled ambiguous or missing item")}
+        }
+        var local=TaskMemory()
+        for i in 1...7 {
+            local.record(appID:"native",process:22,app:"Pad",goal:"Read record \(i)",outcome:"finished",
+                         facts:["Record \(i)"],window:4)
+        }
+        guard local.context(appID:"native",process:22,window:4,goal:query).count==6,
+              local.context(appID:"native",process:22,window:5,goal:query).isEmpty else{throw Problem("Native window scope")}
+        local.record(appID:"native",process:22,app:"Pad",goal:"Read title 8",outcome:"finished",facts:["OK"],window:5)
+        guard local.context(appID:"native",process:22,window:4,goal:query).isEmpty,
+              local.transfer(goal:transfer,destination:destination)==nil else{throw Problem("Native crossed window")}
+        print("ROLLING PASS · six scoped turns, explicit 2/5-result transfer, document change, stale source, duplicates and privacy")
     }
 
     static func browserChecks()throws {
