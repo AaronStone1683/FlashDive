@@ -474,6 +474,78 @@ struct DocumentProgress {
         report("Recovery · "+hint.rawValue)
         if hint == .wait {try await windows.waitForChange(state,milliseconds:650)}
     }
+    private var review=OutcomeReview()
+    private var disputedVersion:Int?
+    // No calls on the normal path. Inspect the actual post-action frame only,
+    // on the original visual provider. Never dispatch a review token.
+    private func postReview(_ action:DiveAction,in state:DiveObservation)async throws->Result? {
+        guard tracksProgress,voice?.provisional != true,!windows.isChild,
+              fillReview==nil,input?.recovering != true,
+              let trigger=review.trigger(for:action,progress:taskProgress) else{return nil}
+        #if FLASHDIVE_LIVE_TEST
+        if testPlan != nil || testRound != nil {return nil}
+        #endif
+        let version=taskProgress.version
+        func ticket()->OutcomeReview.Ticket {
+            .init(generation:session.gen,version:taskProgress.version,frame:revision,surface:windows.current,trigger:trigger)
+        }
+        let stamp=ticket()
+        guard review.begin(stamp) else{
+            if action.verb == .hangup && (disputedVersion==version || trigger == .weakFinish) {
+                throw DiveReview(message:"Completion could not be verified.")
+            }
+            return nil
+        }
+        session.endVisualWait(token:token)
+        let fields:Ark.Object=["goal":goal,"trigger":trigger.rawValue,"progress":taskProgress.fields,
+                              "proposed":action.verb.rawValue,"effect":effect?.rawValue ?? "unknown"]
+        let body=try JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
+        var request=try model.request(policy:OutcomeReview.policy,input:String(decoding:body,as:UTF8.self),jpeg:state.image,key:secret)
+        request.timeoutInterval=7
+        let began=timeNow()
+        trace.requests+=1
+        var label="stale"
+        defer{
+            let seconds=timeNow()-began
+            timings.planning+=seconds;timings.decisions+=1
+            if session.gen==token {
+                session.appendTrace(RoundTrace(frame:turn,phase:"review",action:trigger.rawValue,model:seconds,outcome:label))
+            }
+        }
+        let raw:String
+        do {raw=try await Ark.streamPlan(request,expected:model.id,progress:{_ in}).0}
+        catch {
+            try check()
+            label="unavailable"
+            throw DiveReview(message:"Could not verify the current result. No action repeated.")
+        }
+        try check()
+        try windows.validate(state)
+        guard let verdict=OutcomeReview.parse(raw,ticket:stamp,live:ticket()) else{throw VisualMiss.changed}
+        label=verdict.rawValue
+        switch verdict {
+        case .reached:
+            // A separate positive verdict replaces speculative further navigation.
+            guard steps>0 else{throw DiveReview(message:"No executed step to verify.")}
+            await rememberVisibleFacts(state)
+            try check()
+            taskProgress.confirmPending()
+            trace.outcome="review-reached"
+            return .finished
+        case .continueTask:
+            if action.verb != .hangup {return nil}
+            reason="复核发现目标尚未完全达到，仅继续尚未完成的步骤。"
+        case .wrongTarget:
+            reason="复核发现偏离目标，重新核实目标和当前窗口，勿重复旧操作。"
+        case .loading:
+            reason="界面仍在更新，检查最新结果，不重复操作。"
+            try await windows.waitForChange(state,milliseconds:600)
+        case .unknown:
+            throw DiveReview(message:"Result uncertain. Stopped before repeating an action.")
+        }
+        disputedVersion=version
+        return .observe
+    }
     private func finishPlanning() {
         guard let start=modelStarted else{return}
         modelStarted=nil
@@ -552,6 +624,9 @@ struct DocumentProgress {
                 checkpoint()
                 if let pixelEffect {
                     let outcome=focusedEditor==nil ? pixelEffect:.focused
+                    if tracksProgress {
+                        review.observe(outcome,on:state.surface,pixels:outcome == .changed ? ActionFeedback.sample(state.shot.image):[])
+                    }
                     taskProgress.observe(outcome)
                     effect=outcome
                     trace.effect=outcome.rawValue
@@ -868,6 +943,7 @@ struct DocumentProgress {
                     session.endVisualWait(token:token)
                     return try replan("第一步已经执行，请根据新画面选择下一步。")
                 }
+                if lens==nil,!recovery,let result=try await postReview(suggested,in:state) {return result}
                 if suggested.verb == .blocked {
                     session.endVisualWait(token:token)
                     let result=try blocked("No safe progress on this screen.")
@@ -1144,7 +1220,9 @@ struct DocumentProgress {
                 }
                 receipt=action.verb == .canvas ? nil:VisualReceipt(state,action)
                 if let receipt {
-                    feedback=ActionFeedback(receipt:receipt,before:ActionFeedback.sample(state.shot.image))
+                    let pixels=ActionFeedback.sample(state.shot.image)
+                    if tracksProgress {review.record(state.surface,pixels:pixels)}
+                    feedback=ActionFeedback(receipt:receipt,before:pixels)
                 }
                 if action.inputText != nil || [.launch,.hotkey,.press].contains(action.verb) {closedFill=nil}
                 if retryingFill {

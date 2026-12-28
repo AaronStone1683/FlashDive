@@ -7,6 +7,7 @@ struct Runner {
             try inputChecks()
             try fillChecks()
             try groundingChecks()
+            try OutcomeChecks.run()
             try SchedulerChecks.diveProtocol()
             print("FEEDBACK PASS · display clock, stale frames, settling, selection, pointer, loops, protocol")
         } catch {print("FEEDBACK FAIL",error);exit(1)}
