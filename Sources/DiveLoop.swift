@@ -881,6 +881,16 @@ struct DocumentProgress {
                     }
                 }
                 var action=suggested
+                // Only an already available, agreeing editor hint can adjust an
+                // edge miss. Validate it before the uninterrupted click + type.
+                if action.writesAtPoint,let dual,dual.winner=="vision",let item=dual.editorHint,
+                   let adjusted=item.alignedFill(action,goal:goal,on:state.surface,among:dual.controls) {
+                    let live=await Task.detached(priority:.userInitiated) {DualControls.hit(item,on:state.surface)}.value
+                    try check();try windows.validate(state)
+                    guard live else{return try replan("编辑区域已变化。未输入，请按新截图重新定位。")}
+                    action=adjusted
+                    trace.phase=item.source+"-fill"
+                }
                 // An ordinary click after a fill may be a submit button. Only
                 // an explicit, local correction can start an input retry.
                 let refocusing=action.verb == .click && action.args.last=="focus"

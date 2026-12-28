@@ -73,8 +73,65 @@ import AppKit
         }
         print("PROGRESS PASS · stream, version, bounded facts, confirmed milestones, AX races, repeated keys")
     }
+    static func grounding()async throws {
+        // Negative X models a second display. Only injected web-area geometry
+        // is used here, no permission requests or real AX operations.
+        let surface=DiveSurface(pid:7,id:4,rect:CGRect(x:-1320,y:64,width:1280,height:900),layer:0)
+        var aligned=0
+        let goal="Search Alpha,Beta"
+        for side in [0,-56,56] {
+            for z in [0.8,1.0,1.25] {
+                let left=max(0,-Double(side)),width=1280-abs(Double(side))
+                let area=CGRect(x:surface.rect.minX+left,y:164,width:width,height:800)
+                for role in ["AXTextField","AXTextArea"] {
+                    let h=role=="AXTextField" ? 32.0:96.0
+                    let box=[160.0,200,320,h]
+                    let target=ChromeStructure.Row(node:1,role:role,name:"Keywords",group:"",box:box,emptyEditor:true)
+                    var page=ChromeStructure.Page(window:[-1320,64,1280,900],viewport:[width/z,800/z],zoom:z,doc:"p",rows:[target])
+                    var calls=0
+                    let controls=ChromeStructure.controls(page,on:surface){calls+=1;return area}
+                    precondition(calls==(side==0 ? 0:1) && controls.count==1)
+                    let item=controls[0],click=item.click!
+                    let expectedX=Int(((left+320*z)*1000/1280).rounded())
+                    let expectedY=Int(((100+(200+h/2)*z)*1000/900).rounded())
+                    precondition(click.row=="click,\(expectedX),\(expectedY)" && item.focusOnly)
+                    page.focus = .init(node:1,empty:true,box:box)
+                    let focus=ChromeStructure.focus(page,on:surface){area}
+                    precondition(focus?.covers(click)==true && focus?.documentNode==item.identity)
+                    precondition(ChromeStructure.controls(page,on:surface,webArea:{area}).isEmpty)
+                    if side != 0 {
+                        precondition(ChromeStructure.focus(page,on:surface)==nil)
+                        precondition(ChromeStructure.focus(page,on:surface,webArea:{area.offsetBy(dx:100,dy:0)})==nil)
+                        precondition(ChromeStructure.focus(page,on:surface,webArea:{area.insetBy(dx:5,dy:5)})==nil)
+                    }
+                    let y=Int(((98+200*z)*1000/900).rounded())
+                    let edge=try DiveAction("fill,\(expectedX),\(y),Alpha,Beta",goal:goal)
+                    let result=item.alignedFill(edge,goal:goal,on:surface,among:controls)
+                    precondition(result?.inputText=="Alpha,Beta" && focus?.covers(result!)==true)
+                    precondition(item.alignedFill(result!,goal:goal,on:surface,among:controls)==nil)
+                    precondition(item.alignedFill(edge,goal:goal,on:surface,among:[item,item])==nil)
+                    var occupied=item;occupied.emptyEditor=false
+                    precondition(occupied.alignedFill(edge,goal:goal,on:surface,among:[occupied])==nil)
+                    page.focus?.search=true
+                    precondition(ChromeStructure.focus(page,on:surface,webArea:{area})?.empty==nil)
+                    let dual=DualRound()
+                    dual.fixtureControls(controls)
+                    let q=DualQuery(goal:goal,app:"Demo",recent:[],items:controls)
+                    try await dual.receive("pick,1",query:q,on:surface,avoid:nil,validate:{})
+                    precondition(dual.editorHint==item && dual.pick==nil && dual.winner=="pending")
+                    let data=try q.request(key:"mock").httpBody!
+                    precondition(!String(decoding:data,as:UTF8.self).contains("emptyEditor"))
+                    dual.cancel()
+                    aligned+=1
+                }
+            }
+        }
+        print("GROUNDING PASS · \(aligned)/18 geometric fixtures · sidebar, zoom, text area, field, ambiguity, occupied fields")
+    }
+
     static func checks()async throws {
         try checkSettingsDraft()
+        try await grounding()
         try await sharedProgress()
         let old=try JSONDecoder().decode(ProviderKeys.self,from:Data(#"{"ark":"first","jev":"voice"}"#.utf8))
         precondition(old.valid && old.secondArk==nil)

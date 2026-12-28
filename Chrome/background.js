@@ -112,47 +112,60 @@ function collect(origin) {
   if (location.origin!==origin || document.visibilityState!=="visible" || !document.hasFocus() ||
       visualViewport.scale!==1 || document.querySelector('input[type=password]')) return null;
   const rows=[];
+  const editorSelector='textarea,input[type=search],input[type=text],input:not([type]),[contenteditable]';
+  const isEditor=e=>e.matches("textarea,input") || (e.isContentEditable && !e.parentElement?.isContentEditable);
+  const writable=e=>isEditor(e) &&
+      !e.matches(':disabled,[readonly],[aria-readonly=true],[aria-disabled=true]') &&
+      !e.closest('[hidden],[inert],[aria-hidden=true],[aria-disabled=true]') &&
+      e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   const clean=s=>(s||"").trim().replace(/\s+/g," ");
   const seen = globalThis.__flashDiveNodes ??= {nodes:new WeakMap(),next:0};
   function visible(e) {
-    return e && !e.closest('[hidden],[inert],[aria-hidden=true],[contenteditable=true]') &&
+    return e && !e.closest('[hidden],[inert],[aria-hidden=true],[contenteditable]') &&
       e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   }
-  // Report only geometry and emptiness of the active editor. Never export its text.
+  // A strictly local empty/not-empty bit can protect a caret. No field content leaves this function.
+  const emptyEditor=el=>el.isContentEditable ?
+    el.textContent.length===0 && !el.querySelector('img,video,[contenteditable=false]') : el.value.length===0;
   let focus;
   const field=document.activeElement;
-  if (field && (field.isContentEditable || field.matches('textarea,input[type=text],input:not([type])')) &&
-      !field.matches(':disabled,[readonly],[aria-readonly=true],[aria-disabled=true],[role=searchbox]') &&
-      !field.closest('[hidden],[inert],[aria-hidden=true]') &&
-      field.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) {
+  if (field && field.matches(editorSelector) && writable(field)) {
     const b=field.getBoundingClientRect();
     const x=Math.max(0,b.x), y=Math.max(0,b.y);
     const w=Math.min(innerWidth,b.right)-x, h=Math.min(innerHeight,b.bottom)-y;
     if (w>=8 && h>=8 && field.contains(document.elementFromPoint(x+w/2,y+h/2))) {
       if (!seen.nodes.has(field)) seen.nodes.set(field,++seen.next);
-      const empty=field.isContentEditable ? field.textContent.length===0 && !field.querySelector('img,video,[contenteditable=false]') : field.value.length===0;
+      const empty=emptyEditor(field);
       focus={node:seen.nodes.get(field),empty,box:[x,y,w,h]};
+      if (field.matches('input[type=search],[role=searchbox]')) focus.search=true;
     }
   }
-  const nodes=document.querySelectorAll('a[href],button,[role=button],[role=tab],[role=link],input[type=search],input[type=text]');
+  const nodes=document.querySelectorAll('a[href],button,[role=button],[role=tab],[role=link],'+editorSelector);
   for (let i=0;i<Math.min(nodes.length,12000) && rows.length<96;i++) {
     const el=nodes[i],b=el.getBoundingClientRect();
+    const editor=el.matches(editorSelector) && isEditor(el);
     if (b.left<0 || b.top<0 || b.right>innerWidth || b.bottom>innerHeight || b.width<8 || b.height<8 ||
-        b.height>innerHeight*.45 || el.matches(':disabled,[aria-disabled=true],a[download]') || el.isContentEditable || !visible(el)) continue;
+        b.height>innerHeight*.45 || el.matches(':disabled,[aria-disabled=true],a[download]') ||
+        (editor ? field===el || !writable(el) : !visible(el))) continue;
     if (el.matches("a") && !/^https?:$/.test(el.protocol)) continue;
     if (el.form && (el.type==="submit" || el.type==="reset")) continue;
     if (el.matches('input:focus,input[readonly],[aria-pressed],[aria-checked]')) continue;
     if (!el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))) continue;
-    const name=clean(el.getAttribute("aria-label")||el.innerText||el.title||el.placeholder);
+    // Never take text, title or descendants from an editable surface.
+    if (!editor && el.querySelector('input,textarea,[contenteditable]')) continue;
+    const name=clean(el.getAttribute("aria-label") || (editor ?
+      el.placeholder || el.getAttribute("aria-placeholder") : el.innerText || el.title));
     if (name.length<2 || name.length>64) continue;
     const section=el.closest('article,li,tr,section,[role=listitem],[role=row],[role=group]');
     const title=section?.querySelector('h1,h2,h3,h4,h5,h6,[role=heading],th');
     const rect=title?.getBoundingClientRect();
-    const group=visible(title) && rect.top>=0 && rect.bottom<=innerHeight && rect.left>=0 && rect.right<=innerWidth &&
+    const group=visible(title) && !title.querySelector('input,textarea,[contenteditable]') && rect.top>=0 && rect.bottom<=innerHeight && rect.left>=0 && rect.right<=innerWidth &&
         title.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)) ? clean(title.innerText) : "";
     if (!seen.nodes.has(el)) seen.nodes.set(el,++seen.next);
-    const role=el.matches("a[href],[role=link]")?"AXLink":el.matches("[role=tab]")?"AXTab":el.matches("input")?"AXTextField":"AXButton";
+    const role=editor ? (el.matches("input") ? "AXTextField":"AXTextArea") :
+      el.matches("a[href],[role=link]")?"AXLink":el.matches("[role=tab]")?"AXTab":"AXButton";
     rows.push({node:seen.nodes.get(el),role,name,group:group.length<=64 && group!==name?group:"",box:[b.x,b.y,b.width,b.height]});
+    if (editor) rows[rows.length-1].emptyEditor=emptyEditor(el);
   }
   return {viewport:[innerWidth,innerHeight],rows,focus};
 }

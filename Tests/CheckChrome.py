@@ -89,6 +89,29 @@ def run(root):
                 snap = read()
                 assert snap['focus']['node'] == first['node'] and not snap['focus']['empty']
                 assert 'PrivateDraft' not in str(snap)
+            page.evaluate("""() => {
+                document.querySelector('#multi').placeholder='Notes';
+                document.querySelector('#rich').setAttribute('aria-label','Rich editor');
+                document.body.insertAdjacentHTML('beforeend',
+                  '<input id="search" type="search" placeholder="Query" value="SecretSearch">'+
+                  '<input id="plain" placeholder="Text label" value="HiddenDraft">'+
+                  '<textarea readonly placeholder="NoEdits"></textarea>'+
+                  '<div aria-label="NoEdit" contenteditable="false">NoEdit</div>'+
+                  '<div contenteditable="true" aria-disabled="true" aria-label="NoInput">NoInput</div>');
+            }""")
+            page.locator('#search').focus()
+            result=read()
+            assert result['focus']['search'] and not result['focus']['empty']
+            assert 'SecretSearch' not in str(result) and 'HiddenDraft' not in str(result) and 'PrivateDraft' not in str(result)
+            labels={r['name']:r['role'] for r in result['rows']}
+            assert labels.get('Rich editor') == labels.get('Notes') == 'AXTextArea'
+            assert labels.get('Text label') == 'AXTextField'
+            empty={r['name']:r.get('emptyEditor') for r in result['rows']}
+            assert empty['Notes'] is empty['Rich editor'] is empty['Text label'] is False
+            page.locator('#rich').fill('')
+            page.locator('#search').focus()
+            assert next(r for r in read()['rows'] if r["name"]=="Rich editor")["emptyEditor"] is True
+            assert not {'NoEdits','NoEdit','NoInput','Query'}.intersection(labels)
             page.locator('input[readonly]').focus()
             assert not read().get('focus')
             page.evaluate("document.body.insertAdjacentHTML('beforeend','<input type=password>')")
