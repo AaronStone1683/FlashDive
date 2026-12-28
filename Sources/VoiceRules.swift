@@ -1,6 +1,6 @@
 import Foundation
 
-/// A local decision only authorizes opening one unambiguously named bundle.
+/// A local launch decision only authorizes one unambiguously named bundle.
 /// Never infer a target from a substring of a search, message or URL.
 enum VoiceRules {
     static let shortPause=0.18
@@ -53,9 +53,24 @@ enum VoiceRules {
         return VoiceTurn.control(rest) || VoiceTurn.correction(rest) || VoiceTurn.nonRequest(rest) ||
             rest.range(of:#"^(?:还是|或者|要不|是不是|好不好|可以吗|吗|不如|等等|改用|不[，,]|(?:or|rather|wait|sorry|no)\b)"#,options:options) != nil
     }
+    /// An explicit mid-sentence replacement invalidates the earlier gate.
+    /// Keep parameter-only revisions together for contextual interpretation.
+    static func replacement(in text:String)->String? {
+        guard let match=text.range(of:#"(?:^|[，,。.!！]\s*)(?:不对|说错了|actually\b|no(?=[,，]))[，,。!！\s]*"#,options:options),
+              !VoiceTurn.nonRequest(text),
+              !needsEndpoint(String(text[..<match.lowerBound])) else{return nil}
+        let prefix=String(text[..<match.lowerBound]).clean
+        guard prefix.isEmpty || startsTask(prefix) else{return nil}
+        let new=String(text[match.upperBound...]).clean
+        guard startsTask(new),!VoiceTurn.nonRequest(new),!objection(new) else{return nil}
+        return new
+    }
     /// Dictated content can itself include commas and words like "then".
     /// Keep it whole for the ordinary endpoint decision.
     static func needsEndpoint(_ text:String)->Bool {
-        text.range(of:#"[“「『\"‘]|不对|说错了|还是|或者|\b(?:instead|actually|or)\b|输入|键入|粘贴|正文|内容是|发送|发布|删除|支付|购买|转账|\b(?:type|paste|send|post|publish|delete|pay|buy)\b"#,options:options) != nil
+        // A watch request binds a condition to its consequent action.
+        // Don't segment the action away from the condition or preview it.
+        if withoutConnector(text).range(of:#"^(?:(?:请帮我|帮我|麻烦你|请|please\b)\s*)?(?:等|盯着|留意|监控|监听|watch\b|wait\b|(?:notify me|tell me|let me know)\s+when\b)"#,options:options) != nil {return true}
+        return text.range(of:#"[“「『\"‘]|不对|说错了|还是|或者|\b(?:instead|actually|or)\b|输入|键入|粘贴|正文|内容是|发送|发布|删除|支付|购买|转账|\b(?:type|paste|send|post|publish|delete|pay|buy)\b"#,options:options) != nil
     }
 }

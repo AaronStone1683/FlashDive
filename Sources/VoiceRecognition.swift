@@ -14,12 +14,19 @@ enum VoiceRecognition {
     static func hints(language:String,apps:[String],custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
         let terms=vocabulary(custom)
         let actions=language.hasPrefix("zh") ?
-            ["打开","启动","显示","查看","搜索","新建","切换","关闭","输入","暂停","停止","等一下","撰写","邮件","邮箱地址","收件人","主题","日程","会议","提醒事项"] :
-            ["open","launch","show","search","create","switch","close","type","pause","stop","compose","email","recipient","meeting","reminder"]
+            ["打开","启动","显示","查看","搜索","新建","切换","关闭","输入","暂停","停止","等一下","撰写","邮件","邮箱地址","收件人","主题","日程","会议","提醒事项","往上滚","往下滚","返回上一页","继续执行","不对"] :
+            ["open","launch","show","search","create","switch","close","type","pause","stop","compose","email","recipient","meeting","reminder","scroll up","scroll down","go back one page","resume"]
         var seen=Set<String>()
         return Array((Array(terms)+actions+apps).filter{!$0.isEmpty && seen.insert($0.folded).inserted}.prefix(64))
     }
 
+    /// Only for on-device recognition. Keep app names ahead of the static
+    /// catalog without evicting the user's custom terms or sending history.
+    static func prioritized(_ base:[String],active:[String],custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
+        let names=active.filter{ (1...64).contains($0.count) && !TaskMemory.sensitive($0) }
+        var seen=Set<String>()
+        return Array((vocabulary(custom)+names+base).filter{seen.insert($0.folded).inserted}.prefix(64))
+    }
     // Change separators only within an otherwise complete, literal address.
     // Do not guess letters, provider names, or top-level domains.
     static func finalized(_ raw:String)->String {

@@ -137,6 +137,7 @@ final class LiveAudio {
     private var decisionAudioTime=0.0
     private var escape:Any?
     private var hints=[String]()
+    private var pin:VoiceNavigationPin?
     private var generation=0,segment=0
     private var segmentStarted=0.0
     private var firstTranscript:Double?
@@ -325,7 +326,15 @@ final class LiveAudio {
         segment+=1
         let token=segment
         let old=recognition
-        let input=LiveSpeechStream(hints:hints)
+        // These app names stay on device. Doubao still gets only explicit
+        // custom terms, never window titles, OCR, history, or installed apps.
+        var active=[String]()
+        if let s=session {
+            active=[s.target?.localizedName,s.boundTarget?.localizedName,s.followUpApp?.localizedName,
+                    NSWorkspace.shared.frontmostApplication?.localizedName].compactMap{$0}
+            active+=s.conversation.tasks.recent().suffix(3).reversed().map(\.app)
+        }
+        let input=LiveSpeechStream(hints:VoiceRecognition.prioritized(hints,active:active))
         finishing=nil;turn.boundary();transcript="";segmentStarted=timeNow();firstTranscript=nil
         audio.replace(input)
         old?.cancel()
@@ -392,7 +401,7 @@ final class LiveAudio {
         }
     }
     private func dropPending(_ message:String){
-        warmup?.cancel();warmup=nil;context=nil
+        warmup?.cancel();warmup=nil;context=nil;pin=nil
         if let s=session,preview != nil,s.running,s.gen==previewGeneration {s.cancel(reason:message)}
         cancelDecision();previews.removeAll()
         turn.discard(transcript)
@@ -402,6 +411,8 @@ final class LiveAudio {
     private func hear(_ phrase:String,final:Bool=false,pauses:[String]=[],acoustic:VoiceContext?=nil){
         guard enabled,let s=session else{return}
         let now=timeNow()
+        let firstWords=transcript.isEmpty
+        if firstWords {pin=nil}
         transcript=phrase.clean
         context=acoustic.map{(transcript,$0)}
         if firstTranscript==nil,hasAudio,!transcript.isEmpty {
@@ -412,6 +423,10 @@ final class LiveAudio {
                 ? "Speech onset · \(Int((now-onset)*1000)) ms":(cloud==nil ? "Local ASR":"Doubao ASR")
             s.log(Entry(title:final ? "First transcript (final)":"First partial transcript",detail:detail))
         }
+        // At idle an isolated partial “wait” may grow into “wait until …”.
+        // During a task or gate it remains an immediate interrupt.
+        if !final,!s.running,decision==nil,previews.isEmpty,turn.pending.isEmpty,
+           transcript.lowercased()=="wait" {pin=nil;caption=transcript;return}
         switch turn.hear(transcript,now:now,final:final,pauses:pauses){
         case .stop:
             if s.running {s.cancel(reason:"Paused by voice.")}
@@ -439,7 +454,17 @@ final class LiveAudio {
             else {cancelDecision();caption=turn.pending}
             return
         }
-        warm(s,now:now)
+        // Pin before any async decision, once per recognition segment.
+        // No screen reads on synthetic replay and no foreground activation.
+        if firstWords {
+            #if FLASHDIVE_LIVE_TEST
+            if let testPin {pin=testPin()}
+            else {pin=engine == nil ? nil:VoiceNavigationPin.capture(s)}
+            #else
+            pin=VoiceNavigationPin.capture(s)
+            #endif
+        }
+        if VoiceNavigation.parse(turn.pending)==nil {warm(s,now:now)}
         if let active=judging,!turn.contains(active) || (active.tentative && (final || turn.hasBoundary(active) ||
             (active.launch==nil && VoiceRules.opensApp(turn.pending)))) {
             cancelDecision()
@@ -457,6 +482,13 @@ final class LiveAudio {
         return hasAudio
     }
 
+    private func navigate(_ action:VoiceNavigation,pin:VoiceNavigationPin,in s:Session)->Bool {
+        #if FLASHDIVE_LIVE_TEST
+        if let testNavigate {return testNavigate(pin,action)}
+        if engine==nil {return false}
+        #endif
+        return pin.dispatch(action,in:s)
+    }
     // Single-flight decisions, coalesced ASR updates. WAIT retains the entire
     // uncommitted buffer. Only a successful handoff consumes its exact prefix.
     private func offer(now:Double,quiet:Double){
@@ -472,6 +504,28 @@ final class LiveAudio {
               turn.contains(piece) else{return}
         if hasAudio {
             s.log(Entry(title:"Speech · "+piece.phase.rawValue,detail:"Since ASR update · \(Int(max(0,now-turn.changed)*1000)) ms"))
+        }
+        if previews.isEmpty,let pin,let action=turn.directNavigation(piece),
+           action != .browserBack || pin.browser {
+            // A final is handled in this actor turn. Never defer, retry, or
+            // re-target a direct gesture when its original surface is stale.
+            self.pin=nil
+            // A recognizer may resend a back command on segment rollover.
+            // Repeated scroll gestures are useful and deliberately allowed.
+            if action == .browserBack,VoiceNavigation.parse(turn.previous)==action,now-turn.submitted<2 {
+                turn.commit(piece.text,now:now);caption="Listening…";return
+            }
+            guard navigate(action,pin:pin,in:s) else{
+                dropPending("Navigation skipped · check the active window and repeat.")
+                return
+            }
+            let elapsed=Int(max(0,timeNow()-now)*1000)
+            turn.commit(piece.text,now:now)
+            caption="Listening…"
+            s.saveCheckpoint(nil)
+            s.traceVoice(stage:action == .browserBack ? "local-back":"local-scroll",ms:elapsed)
+            s.entryStatus(action == .browserBack ? "Back requested":"Scroll requested", "Local voice · \(elapsed) ms")
+            return
         }
         gateSerial+=1
         let id=gateSerial
@@ -611,9 +665,11 @@ final class LiveAudio {
         recognition?.cancel();recognition=nil;recognizer=nil
         if let s=session,s.running {s.cancel(reason:"Live Voice stopped.")}
         if let s=session {s.log(Entry(title:"Live Voice stopped",detail:provider.rawValue))}
-        session=nil;secret="";hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
+        session=nil;secret="";pin=nil;hints=[];caption="";turn=VoiceTurn();transcript="";failures=0
     }
     #if FLASHDIVE_LIVE_TEST
+    var testPin:(()->VoiceNavigationPin?)?
+    var testNavigate:((VoiceNavigationPin,VoiceNavigation)->Bool)?
     var simulateStreaming=false
     var allowPreview=false
     var receipt:((String)->Void)?

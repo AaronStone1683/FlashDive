@@ -9,13 +9,23 @@ struct Runner {
             do {try await run();exit(0)}
             catch {print("FAIL",error.localizedDescription);exit(1)}
         }
+        #if FLASHDIVE_HEADLESS_VOICE
+        dispatchMain()
+        #else
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.run()
+        #endif
     }
     @MainActor static func run()async throws {
         let s=Session(),v=s.liveSpeech
         s.simpleHome=true;s.axMode=true;s.appVision=true
+        #if FLASHDIVE_HEADLESS_VOICE
+        precondition(CommandLine.arguments.count==1)
+        v.testPin={nil}
+        try await checkNavigation()
+        #else
         s.refresh()
+        #endif
         var commands=[String]()
         v.receipt={commands.append($0);print("RECEIPT",$0);fflush(stdout)}
         let args=CommandLine.arguments
@@ -286,6 +296,7 @@ extension Runner {
         s.areaSelection=nil
         v.stop()
         print("VOICE CANVAS PASS · no provisional marks, revised phrase, selection waits for final")
+        #if !FLASHDIVE_HEADLESS_VOICE
         let window=NSWindow(contentRect:NSRect(x:100,y:100,width:1,height:1),styleMask:.borderless,backing:.buffered,defer:true)
         window.alphaValue=0
         window.isReleasedWhenClosed=false
@@ -302,6 +313,7 @@ extension Runner {
         VoiceHotkeys.perform(.bar,session:s)
         guard !v.enabled,!window.isVisible else{throw Problem("Hidden voice session stayed live.")}
         print("SHORTCUT PASS · preserve draft, stop, hide stops listening")
+        #endif
     }
 }
 

@@ -19,6 +19,7 @@ struct VoiceTurn {
     private var finalResume=false
     private var endpoint=false
     private var question=false
+    private var sealed=false
     private var carry=""
     private var consumed=[String]()
     private var spoken=""
@@ -40,7 +41,8 @@ struct VoiceTurn {
     }
     static func control(_ phrase:String)->Bool {
         let command=phrase.folded.trimmingCharacters(in:.punctuationCharacters)
-        return ["暂停","停下","停一下","停止","等一下","等一等","等下","先停一下","取消","别动","pause","stop","holdon","wait"].contains(command)
+        return ["暂停","暂停一下","暂停任务","停下","停一下","停止","停止执行","停止任务","等一下","等一等","等下","先停","先停一下","先暂停","请暂停","请停止","稍等一下","取消","取消任务","算了","别动",
+                "pause","stop","holdon","wait","pleasepause","pleasestop","cancel","stopplease","cancelthat","nevermind"].contains(command)
     }
     // The binary classifier sometimes treats quoted or negated imperatives
     // as requests. Block unambiguous lead-ins before any speculative work.
@@ -87,6 +89,13 @@ struct VoiceTurn {
         }
         return true
     }
+    // Only standalone ASR finals are eligible. A clause inside another
+    // instruction can depend on an earlier navigation or dictated content.
+    func directNavigation(_ piece:Piece)->VoiceNavigation? {
+        guard endpoint,!question,piece.phase == .boundary,piece.text==pending,
+              carry.isEmpty,consumed.isEmpty,spoken.trimmingCharacters(in:Self.separators)==pending else{return nil}
+        return VoiceNavigation.parse(spoken)
+    }
     func hasBoundary(_ piece:Piece)->Bool {
         breaks.contains(piece.text)
     }
@@ -95,13 +104,18 @@ struct VoiceTurn {
         if !prefix.isEmpty && !breaks.contains(prefix) {breaks.append(prefix)}
     }
     mutating func hear(_ words:String,now:Double,final:Bool=false,pauses:[String]=[])->Update {
+        // A late final can extend or replace the same partial that paused
+        // the task. Only a fresh recognition segment can authorize new work.
+        guard !sealed else{return .unchanged}
         guard let tail=remainder(words) else{return .revised}
-        if Self.control(tail) {return .stop}
+        if Self.control(tail) {sealed=true;return .stop}
         // A correction starting a fresh ASR segment supersedes pending work.
         // Don't let a slow gate commit the earlier target after the correction.
-        let corrected = !carry.isEmpty && (Self.correction(tail) || Self.nonRequest(tail))
+        let replacement=VoiceRules.replacement(in:tail)
+        let corrected = replacement != nil || (!carry.isEmpty && (Self.correction(tail) || Self.nonRequest(tail)))
         if corrected {carry="";stable="";breaks=[];tried=[];recheck=nil}
-        let next=[carry,tail].filter{!$0.isEmpty}.joined(separator:" ").trimmingCharacters(in:Self.separators)
+        let effective=final ? (replacement ?? tail):tail
+        let next=[carry,effective].filter{!$0.isEmpty}.joined(separator:" ").trimmingCharacters(in:Self.separators)
         finalResume=final && Self.isResume(next) && Self.isResume(words)
         endpoint=final
         question=words.clean.last.map{"？?".contains($0)} == true
@@ -109,7 +123,7 @@ struct VoiceTurn {
         // disappear even if the normalized words themselves are unchanged.
         breaks.removeAll()
         if !carry.isEmpty && carry != next {mark(carry)}
-        for pause in pauses {
+        for pause in pauses where replacement==nil {
             if let part=remainder(pause),!part.isEmpty {
                 let candidate=[carry,part].filter{!$0.isEmpty}.joined(separator:" ")
                 if next.hasPrefix(candidate) && !VoiceRules.needsEndpoint(candidate) {mark(candidate)}
@@ -120,7 +134,7 @@ struct VoiceTurn {
         for match in Self.clauses.matches(in:next,range:NSRange(location:0,length:ns.length)) where match.range.location>0 {
             let prefix=ns.substring(to:match.range.location)
             if VoiceRules.needsEndpoint(prefix) {break}
-            if Self.control(ns.substring(from:NSMaxRange(match.range))) {return .stop}
+            if Self.control(ns.substring(from:NSMaxRange(match.range))) {sealed=true;return .stop}
             mark(prefix)
         }
         if final || words.clean.last.map({"，,。！!；;".contains($0)}) == true {mark(next)}
@@ -128,7 +142,7 @@ struct VoiceTurn {
         if next==pending && !corrected {return .unchanged}
         let old=corrected ? "":pending
         if !old.isEmpty,let diff=Self.suffix(next,after:old) {
-            if Self.control(diff) {return .stop}
+            if Self.control(diff) && !VoiceRules.needsEndpoint(old) {sealed=true;return .stop}
             if now-changed>=0.14 {stable=old}
         }else if !old.isEmpty {
             stable="";lastProbe=0
@@ -138,7 +152,7 @@ struct VoiceTurn {
         return corrected ? .corrected:.changed
     }
     mutating func boundary(){
-        carry=pending;spoken="";consumed=[]
+        sealed=false;carry=pending;spoken="";consumed=[]
     }
     mutating func next(now:Double,quiet:Double,allowProbe:Bool,streaming:Bool=false,previewBase:String?=nil,
                        resolve:((String)->VoiceRules.Launch?)?=nil)->Piece? {
@@ -173,7 +187,8 @@ struct VoiceTurn {
             recheck=nil
             return Piece(text:pending,phase:.settled)
         }
-        guard allowProbe,!question,!VoiceRules.needsEndpoint(pending) else{return nil}
+        guard allowProbe,!question,!VoiceRules.needsEndpoint(pending),
+              VoiceNavigation.parse(pending)==nil else{return nil}
         if streaming && !endpoint,let resolve,VoiceRules.opensApp(pending) {
             // A stalled partial is not a pause. Require both clocks and
             // never promote a short app alias or a loose catalog match.

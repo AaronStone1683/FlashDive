@@ -22,6 +22,9 @@ import AppKit
         surface=Self.currentSurface(session)
     }
     static func currentSurface(_ session:Session)->DiveSurface? {
+        #if FLASHDIVE_LIVE_TEST
+        if let pin=session.liveSpeech.testPin {return pin()?.surface}
+        #endif
         let focused=session.selected != 0 ? session.target : session.followUpApp
         if session.selected != 0 || focused != nil {
             return focused.flatMap{DiveSurface.visible($0).first}
@@ -63,15 +66,21 @@ import AppKit
     private let surface:DiveSurface?
     private let active:pid_t?
     private let bundle:String?
+    private static func activeProcess(_ session:Session)->pid_t? {
+        #if FLASHDIVE_LIVE_TEST
+        if let pin=session.liveSpeech.testPin {return pin()?.surface.pid}
+        #endif
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
     init(_ text:String,session s:Session){
         generation=s.gen;selected=s.selected
-        active=NSWorkspace.shared.frontmostApplication?.processIdentifier
+        active=Self.activeProcess(s)
         surface=SpokenCommand.currentSurface(s)
         bundle=AppTarget.match(text,in:s.applicationChoices)?.app.id
     }
     func valid(_ text:String,session s:Session)->Bool {
         generation==s.gen && selected==s.selected && !s.running &&
-        active==NSWorkspace.shared.frontmostApplication?.processIdentifier &&
+        active==Self.activeProcess(s) &&
         surface==SpokenCommand.currentSurface(s) &&
         bundle==AppTarget.match(text,in:s.applicationChoices)?.app.id
     }
