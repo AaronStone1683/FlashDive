@@ -103,6 +103,7 @@ struct Entry:Identifiable {
     @Published var selected:pid_t=0 {didSet{if oldValue != selected {windowVision=false;clickQueue=nil;secondPID=0;if axMode && !running && !alert {history=false;status(Session.prompt)};if coordinateMode {status(Session.prompt)}}}}
     @Published var history=false
     @Published var rows:[Entry]=[]
+    var queuedFollowUp:PendingFollowUp?
     var traceOrigin:Double?
     @Published var traces=[RoundTrace]()
     private var visualWait:(id:UUID,token:Int,frame:Int,started:Double)?
@@ -186,6 +187,7 @@ struct Entry:Identifiable {
         log(Entry(title:message,detail:source,bad:true))
     }
     func cancel(reason:String="已停止，未执行的动作已取消"){
+        queuedFollowUp=nil
         endTrace("interrupted")
         clearGuidance()
         let cancelledVisual=running && appVision

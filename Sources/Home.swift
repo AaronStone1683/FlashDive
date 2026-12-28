@@ -99,6 +99,12 @@ extension Session {
             if !running {continueTask(voice:voice)}
             return
         }
+        if running,voice==nil,simpleHome,traceOrigin != nil,areaSelection==nil,
+           let queued=PendingFollowUp(goal,generation:gen,selected:selected,now:timeNow()) {
+            queuedFollowUp=queued
+            log(Entry(title:"Follow-up saved for this task",detail:"Next"))
+            return
+        }
         if running {cancel(reason:"Updated instruction.")}
         saveCheckpoint(nil)
         if window != nil {

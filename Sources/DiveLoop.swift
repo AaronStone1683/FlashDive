@@ -143,12 +143,15 @@ struct DocumentProgress {
         let literal=input.flatMap{goal.contains($0.text) ? $0.text:nil}
         session.saveCheckpoint(TaskCheckpoint(goal:goal,app:app,surface:windows.current,
             created:timeNow(),document:document,fileURL:file?.url,delivery:delivery,written:written,
-            pending:pendingVerification,verbs:verbs,steps:priorSteps+steps,lastLiteral:literal,day:Date(),pageOnly:pageOnly))
+            pending:pendingVerification,verbs:verbs,steps:priorSteps+steps,lastLiteral:literal,day:Date(),pageOnly:pageOnly,progress:tracksProgress ? taskProgress:nil))
     }
     func restore(_ saved:TaskCheckpoint)throws {
         guard saved.valid,app==saved.app,windows.current==saved.surface,goal==saved.goal,
               file?.url==saved.fileURL else{throw Problem("Task context changed. Please start again.")}
         pageOnly=saved.pageOnly
+        if let progress=saved.progress {
+            taskProgress=progress;taskProgress.start(goal,epoch:token)
+        }
         document=saved.document;delivery=saved.delivery;written=saved.written
         pendingVerification=saved.pending;priorSteps=saved.steps;resumed=true
         input=saved.lastLiteral.map{InputRecovery($0,on:saved.surface)}
@@ -185,6 +188,7 @@ struct DocumentProgress {
         document.content=file?.content ?? ""
         dates=file==nil ? TaskDate.resolve(goal):[]
         windows=try DiveWindows(app,readOnly:readOnly);apps=[app]
+        taskProgress.start(goal,epoch:token)
         if s.secondPID != 0 {
             guard let other=s.apps.first(where:{$0.processIdentifier==s.secondPID}),other != app,!other.isTerminated else{throw Problem("第二个应用已失效。")}
             apps.append(other)
@@ -621,7 +625,6 @@ struct DocumentProgress {
                     }
                 }
                 revision+=1
-                checkpoint()
                 if let pixelEffect {
                     let outcome=focusedEditor==nil ? pixelEffect:.focused
                     if tracksProgress {
@@ -640,6 +643,8 @@ struct DocumentProgress {
                 // The action ran as soon as line 1 arrived. Sample optional
                 // annotations now without adding a wait to the normal observation.
                 finishTail()
+                if tracksProgress {taskProgress.bind(state.surface)}
+                checkpoint()
                 if let priorRound {endRound(priorRound,frame:turn-1)}
                 if fillReview != nil {try await inspectWrite(state)}
                 if fillReview==nil,hasClickReceipt,focusedEditor==nil,try await recovery(state,round:priorRound) {continue}
@@ -832,7 +837,7 @@ struct DocumentProgress {
                 recent:recent,key:extra,effect:observed,context:context,chrome:chrome,pageOnly:pageOnly,
                 avoid:avoid,validate:{ [self] in
                     try self.check()
-                    guard self.session.dualPlanning,self.session.secondaryArk==extra,self.revision==frame,self.taskProgress.version==snapshot.version,
+                    guard self.session.dualPlanning,self.session.secondaryArk==extra,self.revision==frame,self.taskProgress.matches(snapshot),
                           self.session.structureContext==context else{throw CancellationError()}
                     try self.windows.validate(state,identityOnly:true)
                 })
@@ -916,7 +921,7 @@ struct DocumentProgress {
                 default:break
                 }
                 if let dual {
-                    guard dual.snapshot.version==taskProgress.version else{throw VisualMiss.changed}
+                    guard taskProgress.matches(dual.snapshot) else{throw VisualMiss.changed}
                     trace.phase=dual.winner
                 }
                 guard pending.isEmpty,marks==0 else{throw InkCommand.bad}
@@ -1213,7 +1218,7 @@ struct DocumentProgress {
                 if reference?.ink != nil {reference=nil}
                 progress.record(proposed)
                 if tracksProgress {
-                    taskProgress.record(action,on:state.surface)
+                    taskProgress.record(action,on:state.surface,lane:trace.lane)
                     if let dual,dual.winner != "vision",let label=dual.pick?.label {
                         taskProgress.noteTarget(label,goal:goal)
                     }
@@ -1400,6 +1405,16 @@ extension Session {
                     if !alert {saveCheckpoint(nil)}
                     if voice?.provisional != true {rememberTurn(alert ? "stopped":"finished")}
                     boundTarget=nil;running=false;operation=nil;windowVision=false
+                    if let queued=queuedFollowUp {
+                        queuedFollowUp=nil
+                        if queued.ready(generation:token,selected:selected,now:timeNow(),finished:!alert),
+                           voice?.provisional != true,areaSelection==nil,!liveSpeech.enabled {
+                            dispatchCommand(queued.text)
+                        }else{
+                            if homeDraft.isEmpty {homeDraft=queued.text}
+                            log(Entry(title:"Follow-up not run",detail:"Next"))
+                        }
+                    }
                 }
             }
             do {

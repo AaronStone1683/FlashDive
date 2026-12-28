@@ -133,6 +133,7 @@ import AppKit
         try checkSettingsDraft()
         try await grounding()
         try await sharedProgress()
+        try checkLedger()
         let old=try JSONDecoder().decode(ProviderKeys.self,from:Data(#"{"ark":"first","jev":"voice"}"#.utf8))
         precondition(old.valid && old.secondArk==nil)
         var saved=old
