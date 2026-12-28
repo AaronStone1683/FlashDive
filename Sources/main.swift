@@ -67,7 +67,7 @@ import AppKit
         let launchSize=session.simpleHome ? homeSize:fullSize
         w=DiveWindow(contentRect:NSRect(origin:.zero,size:launchSize),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         w.delegate=self;w.title="FlashDive";w.isReleasedWhenClosed=false
-        w.appearance=NSAppearance(named:session.dark ? .darkAqua:.aqua)
+        w.appearance=session.simpleHome ? nil:NSAppearance(named:session.dark ? .darkAqua:.aqua)
         w.titlebarAppearsTransparent=true;w.titleVisibility = .hidden
         w.isOpaque=false;w.backgroundColor = .clear
         w.titlebarSeparatorStyle = .none

@@ -441,6 +441,7 @@ struct Console:View {
     }
 }
 struct Root:View {
+    @Environment(\.colorScheme) private var systemScheme
     @ObservedObject var s:Session
     @ObservedObject var trial:Trial
     var body:some View{
@@ -462,8 +463,9 @@ struct Root:View {
                 }
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).ignoresSafeArea()
-        .environment(\.colorScheme,s.dark ? .dark:.light).tint(ocean)
-        .onChange(of:s.dark){_,night in s.window?.appearance=NSAppearance(named:night ? .darkAqua:.aqua)}
+        .environment(\.colorScheme,s.simpleHome ? systemScheme:(s.dark ? .dark:.light)).tint(ocean)
+        .onChange(of:s.dark){_,night in if !s.simpleHome {s.window?.appearance=NSAppearance(named:night ? .darkAqua:.aqua)}}
+        .onChange(of:s.simpleHome){_,home in s.window?.appearance=home ? nil:NSAppearance(named:s.dark ? .darkAqua:.aqua)}
     }
 }
 

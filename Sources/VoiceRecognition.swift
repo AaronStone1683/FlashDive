@@ -3,6 +3,7 @@ import Foundation
 /// Bias Apple's decoder before it transcribes. Never turn a similar-sounding
 /// name into an address or silently substitute a contact from a dictionary.
 enum VoiceRecognition {
+    static var defaultLanguage:String {Locale.preferredLanguages.first?.hasPrefix("zh")==true ? "zh-CN":"en-US"}
     static let termsKey="voiceCustomTerms"
     static func vocabulary(_ custom:String=UserDefaults.standard.string(forKey:termsKey) ?? "")->[String] {
         var seen=Set<String>()

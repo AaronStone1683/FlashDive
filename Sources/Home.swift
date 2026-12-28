@@ -124,7 +124,7 @@ extension Session {
         refresh()
         if requireLaunch && !launchOnly {recordIssue("Launch target changed. Please repeat.",source:"Voice");return}
         if !launchOnly && diveModel == .ark && activeArk.clean.isEmpty && localArkFile != nil {loadLocalArk()}
-        guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置中激活邀请码，或在 Developer 填写 "+diveModel.service+" 密钥。",source:"Settings");return}
+        guard launchOnly || closeRequest != nil || !diveKey.clean.isEmpty else{recordIssue(diveModel == .local ? CodexBridge.missing:"请在设置中激活邀请码，或在 Access & API Keys 填写 "+diveModel.service+" 密钥。",source:"Settings");return}
         guard launchOnly || ((assist || areaSelection?.ink != nil || InkRequest.intent(text) == .annotate) && capture) else{recordIssue("请在设置里开启辅助功能和屏幕录制。",source:"Settings");return}
         startDive(voice:voice)
     }
@@ -215,7 +215,8 @@ struct Home:View {
     @State private var settings=false
     @State private var history=false
     @ObservedObject private var live:LiveSpeech
-    @AppStorage("dictationLocale") private var language="zh-CN"
+    @AppStorage("dictationLocale") private var language=VoiceRecognition.defaultLanguage
+    @Environment(\.colorScheme) private var scheme
     init(s:Session){
         self.s=s
         live=s.liveSpeech
@@ -227,8 +228,8 @@ struct Home:View {
         live.enabled ? "Stop Live Voice":"Start Live Voice"
     }
     private var subtitle:String {HomeEnglish.status(s.note)}
-    private var ink:Color {s.dark ? .white:Color(rgb:0x142e56)}
-    private var muted:Color {s.dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
+    private var ink:Color {scheme == .dark ? .white:Color(rgb:0x142e56)}
+    private var muted:Color {scheme == .dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
     private var activity:Bool {!active && s.note != Session.prompt}
     private var placeholder:String {
         if live.enabled {return live.caption}
@@ -304,7 +305,7 @@ struct Home:View {
             }
         }.padding(.trailing,7)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(Grip()).background(s.dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:24))
+        .background(Grip()).background(scheme == .dark ? Color(rgb:0x18273e):Color(rgb:0xfcfdff),in:RoundedRectangle(cornerRadius:24))
         .clipShape(RoundedRectangle(cornerRadius:24))
         .popover(isPresented:$history,arrowEdge:.bottom){HomeHistory(s:s)}
         .onChange(of:s.homeDraft,initial:true){_,_ in fit()}
@@ -351,7 +352,7 @@ struct Home:View {
         if text.hasPrefix("已连接") {return "Connected"}
         if text.contains("识别应用") {return "Finding the app…"}
         if text.contains("重新截图") {return "Refreshing the window…"}
-        if text.contains("密钥") || text.contains("鉴权") {return "Activate an invite in Settings or add API keys under Developer."}
+        if text.contains("密钥") || text.contains("鉴权") {return "Open Settings → Access & API Keys to activate an invite or add keys."}
         if text.contains("CodexBridge") {return "Check CodexBridge and your Codex sign-in."}
         if text.contains("已填入") {return "Ready to edit"}
         if text.contains("辅助功能") || text.contains("权限") {return "Check Accessibility and Screen Recording."}
@@ -444,260 +445,5 @@ private struct HomeHistory:View {
                 }.frame(height:min(280,CGFloat(s.rows.count)*36+(s.rows.contains(where:{$0.bad}) ? 52:0)))
             }
         }.frame(width:352).padding(18)
-    }
-}
-private struct HomeAccess:View {
-    @ObservedObject var s:Session
-    @ObservedObject var live:LiveSpeech
-    @State private var developer=false
-    @State private var second=""
-    @State private var invite=""
-    @State private var ark=""
-    @State private var jev=""
-    private var locked:Bool {s.busy || live.enabled}
-    private func activate(){
-        if s.activateInvite(invite) {invite=""}
-    }
-    private func back(){
-        developer=false;second="";ark="";jev="";s.keychainError=nil
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:8){
-            HStack {
-                if developer {
-                    Label("Developer",systemImage:"chevron.left.forwardslash.chevron.right").fontWeight(.medium)
-                    Spacer()
-                    Button("Back"){back()}
-                }else{
-                    if s.invitedKeys != nil {
-                        Label("Invite active",systemImage:"checkmark.seal.fill").foregroundStyle(ocean)
-                    }else if s.storedKeys != nil && s.storedKeys?.invite==nil {
-                        Label("Personal API keys",systemImage:"key.fill")
-                    }else{
-                        Text("Access").fontWeight(.medium)
-                    }
-                    Spacer()
-                    Button("Developer"){
-                        invite="";ark=s.key;jev=s.jevKey;second=s.secondaryArk;s.keychainError=nil;developer=true
-                    }.disabled(locked)
-                }
-            }
-            if developer {
-                if s.storedKeys != nil {
-                    Text("Parallel planning · Second Ark key").font(.caption)
-                    SecureField("Second Ark API key",text:$second).textFieldStyle(.roundedBorder)
-                    Text("Keeps your current access. Clear this field and save to remove the second key.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Button("Save second key"){if s.saveSecondary(second){back()}}.disabled(locked || second==s.secondaryArk)
-                    Divider()
-                }
-                Text("DeepSeek · Volcengine Ark Coding").font(.caption)
-                SecureField("Ark API key",text:$ark).textFieldStyle(.roundedBorder)
-                Text("Jev · TypeSafe").font(.caption)
-                SecureField("Jev API key (optional)",text:$jev).textFieldStyle(.roundedBorder)
-                Text("Saving replaces existing access. Leave Jev blank to use DeepSeek for voice decisions.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Button("Save in Keychain"){if s.useDeveloperKeys(ark:ark,jev:jev){back()}}
-                    .disabled(locked || ark.clean.isEmpty).buttonStyle(.borderedProminent).tint(ocean)
-            }else{
-                if s.invitedKeys==nil {
-                    if InvitePack.resource != nil {
-                        HStack{
-                            SecureField("Invite code",text:$invite).textFieldStyle(.roundedBorder)
-                                .onSubmit{activate()}
-                            Button("Activate"){activate()}.buttonStyle(.borderedProminent).tint(ocean)
-                                .disabled(locked || invite.clean.isEmpty)
-                        }
-                        if s.storedKeys != nil {
-                            Text("Activation replaces saved access.").foregroundStyle(.secondary).font(.caption)
-                        }else{
-                            Link("Request an invite ↗",destination:URL(string:"mailto:zhiyugege@gmail.com?subject=FlashDive%20invite")!).font(.caption)
-                        }
-                    }else if s.storedKeys==nil {
-                        Text("Add your API keys in Developer. Invite codes work in the release DMG.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if s.storedKeys != nil {
-                    HStack{
-                        Label("Saved in Keychain",systemImage:"lock").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Forget"){s.forgetProviderKeys();invite=""}.disabled(locked)
-                    }.font(.caption)
-                }
-            }
-            if locked {Text("Stop the task and Live Voice to change access.").font(.caption).foregroundStyle(.secondary)}
-            if let error=s.keychainError {Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
-        }.controlSize(.small)
-    }
-}
-
-private struct DoubaoSettings:View {
-    @ObservedObject var s:Session
-    @ObservedObject var live:LiveSpeech
-    @AppStorage(DoubaoASR.preferenceKey) private var enabled=false
-    @State private var speechKey=""
-    @State private var error:String?
-    private var saved:Bool {s.storedKeys?.doubao != nil}
-    private func save(_ key:String) {
-        if s.saveDoubao(key) {
-            speechKey="";error=nil;enabled = !key.isEmpty
-        }else{error=s.keychainError ?? "Save access first."}
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:6){
-            if saved {
-                Toggle("Prefer Doubao ASR",isOn:$enabled)
-            }else{
-                Text("Doubao ASR · optional").fontWeight(.medium)
-            }
-            Text("When enabled, Live Voice streams microphone audio and your vocabulary to Volcengine. Charges may apply. Falls back to local recognition.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            if s.storedKeys != nil {
-                SecureField("Volcengine Speech API key",text:$speechKey)
-                    .accessibilityLabel("Volcengine Speech API key")
-                    .textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("Save & use Doubao"){save(speechKey)}.disabled(speechKey.clean.isEmpty)
-                    if saved {Button("Remove key"){save("")}}
-                }
-                if let error {Text(error).font(.caption).foregroundStyle(.orange)}
-            }else{
-                Text("Activate an invite or save developer access first.").font(.caption).foregroundStyle(.secondary)
-            }
-        }.controlSize(.small).disabled(s.busy || live.enabled)
-    }
-}
-
-private struct HomeSettings:View {
-    @State private var contentHeight:CGFloat=460
-    @AppStorage(ExperimentalASR.preferenceKey) private var senseVoice=false
-    @AppStorage(VoiceRecognition.termsKey) private var vocabulary=""
-    @ObservedObject var s:Session
-    @AppStorage("dictationLocale") private var language="zh-CN"
-    @Binding var isPresented:Bool
-    @Binding var history:Bool
-    func access(_ name:String,_ label:String,_ enabled:Bool)->some View{
-        Button {
-            isPresented=false
-            s.settings(name)
-        }label:{
-            Label(label,systemImage:enabled ? "checkmark.circle.fill":"arrow.up.right.circle").font(.system(size:12))
-                .foregroundStyle(enabled ? Color.secondary:ocean)
-        }.buttonStyle(.plain).disabled(enabled)
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:12){
-            HStack {
-                Text("FlashDive").font(.headline)
-                Spacer()
-                Button{isPresented=false;DispatchQueue.main.async{history=true}}label:{Image(systemName:"clock.arrow.circlepath")}.help("Activity")
-                Button{s.dark.toggle()}label:{Image(systemName:s.dark ? "sun.max":"moon")}.help("Change appearance")
-                Button{isPresented=false}label:{Image(systemName:"xmark")}.help("Close")
-            }.buttonStyle(CircleButton())
-            ScrollView {
-                VStack(alignment:.leading,spacing:10){
-                    HomeAccess(s:s,live:s.liveSpeech)
-                    Text("Visual tasks send the selected window, commands and recent context to DeepSeek via Ark. Explicit transfers may include matching text from another app.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Divider()
-                    Toggle("Parallel planning",isOn:$s.dualPlanning)
-                        .disabled(s.busy || s.liveSpeech.enabled || s.secondaryArk.isEmpty)
-                        .onChange(of:s.dualPlanning){ _, enabled in
-                            UserDefaults.standard.set(enabled,forKey:"dualPlanning")
-                        }
-                    Text(s.secondaryArk.isEmpty ? "Add a second Ark key under Developer after saving access." : "Sends the request, app, recent action names and filtered control labels to a second Ark key. May use two requests per step.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Toggle("Structure context",isOn:$s.structureContext)
-                        .disabled(!s.dualPlanning || s.busy || s.liveSpeech.enabled)
-                        .onChange(of:s.structureContext){ _, enabled in
-                            UserDefaults.standard.set(enabled,forKey:"structureContext")
-                        }
-                    Text("Adds visible headings and groups to the second Ark request. Uses Chrome on approved sites with the optional extension, otherwise Accessibility.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    if s.structureContext {
-                        let folder=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FlashDive/Chrome")
-                        if FileManager.default.fileExists(atPath:folder.appendingPathComponent("manifest.json").path) {
-                            Button("Show Chrome extension folder"){NSWorkspace.shared.activateFileViewerSelecting([folder])}
-                        }
-                    }
-                    Divider()
-                    Toggle("Jev visual recovery",isOn:$s.jevGrounding)
-                        .disabled(s.busy || (s.activeJev.isEmpty && !s.jevGrounding))
-                        .onChange(of:s.jevGrounding){ _, enabled in
-                            UserDefaults.standard.set(enabled,forKey:"jevGrounding")
-                        }
-                    Text("After a navigation click shows no change and no usable alternative remains, TypeSafe can receive the window image, request, app, click position and recent action hints.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Divider()
-                    Text("Live Voice").font(.subheadline.weight(.semibold))
-                    Text("Click the waveform to listen and run commands automatically. Typing or pressing Esc stops Live Voice.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    DoubaoSettings(s:s,live:s.liveSpeech)
-                    Picker("Start decision",selection:$s.voiceGate){
-                        ForEach(VoiceGate.allCases,id:\.self){Text($0.rawValue).tag($0)}
-                    }
-                    Text("Partial transcripts and the last voice command go to "+s.voiceGate.rawValue+".")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    Picker("Local language",selection:$language){
-                        Text("中文（普通话）").tag("zh-CN")
-                        Text("English (US)").tag("en-US")
-                    }
-                    Toggle("SenseVoice + Silero · Beta",isOn:$senseVoice)
-                        .disabled(s.liveSpeech.enabled || s.busy || (!ExperimentalASR.available && !senseVoice))
-                    if senseVoice || !ExperimentalASR.available {
-                        Text(ExperimentalASR.available ? "Local fallback uses SenseVoice, then Apple Speech. Vocabulary applies to Apple and Doubao." : "Local recognition uses Apple Speech.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    }
-                    TextField("Voice vocabulary · names, apps, terms",text:$vocabulary)
-                        .textFieldStyle(.roundedBorder)
-                        .help("Up to 24 comma-separated terms. Shared with Doubao when enabled. Applies at next mic start.")
-                    VoiceShortcutSettings()
-                    Button {
-                        isPresented=false
-                        DispatchQueue.main.asyncAfter(deadline:.now()+0.18){s.selectArea()}
-                    } label:{Label("Select area…    ⇧⌘R",systemImage:"viewfinder")}
-                        .help("Drag inside one window. The model receives that window with a blue outline.")
-                    Picker("Target",selection:$s.selected){
-                        Text("Automatic").tag(pid_t(0))
-                        ForEach(s.apps,id:\.processIdentifier){app in Text(app.localizedName ?? "App").tag(app.processIdentifier)}
-                    }
-                    .onChange(of:s.selected){_,pid in if pid != 0 {s.areaSelection=nil}}
-                    if s.hasTaskMemory || s.checkpoint != nil {
-                        HStack {
-                            Text("Session · "+String(s.taskMemoryCount)+" / 8").lineLimit(1).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("New session"){s.areaSelection=nil;s.resetConversation();isPresented=false}
-                        }.font(.callout)
-                    }
-                    Picker("Pointer",selection:$s.pointer){
-                        Text("System").tag(DivePointer.system)
-                        Text("Virtual").tag(DivePointer.virtual)
-                        Text("HID").tag(DivePointer.hid)
-                    }
-                    Divider()
-                    HStack(spacing:20){
-                        access("Accessibility","Accessibility",s.assist)
-                        access("ScreenCapture","Screen Recording",s.capture)
-                    }
-                }.frame(maxWidth:.infinity,alignment:.leading)
-                 .fixedSize(horizontal:false,vertical:true)
-                 .onGeometryChange(for:CGFloat.self,of:{ceil($0.size.height)}){height in
-                    if height>0 {contentHeight=height}
-                 }
-            }.scrollBounceBehavior(.basedOnSize)
-             .frame(height:min(contentHeight,max(100,min(540,(s.window?.screen?.visibleFrame.height ?? 810)-240))))
-            Divider()
-            HStack{
-                Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).foregroundStyle(.secondary).font(.caption)
-                if ProviderKeys.local {
-                    Label("Local signature",systemImage:"checkmark.seal").font(.caption)
-                        .help("Use install-local.sh for updates to keep this app identity.")
-                }
-                Spacer()
-                Button("Quit FlashDive"){NSApp.terminate(nil)}
-            }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
-        }.padding(18).frame(width:354).onAppear{s.refresh()}
-        .onChange(of:s.voiceGate){_,value in
-            if ProviderKeys.supported {UserDefaults.standard.set(value.rawValue,forKey:"voiceGate")}
-        }
     }
 }

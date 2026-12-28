@@ -154,7 +154,7 @@ final class LiveAudio {
         }
         provider=s.voiceGate
         secret=provider == .jev ? s.activeJev.clean:s.activeArk.clean
-        guard !secret.isEmpty else{s.recordIssue("Activate an invite or add your \(provider.rawValue) key in Settings → Developer.",source:"Voice");return}
+        guard !secret.isEmpty else{s.recordIssue("Activate an invite or add your \(provider.rawValue) key in Settings → Access & API Keys.",source:"Voice");return}
         session=s;generation+=1;enabled=true;caption="Preparing microphone…"
         s.status(Session.prompt)
         let id=generation

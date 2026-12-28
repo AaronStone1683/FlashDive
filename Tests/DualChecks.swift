@@ -74,6 +74,7 @@ import AppKit
         print("PROGRESS PASS · stream, version, bounded facts, confirmed milestones, AX races, repeated keys")
     }
     static func checks()async throws {
+        try checkSettingsDraft()
         try await sharedProgress()
         let old=try JSONDecoder().decode(ProviderKeys.self,from:Data(#"{"ark":"first","jev":"voice"}"#.utf8))
         precondition(old.valid && old.secondArk==nil)

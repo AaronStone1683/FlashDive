@@ -69,37 +69,57 @@ struct ProviderKeys:Codable,Equatable {
     }
 }
 
-extension Session {
-    func saveDoubao(_ key:String)->Bool {
-        guard !busy,!liveSpeech.enabled,var entry=storedKeys else{return false}
-        let value=key.clean
-        guard value.isEmpty || (ProviderKeys.validKey(value) && ![activeArk,activeJev,secondaryArk].contains(value)) else{
-            keychainError="Use a separate Volcengine Speech API key."
-            return false
-        }
-        entry.doubao=value.isEmpty ? nil:value
-        do {
-            try entry.save(replace:true)
-            storedKeys=entry;keychainError=nil
-            UserDefaults.standard.set(!value.isEmpty,forKey:DoubaoASR.preferenceKey)
-            return true
-        }catch{keychainError=error.localizedDescription;return false}
+/// Nil keeps a Keychain value. An explicit empty edit removes an optional
+/// value. Never seed a SecureField from an existing credential.
+struct AccessDraft:Equatable {
+    enum Field:CaseIterable { case invite,ark,jev,second,speech }
+    var inviteMode:Bool
+    var edits=[Field:String]()
+    var enhanced:Bool
+    var headings:Bool
+    var recovery:Bool
+
+    init(saved:ProviderKeys?,hasPack:Bool,enhanced:Bool,headings:Bool,recovery:Bool) {
+        inviteMode=saved.map{$0.invite != nil} ?? hasPack
+        self.enhanced=enhanced
+        self.headings=headings
+        self.recovery=recovery
     }
-    var secondaryArk:String {storedKeys?.secondArk ?? ""}
-    func saveSecondary(_ key:String)->Bool {
-        guard !busy,!liveSpeech.enabled,var entry=storedKeys else{return false}
-        let value=key.clean
-        guard ProviderKeys.validKey(value),value != activeArk else{
-            keychainError="Use a different Ark key for the second lane."
-            return false
+
+    mutating func setEnhanced(_ enabled:Bool) {
+        enhanced=enabled
+        headings=enabled
+    }
+
+    func value(_ field:Field,_ saved:ProviderKeys?)->String {
+        if let edit=edits[field] {return edit.clean}
+        switch field {
+        case .invite:return saved?.invite ?? ""
+        case .ark:return saved?.ark ?? ""
+        case .jev:return saved?.jev ?? ""
+        case .second:return saved?.secondArk ?? ""
+        case .speech:return saved?.doubao ?? ""
         }
-        entry.secondArk=value.isEmpty ? nil:value
-        do {
-            try entry.save(replace:true)
-            storedKeys=entry;keychainError=nil
-            if value.isEmpty {dualPlanning=false;UserDefaults.standard.set(false,forKey:"dualPlanning")}
-            return true
-        }catch{keychainError=error.localizedDescription;return false}
+    }
+
+    func resolve(_ saved:ProviderKeys?)throws->ProviderKeys {
+        let second=value(.second,saved),speech=value(.speech,saved)
+        var entry=ProviderKeys(ark:inviteMode ? "":value(.ark,saved),jev:inviteMode ? "":value(.jev,saved),
+                               secondArk:second.isEmpty ? nil:second,doubao:speech.isEmpty ? nil:speech)
+        if inviteMode {
+            guard let code=InvitePack.normalize(value(.invite,saved)) else{throw Problem("Enter the full 32-character invite code.")}
+            entry.invite=code
+        } else if entry.ark.isEmpty {throw Problem("Enter a primary Ark key.")}
+        guard entry.secondArk != entry.ark else{throw Problem("Use a different Ark key for parallel planning.")}
+        guard entry.valid else{throw Problem("Check the API keys. Use separate keys without spaces.")}
+        return entry
+    }
+}
+
+extension Session {
+    var secondaryArk:String {storedKeys?.secondArk ?? ""}
+    var accessDraft:AccessDraft {
+        AccessDraft(saved:storedKeys,hasPack:InvitePack.resource != nil,enhanced:dualPlanning,headings:structureContext,recovery:jevGrounding)
     }
     var activeArk:String {invitedKeys?.ark ?? key}
     var activeJev:String {invitedKeys?.jev ?? jevKey}
@@ -116,6 +136,9 @@ extension Session {
             unlocked=credentials
         }
         guard entry.secondArk != (unlocked?.ark ?? entry.ark) else{throw Problem("Choose a different second Ark key.")}
+        if let speech=entry.doubao,let unlocked,[unlocked.ark,unlocked.jev].contains(speech) {
+            throw Problem("Use a separate speech key.")
+        }
         if save {try entry.save(replace:true)}
         invitedKeys=unlocked
         key=entry.ark;jevKey=entry.jev;storedKeys=entry;keychainError=nil
@@ -129,35 +152,43 @@ extension Session {
             guard let entry=try ProviderKeys.read() else{return}
             storedKeys=entry
             try applyAccess(entry,save:false)
+            if activeJev.isEmpty {voiceGate = .ark;jevGrounding=false}
             dualPlanning=entry.secondArk != nil && defaults.bool(forKey:"dualPlanning")
         }catch{keychainError=error.localizedDescription}
     }
-    func activateInvite(_ input:String)->Bool {
-        guard !busy,!liveSpeech.enabled else{return false}
-        do {
-            guard let code=InvitePack.normalize(input) else{throw Problem("Enter the full 32-character invite code.")}
-            try applyAccess(ProviderKeys(ark:"",jev:"",invite:code,secondArk:storedKeys?.secondArk,doubao:storedKeys?.doubao),save:true)
-            voiceGate = .jev
-            return true
-        }catch{keychainError=error.localizedDescription;return false}
-    }
-    func useDeveloperKeys(ark:String,jev:String)->Bool {
-        guard !busy,!liveSpeech.enabled else{return false}
-        do {
-            let entry=ProviderKeys(ark:ark.clean,jev:jev.clean,secondArk:storedKeys?.secondArk,doubao:storedKeys?.doubao)
-            guard !entry.ark.isEmpty,ProviderKeys.validKey(entry.ark),ProviderKeys.validKey(entry.jev) else{
-                throw Problem("Enter an Ark key using printable ASCII characters without spaces.")
-            }
+    func saveAccess(_ draft:AccessDraft)throws {
+        guard !busy,!liveSpeech.enabled else{throw Problem("Stop Live Voice and the current task first.")}
+        let previous=storedKeys
+        let entry=try draft.resolve(previous)
+        // Validate the full replacement and unlock an invite before updating
+        // the single Keychain item. Feature preferences change only on success.
+        if entry != previous || (entry.invite != nil && invitedKeys==nil) {
             try applyAccess(entry,save:true)
-            voiceGate = entry.jev.isEmpty ? .ark:.jev
-            return true
-        }catch{keychainError=error.localizedDescription;return false}
+        }
+        let defaults=UserDefaults.standard
+        if previous?.invite != entry.invite || previous?.jev != entry.jev || activeJev.isEmpty {
+            voiceGate=activeJev.isEmpty ? .ark:.jev
+            defaults.set(voiceGate.rawValue,forKey:"voiceGate")
+        }
+        dualPlanning=entry.secondArk != nil && draft.enhanced
+        structureContext=dualPlanning && draft.headings
+        jevGrounding = !activeJev.isEmpty && draft.recovery
+        defaults.set(dualPlanning,forKey:"dualPlanning")
+        defaults.set(structureContext,forKey:"structureContext")
+        defaults.set(jevGrounding,forKey:"jevGrounding")
+        if previous?.doubao==nil || entry.doubao==nil {
+            defaults.set(false,forKey:DoubaoASR.preferenceKey)
+        }
+        keychainError=nil
     }
     func forgetProviderKeys(){
         guard !busy,!liveSpeech.enabled else{return}
         do {
             try ProviderKeys.forget()
-            dualPlanning=false;UserDefaults.standard.set(false,forKey:"dualPlanning")
+            dualPlanning=false;structureContext=false;jevGrounding=false
+            for preference in ["dualPlanning","structureContext","jevGrounding","voiceGate",DoubaoASR.preferenceKey] {
+                UserDefaults.standard.removeObject(forKey:preference)
+            }
             storedKeys=nil;invitedKeys=nil;key="";jevKey="";keychainError=nil
         }catch{keychainError=error.localizedDescription}
     }
