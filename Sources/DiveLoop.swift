@@ -172,7 +172,7 @@ struct DocumentProgress {
     private var modelStarted:Double?
     private var scrollSource:CGImage?
     private var textFrame:(id:CGWindowID,image:CGImage,words:[Word])?
-    private func words(in state:DiveObservation)async throws->[Word] {
+    func words(in state:DiveObservation)async throws->[Word] {
         if let last=textFrame,last.id==state.surface.id,last.image===state.shot.image {return last.words}
         let began=timeNow()
         defer{timings.ocr+=timeNow()-began}
@@ -503,7 +503,7 @@ struct DocumentProgress {
         }
         let stamp=ticket()
         guard review.begin(stamp) else{
-            if action.verb == .hangup && (disputedVersion==version || trigger == .weakFinish) {
+            if action.verb == .hangup && (disputedVersion==version || trigger == .weakFinish || trigger == .earlyFinish) {
                 throw DiveReview(message:"Completion could not be verified.")
             }
             return nil
@@ -516,6 +516,7 @@ struct DocumentProgress {
         request.timeoutInterval=7
         let began=timeNow()
         trace.requests+=1
+        session.status("Reviewing the result…")
         var label="stale"
         defer{
             let seconds=timeNow()-began
@@ -525,7 +526,7 @@ struct DocumentProgress {
             }
         }
         let raw:String
-        do {raw=try await Ark.streamPlan(request,expected:model.id,progress:{_ in}).0}
+        do {raw=try await WatchRequest.inspect(request,expected:model.id).0}
         catch {
             try check()
             label="unavailable"
@@ -541,6 +542,7 @@ struct DocumentProgress {
             guard steps>0 else{throw DiveReview(message:"No executed step to verify.")}
             await rememberVisibleFacts(state)
             try check()
+            try windows.validate(state)
             taskProgress.confirmPending()
             trace.outcome="review-reached"
             return .finished
@@ -628,9 +630,16 @@ struct DocumentProgress {
                     // navigation grace period. Never wait for a slow model.
                     let remaining=0.45-(CaptureClock.now-sent.receipt.time)
                     if remaining>0 {
-                        try await Task.sleep(for:.seconds(remaining))
-                        trace.settle+=remaining
+                        let started=timeNow()
+                        let updated=try await windows.changedSinceClick(state,limit:remaining)
+                        trace.settle+=timeNow()-started
                         try check()
+                        if updated {
+                            // Capture fresh evidence, not a speculative backup click.
+                            trace.phase="delayed-effect"
+                            receipt=nil
+                            continue
+                        }
                     }
                 }
                 revision+=1
@@ -909,6 +918,7 @@ struct DocumentProgress {
                 session.endVisualWait(token:token)
                 guard finish,!history.isEmpty else{throw Problem("没有可核实的已执行动作。")}
                 guard delivery==nil && !collecting else{return try replan("必须完成摘录及校验，不可提前结束。")}
+                if lens==nil,!recovery,let result=try await postReview(try DiveAction("hangup",goal:goal),in:state) {return result}
                 if !askedToVerify,let effect,[.unchanged,.elsewhere,.highlight,.unknown].contains(effect),
                    let last=receipt?.action,[.click,.press,.hotkey].contains(last.verb) {
                     askedToVerify=true
@@ -957,7 +967,10 @@ struct DocumentProgress {
                     session.endVisualWait(token:token)
                     return try replan("第一步已经执行，请根据新画面选择下一步。")
                 }
-                if lens==nil,!recovery,let result=try await postReview(suggested,in:state) {return result}
+                // A completion is considered only once the parser has closed
+                // the stream. Never accept a trailing second action.
+                if suggested.verb != .hangup,lens==nil,!recovery,
+                   let result=try await postReview(suggested,in:state) {return result}
                 if suggested.verb == .blocked {
                     session.endVisualWait(token:token)
                     let result=try blocked("No safe progress on this screen.")

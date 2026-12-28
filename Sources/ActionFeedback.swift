@@ -113,3 +113,20 @@ struct RoundTrace {
         (["round\tphase\taction\tprior_effect\tsettle_ms\tcapture_ms\tocr_ms\tmodel_or_voice_ms\tdispatch_ms\tfirst_text_ms\tintent\tdecision\trun\telapsed_ms\tplanner_requests\tdispatched\tlane"]+traces.map(\.line)).joined(separator:"\n")
     }
 }
+
+extension RoundTrace {
+    static func latestSummary(_ traces:[Self])->String? {
+        guard let start=traces.lastIndex(where:{$0.phase=="run" && $0.action=="start"}) else{return nil}
+        let rows=traces[start...].filter{$0.run==traces[start].run}
+        guard let last=rows.last else{return nil}
+        let ms=last.elapsedMS
+        let moves=rows.filter(\.dispatched)
+        let plans=rows.reduce(0){$0+$1.requests}
+        let structured=moves.filter{["ax","dom"].contains($0.lane)}.count
+        let reviews=rows.filter{$0.phase=="review"}.count
+        var parts=[String(format:"%.2f s",Double(ms)/1000),"\(moves.count) actions","\(plans) calls"]
+        if structured>0 {parts.append("\(structured) structural")}
+        if reviews>0 {parts.append("\(reviews) reviews")}
+        return parts.joined(separator:" · ")
+    }
+}

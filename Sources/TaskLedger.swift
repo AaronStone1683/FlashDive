@@ -12,10 +12,11 @@ struct TaskLedger {
     private var epoch=0
     private var revision=0
     private var activeObject:String?
+    var clauseCount:Int {stages.count}
     var stamp:[Int] {[epoch,scope,revision]}
 
     mutating func start(_ goal:String,epoch:Int) {
-        self.epoch=epoch
+        self.epoch=epoch;stages=[]
         guard !TaskMemory.sensitive(goal),goal.count<=500,
               goal.range(of:#"[“”"'「」‘’]|(?:https?://)"#,options:.regularExpression)==nil else{return}
         // Hints for independent clauses, never action boundaries. Avoid splitting

@@ -233,7 +233,13 @@ struct Home:View {
     private var voiceLabel:String {
         live.enabled ? "Stop Live Voice":"Start Live Voice"
     }
-    private var subtitle:String {HomeEnglish.status(s.note)}
+    private var subtitle:String {
+        if s.note.hasPrefix("Watching") {return s.note}
+        if s.queuedFollowUp != nil {return "Working · Follow-up queued"}
+        if s.note.hasPrefix("第 ") && s.note.contains("等待") {return "Planning…"}
+        if s.note.hasPrefix("Reviewing") {return "Checking the result…"}
+        return "Working…"
+    }
     private var ink:Color {scheme == .dark ? .white:Color(rgb:0x142e56)}
     private var muted:Color {scheme == .dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
     private var activity:Bool {!active && s.note != Session.prompt}
@@ -261,14 +267,14 @@ struct Home:View {
                         .frame(height:min(proxy.size.height,CommandEditor.height(s.homeDraft,width:max(1,proxy.size.width-2))))
                         .frame(maxHeight:.infinity)
                 }
-                .help("Press Return to run")
+                .help(active ? "Start with Then to queue a follow-up. Other requests replace the active task." : "Press Return to run")
                 .onChange(of:s.homeDraft){_,_ in
                     if !active && !s.alert {s.status(Session.prompt)}
                 }
                 if active {
                     HStack(spacing:6){
                         ProgressView().controlSize(.mini)
-                        Text(subtitle).lineLimit(1).truncationMode(.head).help(subtitle)
+                        Text(subtitle).lineLimit(1).truncationMode(.tail).help(HomeEnglish.status(s.note))
                     }.font(.caption).foregroundStyle(ink.opacity(0.7))
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,5).padding(.vertical,active ? 9:0)
@@ -407,6 +413,9 @@ private struct HomeHistory:View {
                             board.clearContents()
                             board.setString(s.traceReport,forType:.string)
                         }
+                    }
+                    if let summary=RoundTrace.latestSummary(s.traces) {
+                        Text(summary).fontWeight(.medium).monospacedDigit().fixedSize(horizontal:false,vertical:true)
                     }
                     Text("Wait / capture / OCR / model / input").foregroundStyle(.secondary)
                     ScrollView {

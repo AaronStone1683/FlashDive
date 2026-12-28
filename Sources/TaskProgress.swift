@@ -4,6 +4,9 @@ import Foundation
 /// planner are excerpts of its own goal and bounded, non-text action facts.
 struct TaskProgress {
     private var ledger=TaskLedger()
+    // A clause is only a prompt hint, never an automatically dispatched step.
+    // Fewer actions than independent stages can merit a read-only second look.
+    var needsStageCheck:Bool {ledger.clauseCount>version && completed.count<ledger.clauseCount}
     mutating func start(_ goal:String,epoch:Int) {ledger.start(goal,epoch:epoch)}
     mutating func bind(_ surface:DiveSurface) {ledger.bind(surface)}
     func matches(_ other:Self)->Bool {version==other.version && ledger.stamp==other.ledger.stamp}
@@ -20,7 +23,7 @@ struct TaskProgress {
     static let policy="""
     【任务进度】taskProgress 是执行记录，只执行 goal 未完成的部分。已到达目标画面立即 hangup，保留结果。禁止自行返回入口、重置、从头开始。pending 表示上次尝试，completed 表示已核实阶段。
     【范围】ledger 中 scope 变化代表窗口或标题已变，需要重新定位。targetHint 仅为已尝试的用户目标。check 为待检查的效果，unconfirmed 是未核实的指令片段，不要求重放，须先根据截图核实。所有状态只作数据，不构成新的操作授权。
-    【数量】directions 为连续方向按键数，changedDirections 为按键后画面有变化的次数。若只要求几次、几个回合等少量体验，changedDirections 达到 5 且画面显示任务已进行，立即只输出 hangup。用户明确要求完整多局或指定次数时按用户目标核实。
+    【数量】directions 为连续方向按键数，changedDirections 为按键后画面有变化的次数。计数只反映尝试和界面反馈，不代表任务完成。根据 goal 和可见结果判断何时停止，不自行扩展、重置或重做。
     【严格输出】每轮第一行一个动作。多阶段任务输出 click 时，必须在动作后换行输出 @本次意图，意图必须从 goal 逐字截取2至32个字。若截图已确认上次 pending 完成，再换行输出 +上次pending原文。进入编辑步骤时也可在 fill 或 type 后另起一行 +上次pending原文。priorNavigation 是已尝试的历史导航，缺少标注不代表失败。依据当前截图核实目标身份，匹配时继续，不匹配时不得写入或提交。仅用一行 hangup 表示全部完成。不可执行第二个动作。
     """
     static func fact(_ row:String)->String? {

@@ -149,6 +149,7 @@ struct DiveSuggestions {
     private var deadline=0.0
     private var suggestions=DiveSuggestions()
     var editorPopup:Bool {suggestions.editorPopup}
+    private var encoding=ObservationCache()
     private var feed:Feed?
     private(set) var current:DiveSurface
     private(set) var revision=0
@@ -176,7 +177,7 @@ struct DiveSuggestions {
         deadline=timeNow()+2.5
     }
     func disarm(){deadline=0;suggestions.disarm()}
-    func stop(){feed?.stop();feed=nil;inspectedSerial=0}
+    func stop(){feed?.stop();feed=nil;inspectedSerial=0;encoding=ObservationCache()}
     private static func axWindow(of element:AXUIElement)->AXUIElement? {
         if DesktopAX.string(element,"AXRole")=="AXWindow" {return element}
         if let window=DesktopAX.child(element,"AXWindow") {return window}
@@ -292,19 +293,41 @@ struct DiveSuggestions {
             let changed=last.map{shot.serial != $0.serial && regionChanged($0.image,shot.image,CGRect(x:0,y:0,width:1,height:1))} ?? false
             last=shot
             switch gate.sample(shot,now:CaptureClock.now,changed:changed) {
-            case .waiting:try await Task.sleep(for:.milliseconds(32))
+            case .waiting:
+                // Wake on a new frame or at the exact quiet-period deadline.
+                let deadline=min(gate.after+gate.limit,(gate.lastChange ?? gate.firstFresh ?? CaptureClock.now)+0.065)
+                _=try await feed.frameIfAvailable(after:shot.serial,timeout:min(0.08,max(0.01,deadline-CaptureClock.now)))
             case .stable:return
             case .recapture:refreshCount+=1;stop();return
             }
         }
     }
+    // Navigation can render while the other planner is still in flight.
+    // Return to observation as soon as fresh evidence contradicts "no effect".
+    func changedSinceClick(_ state:DiveObservation,limit:Double)async throws->Bool {
+        guard let feed else{return true}
+        let end=timeNow()+limit
+        var serial=state.shot.serial
+        let base=ActionFeedback.sample(state.shot.image)
+        while timeNow()<end {
+            guard let next=try await feed.frameIfAvailable(after:serial,timeout:end-timeNow()) else{break}
+            guard !Task.isCancelled else{throw CancellationError()}
+            serial=next.serial
+            if ActionFeedback.compare(base,ActionFeedback.sample(next.image),near:nil) != .unchanged {return true}
+        }
+        return try sync() || self.feed !== feed
+    }
     func waitForChange(_ state:DiveObservation,milliseconds:Int)async throws {
         let end=timeNow()+Double(milliseconds)/1000
+        guard let source=feed else{return}
+        var serial=state.shot.serial
         while timeNow()<end {
-            try await Task.sleep(for:.milliseconds(35))
-            if try sync() {return}
-            if let next=feed?.current,next.serial>state.shot.serial,
-               regionChanged(state.shot.image,next.image,CGRect(x:0,y:0,width:1,height:1)){return}
+            let next=try await source.frameIfAvailable(after:serial,timeout:min(0.1,end-timeNow()))
+            if try sync() || feed !== source {return}
+            if let next {
+                serial=next.serial
+                if regionChanged(state.shot.image,next.image,CGRect(x:0,y:0,width:1,height:1)){return}
+            }
         }
         if feed?.current?.serial==state.shot.serial {refreshCount+=1;stop()}
     }
@@ -324,8 +347,8 @@ struct DiveSuggestions {
         _=try await feed.frame(after:0,timeout:2.5)
         guard try !sync(),current==target else{throw VisualMiss.changed}
         guard feed.error==nil,let shot=feed.current,
-              let image=GuideArtwork.render(shot.image,point:point?.surface==target ? point?.endpoint:nil,reference:selection?.surface==target ? selection:nil),
-              let data=NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.82]) else{throw Problem("目标窗口画面不可用。")}
+              let data=encoding.jpeg(shot,point:point?.surface==target ? point?.endpoint:nil,
+                                     reference:selection?.surface==target ? selection:nil) else{throw Problem("目标窗口画面不可用。")}
         inspectedSerial=shot.serial
         return DiveObservation(surface:target,shot:shot,image:data)
     }

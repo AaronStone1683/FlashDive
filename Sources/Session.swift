@@ -103,7 +103,7 @@ struct Entry:Identifiable {
     @Published var selected:pid_t=0 {didSet{if oldValue != selected {windowVision=false;clickQueue=nil;secondPID=0;if axMode && !running && !alert {history=false;status(Session.prompt)};if coordinateMode {status(Session.prompt)}}}}
     @Published var history=false
     @Published var rows:[Entry]=[]
-    var queuedFollowUp:PendingFollowUp?
+    @Published var queuedFollowUp:PendingFollowUp?
     var traceOrigin:Double?
     @Published var traces=[RoundTrace]()
     private var visualWait:(id:UUID,token:Int,frame:Int,started:Double)?
@@ -463,5 +463,10 @@ func regionChanged(_ a:CGImage,_ b:CGImage,_ region:CGRect)->Bool {
         return ok ? pixels:nil
     }
     guard let x=thumb(a),let y=thumb(b) else{return true}
-    return zip(x,y).filter{abs(Int($0.0)-Int($0.1))>30}.count>20
+    var changed=0
+    for i in x.indices where abs(Int(x[i])-Int(y[i]))>30 {
+        changed+=1
+        if changed>20 {return true}
+    }
+    return false
 }

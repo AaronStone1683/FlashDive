@@ -45,6 +45,27 @@ import CoreVideo
         let point=CGPoint(x:80,y:50)
         feed.receive(pixelBuffer:light)
         let other=try feed.checkedFrame().image
+        var cache=ObservationCache()
+        let start=timeNow()
+        var uncached=Data()
+        for _ in 0..<30 {
+            var fresh=ObservationCache()
+            uncached=fresh.jpeg(shot,point:nil,reference:nil)!
+        }
+        let mid=timeNow()
+        for _ in 0..<30 {
+            precondition(cache.jpeg(shot,point:nil,reference:nil)==uncached)
+        }
+        let end=timeNow()
+        precondition(cache.encodes==1)
+        let altered=cache.jpeg(shot,point:point,reference:nil)
+        precondition(altered != uncached && cache.encodes==2)
+        let ref=AreaReference(surface:state.surface,region:CGRect(x:0,y:0,width:400,height:400),name:"fixture",created:start)
+        precondition(cache.jpeg(shot,point:point,reference:ref) != altered && cache.encodes==3)
+        precondition(cache.jpeg(Shot(image:other,serial:shot.serial,stamp:shot.stamp),point:point,reference:ref) != nil && cache.encodes==4)
+        let report=RoundTrace.latestSummary([RoundTrace(phase:"run",action:"start",run:42),RoundTrace(phase:"task",run:42,elapsedMS:1030,requests:2,dispatched:true,lane:"dom")])
+        precondition(report?.contains("2 calls")==true && report?.contains("1 structural")==true)
+        print("CACHE PASS · 30 identical frames, encodes 30 -> 1, ms",1000*(mid-start),1000*(end-mid),"overlay and source invalidation, bounded report")
         precondition(state.acceptsClick(shot.image,near:point))
         precondition(!state.acceptsClick(other,near:point))
         let ctx=CGContext(data:nil,width:shot.image.width,height:shot.image.height,bitsPerComponent:8,bytesPerRow:0,

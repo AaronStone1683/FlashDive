@@ -149,7 +149,7 @@ extension DiveLoop {
         // model request. A missed observation cannot fail a completed task.
         do {
             try check()
-            let words=try await recognize(state.shot.image)
+            let words=try await words(in:state)
             try check()
             try windows.validate(state)
             let lines=words.lazy.filter{

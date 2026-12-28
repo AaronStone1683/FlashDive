@@ -35,6 +35,13 @@ enum OutcomeChecks {
             moves.observe(.changed)
         }
         precondition(route.trigger(for:click,progress:moves) == .changeOfCourse)
+        var early=TaskProgress()
+        early.start("Open the board, then read the last item",epoch:3)
+        early.record(click,on:a)
+        early.observe(.changed)
+        precondition(route.trigger(for:done,progress:early) == .earlyFinish)
+        early.record(click,on:a)
+        precondition(route.trigger(for:done,progress:early)==nil)
         print("REVIEW PASS · direct progress skips, return/stall/weak completion/course change, stale and bounded verdicts")
     }
 }

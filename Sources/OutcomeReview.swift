@@ -3,7 +3,7 @@ import Foundation
 /// A second opinion has no input privileges. A ticket lives for one observed
 /// action on one window. Never use a verdict as a command or as permission.
 struct OutcomeReview {
-    enum Trigger:String {case weakFinish,returnToEarlierState,stalled,abandoned,changeOfCourse}
+    enum Trigger:String {case weakFinish,earlyFinish,returnToEarlierState,stalled,abandoned,changeOfCourse}
     enum Verdict:String {case reached,continueTask="continue",loading,wrongTarget="detour",unknown}
     struct Ticket:Equatable {
         let generation:Int,version:Int,frame:Int
@@ -41,6 +41,7 @@ struct OutcomeReview {
         guard progress.version>0 else{return nil}
         if action.verb == .blocked {return .abandoned}
         if action.verb == .hangup && Self.weak(lastEffect) {return .weakFinish}
+        if action.verb == .hangup && progress.needsStageCheck {return .earlyFinish}
         guard [.click,.launch,.hotkey,.press,.hangup].contains(action.verb) else{return nil}
         if returned {return .returnToEarlierState}
         if weakStreak>=2 {return .stalled}
