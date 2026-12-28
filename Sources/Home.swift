@@ -238,6 +238,9 @@ struct Home:View {
     private var muted:Color {scheme == .dark ? .white.opacity(0.8):Color(rgb:0x7188a9)}
     private var activity:Bool {!active && s.note != Session.prompt}
     private var placeholder:String {
+        if !active,s.note.hasPrefix("Watch matched · "),!live.enabled || live.caption=="Listening…" {
+            return live.enabled ? "Condition met · Listening…":"Condition met · "+String(s.note.dropFirst("Watch matched · ".count))
+        }
         if live.enabled {return live.caption}
         if let area=s.areaSelection {return area.ink != nil ? "Ask about your marks…":"Ask about "+area.name+"…"}
         if active {return "Add a follow-up…"}

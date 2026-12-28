@@ -92,6 +92,14 @@ struct DocumentProgress {
     var windows:DiveWindows
     var apps:[NSRunningApplication]
     var pageOnly=false
+    var watchProof:(surface:DiveSurface,proof:WatchProof)?
+    private func validateWatch(_ state:DiveObservation)throws {
+        guard let watchProof,steps==0 else{return}
+        guard state.surface==watchProof.surface,
+              try watchProof.proof.matches(windows.receiptImage(after:state) ?? state.shot.image) else{
+            throw Problem("Watch condition changed before follow-up.")
+        }
+    }
     var voice:SpokenCommand?
     var history=[String]()
     var completedFile:URL?
@@ -587,6 +595,7 @@ struct DocumentProgress {
                 trace.settle=settled-began
                 let state=try await windows.observe(point:receipt,selection:reference)
                 trace.capture=timeNow()-settled
+                try validateWatch(state)
                 if let reference,reference.surface != state.surface {
                     if steps==0 {throw Problem("The selected window changed. Select the area again.")}
                     self.reference=nil
@@ -1286,6 +1295,7 @@ struct DocumentProgress {
         throw Problem("模型流提前结束。")
     }
     func perform(_ action:DiveAction,_ state:DiveObservation,label:String?=nil)async throws->Bool {
+        try validateWatch(state)
         try check();try windows.validate(state,identityOnly:action.verb == .click && action.args.count==2)
         let args=action.args
         switch action.verb {
@@ -1368,9 +1378,12 @@ extension Session {
         if !launchOnly,closeRequest==nil,diveKey.clean.isEmpty {
             recordIssue(diveModel == .local ? CodexBridge.missing:"请先配置 "+diveModel.service+" 密钥。",source:"Settings");return
         }
+        let watch=resume==nil ? WatchRequest.parse(goal):nil
+        if watch != nil,voice?.provisional==true {return}
+        let watched=watch==nil ? nil:InkRequest.front()
         let handoff=areaSelection != nil && !WindowTransfer.destinations(goal,list:applicationChoices,hasSelection:true).isEmpty
         let pointing=areaSelection?.ink != nil && !InkRequest.mayActOnInk(goal)
-        let guidance=simpleHome && window != nil && !handoff && (pointing || InkRequest.intent(goal) == .annotate)
+        let guidance=watch==nil && simpleHome && window != nil && !handoff && (pointing || InkRequest.intent(goal) == .annotate)
         guard (launchOnly && !guidance) || ((guidance || CGPreflightPostEventAccess()) && CGPreflightScreenCaptureAccess()) else{
             recordIssue("请检查辅助功能和屏幕录制权限。",source:"Settings");return
         }
@@ -1429,6 +1442,10 @@ extension Session {
                     if let answer=runner.answer {
                         status("Answer · "+answer);log(Entry(title:note,detail:diveModel.rawValue))
                     } else {status("Screen marked · "+String(runner.marks))}
+                    return
+                }
+                if let watch {
+                    try await runWindowWatch(watch,surface:watched,reference:reference,token:token,voice:voice)
                     return
                 }
                 if let resume {

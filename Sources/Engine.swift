@@ -222,7 +222,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         guard let capture=withLock({ $0.snapshot }) else{throw Problem("窗口画面流已中断。")}
         return try await capture()
     }
-    func start(_ pid:pid_t,pinned:CGWindowID?=nil,layer:Int=0) async throws {
+    func start(_ pid:pid_t,pinned:CGWindowID?=nil,layer:Int=0,watching:Bool=false) async throws {
         try Task.checkCancellation()
         let list=try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
         try Task.checkCancellation()
@@ -233,7 +233,7 @@ final class Feed:NSObject,SCStreamOutput,SCStreamDelegate {
         let cfg=SCStreamConfiguration()
         let scale=min(2,1800/max(frame.width,frame.height))
         cfg.width=Int(frame.width*scale);cfg.height=Int(frame.height*scale)
-        cfg.minimumFrameInterval=Self.minimumFrameInterval
+        cfg.minimumFrameInterval=watching ? CMTime(value:1,timescale:8):Self.minimumFrameInterval
         if pinned != nil {cfg.includeChildWindows=false}
         cfg.showsCursor=false;cfg.queueDepth=4;cfg.ignoreShadowsSingleWindow=true
         cfg.pixelFormat=kCVPixelFormatType_32BGRA
