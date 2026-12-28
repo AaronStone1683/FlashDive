@@ -332,7 +332,7 @@ struct DocumentProgress {
     private func endRound(_ round:DualRound,frame:Int) {
         round.cancel()
         if session.gen==token {
-            session.appendTrace(RoundTrace(frame:frame,phase:round.source,action:round.status,model:round.elapsed))
+            session.appendTrace(RoundTrace(frame:frame,phase:round.source,action:round.status,model:round.elapsed,requests:round.requested ? 1:0))
         }
     }
     // A second proposal can only be used once, after fresh evidence of a miss.
@@ -409,7 +409,7 @@ struct DocumentProgress {
         defer {
             let elapsed=timeNow()-began
             if session.gen==token {
-                session.appendTrace(RoundTrace(frame:turn,phase:"grounding",action:outcome,model:elapsed))
+                session.appendTrace(RoundTrace(frame:turn,phase:"grounding",action:outcome,model:elapsed,requests:1))
                 report("Jev · "+outcome+" · "+String(Int(elapsed*1000))+" ms")
             }
         }
@@ -457,7 +457,7 @@ struct DocumentProgress {
         pendingDiagnosis=false
         diagnoses+=1
         guard diagnoses<=2 else{throw Problem("Recovery limit reached.")}
-        trace.phase="diagnose"
+        trace.phase="diagnose";trace.requests+=1
         var request=try model.request(policy:RecoveryHint.policy,input:payload(state),jpeg:state.image,key:secret)
         request.timeoutInterval=10
         session.beginVisualWait(frame:revision,model:"Diagnosis",token:token)
@@ -727,6 +727,7 @@ struct DocumentProgress {
             return result
         }
         #endif
+        trace.requests+=1
         let stream=DiveStream(request,model:model,goal:permitted,values:values,notes:notes)
         // A stream can outlive its round only for the winning visual action.
         func retainNotes() {
@@ -1102,6 +1103,8 @@ struct DocumentProgress {
                     if voice?.provisional==true {return .finished}
                     return try replan(rejected.message)
                 }
+                trace.dispatched=true
+                trace.lane=recovery ? trace.phase:(dual?.winner ?? "vision")
                 timings.dispatch+=timeNow()-began;timings.actions+=1
                 if action.verb == .draft {
                     steps+=1
@@ -1297,6 +1300,7 @@ extension Session {
         pendingRequest=nil
         if resume==nil {saveCheckpoint(nil)}
         running=true;alert=false;gen+=1
+        beginTrace()
         let token=gen
         marker?.orderOut(nil);overlay.clear()
         watchOperator(token:token,pointerActions:!guidance)
@@ -1304,6 +1308,7 @@ extension Session {
             defer {
                 if gen==token {
                     if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
+                    endTrace(alert ? "stopped":"finished")
                     if !alert {saveCheckpoint(nil)}
                     if voice?.provisional != true {rememberTurn(alert ? "stopped":"finished")}
                     boundTarget=nil;running=false;operation=nil;windowVision=false

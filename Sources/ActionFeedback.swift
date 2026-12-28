@@ -76,9 +76,12 @@ struct RoundTrace {
     // Closed categories only. Never export a goal, a field value or free-form reason.
     var intent="—",outcome="—"
     var first:Double?
+    var run=0,elapsedMS=0,requests=0
+    var dispatched=false
+    var lane="-"
     var line:String {
         let values=[settle,capture,ocr,model,dispatch].map{String(max(0,Int(($0*1000).rounded())))}
-        return ([String(frame),phase,action,effect]+values+[first.map{String(Int($0*1000))} ?? "-",intent,outcome]).joined(separator:"\t")
+        return ([String(frame),phase,action,effect]+values+[first.map{String(Int($0*1000))} ?? "-",intent,outcome,String(run),String(elapsedMS),String(requests),dispatched ? "1":"0",lane]).joined(separator:"\t")
     }
 }
 
@@ -88,10 +91,25 @@ struct RoundTrace {
         trace.phase="voice";trace.action=stage;trace.model=Double(ms)/1000
         appendTrace(trace)
     }
-    func appendTrace(_ trace:RoundTrace) {
-        traces=Array((traces+[trace]).suffix(96))
+    func beginTrace() {
+        traceOrigin=timeNow()
+        appendTrace(RoundTrace(phase:"run",action:"start"))
+    }
+    func endTrace(_ state:String) {
+        guard traceOrigin != nil else{return}
+        appendTrace(RoundTrace(phase:"run",action:state))
+        traceOrigin=nil
+    }
+    func appendTrace(_ row:RoundTrace) {
+        var trace=row
+        if let start=traceOrigin {
+            trace.run=gen
+            trace.elapsedMS=max(0,Int(1000*(timeNow()-start)))
+        }
+        traces.append(trace)
+        if traces.count>256 {traces.removeFirst(traces.count-256)}
     }
     var traceReport:String {
-        (["round\tphase\taction\tprior_effect\tsettle_ms\tcapture_ms\tocr_ms\tmodel_or_voice_ms\tdispatch_ms\tfirst_text_ms\tintent\tdecision"]+traces.map(\.line)).joined(separator:"\n")
+        (["round\tphase\taction\tprior_effect\tsettle_ms\tcapture_ms\tocr_ms\tmodel_or_voice_ms\tdispatch_ms\tfirst_text_ms\tintent\tdecision\trun\telapsed_ms\tplanner_requests\tdispatched\tlane"]+traces.map(\.line)).joined(separator:"\n")
     }
 }

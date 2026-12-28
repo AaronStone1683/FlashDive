@@ -198,6 +198,11 @@ struct Runner {
         let session=Session()
         session.text="private-test-example"
         session.traceVoice(stage:"asr",ms:210)
+        session.gen=12;session.beginTrace()
+        session.appendTrace(RoundTrace(phase:"task",action:"click",requests:1,dispatched:true,lane:"dom"))
+        session.endTrace("finished")
+        precondition(session.traces.suffix(3).allSatisfy{$0.run==12})
+        precondition(Set(session.traceReport.split(separator:"\n").map{$0.split(separator:"\t").count})==[17])
         precondition(!session.traceReport.contains(session.text) && session.traceReport.contains("210"))
         print("PROGRESS PASS · local vs unrelated change, stale frames, bounded extensions, private traces")
         var gate=FrameGate(serial:2,after:1,limit:0.48)

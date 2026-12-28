@@ -49,6 +49,7 @@ struct DualQuery {
     private(set) var pick:DualControl?
     private(set) var controls=[DualControl]()
     private(set) var visualClick:DiveAction?
+    private(set) var requested=false
     private(set) var winner="pending"
     private(set) var status="scanning",source="ax"
     private(set) var elapsed=0.0
@@ -165,7 +166,7 @@ struct DualQuery {
         try validate()
         let query=DualQuery(goal:goal,app:app,recent:recent,items:controls,effect:effect,progress:snapshot,pageOnly:pageOnly)
         let req=try query.request(key:key)
-        status="requested"
+        requested=true;status="requested"
         let (reply,_)=try await Ark.streamPlan(req,progress:{_ in})
         try Task.checkCancellation()
         try await receive(reply,query:query,on:surface,avoid:avoid,validate:validate)
