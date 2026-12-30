@@ -129,6 +129,7 @@ struct DocumentProgress {
         self.tail=nil
         tail.stream.cancel()
         taskProgress.apply(tail.notes,at:tail.version)
+        review.annotate(tail.notes.targetLabel,at:tail.version)
     }
     private var budget=TaskBudget()
     private var feedback:ActionFeedback?
@@ -223,7 +224,11 @@ struct DocumentProgress {
             "imageSize":[state.shot.image.width,state.shot.image.height]]
         info["surface"]=state.surface.layer>0 ? "popup":(windows.isChild ? "childWindow":"mainWindow")
         info["clock"]=clock
-        if tracksProgress {info["taskProgress"]=taskProgress.fields}
+        if tracksProgress {
+            info["taskProgress"]=taskProgress.fields
+            let evidence=review.context(on:state.surface,version:taskProgress.version,followUp:watchFollowUp(state.surface))
+            info.merge(evidence){original,_ in original}
+        }
         if let effect {info["effect"]=effect.rawValue}
         if let focus=focusedEditor,focus.surface==state.surface {
             let box=focus.box
@@ -487,13 +492,19 @@ struct DocumentProgress {
         if hint == .wait {try await windows.waitForChange(state,milliseconds:650)}
     }
     private var review=OutcomeReview()
+    private func watchFollowUp(_ surface:DiveSurface)->String? {
+        guard watchProof?.surface==surface else{return nil}
+        return WatchRequest.parse(goal)?.followUp
+    }
     private var disputedVersion:Int?
-    // No calls on the normal path. Inspect the actual post-action frame only,
+    // No calls on the normal path. Compare the last click with the current frame
     // on the original visual provider. Never dispatch a review token.
-    private func postReview(_ action:DiveAction,in state:DiveObservation)async throws->Result? {
+    private func postReview(_ action:DiveAction,in state:DiveObservation,control:DualControl?=nil)async throws->Result? {
         guard tracksProgress,voice?.provisional != true,!windows.isChild,
-              fillReview==nil,input?.recovering != true,
-              let trigger=review.trigger(for:action,progress:taskProgress) else{return nil}
+              fillReview==nil,input?.recovering != true else{return nil}
+        let previous=review.previous(on:state.surface,version:taskProgress.version)
+        let repeated=previous?.overlaps(action,control:control)==true
+        guard let trigger=review.trigger(for:action,progress:taskProgress,repeated:repeated) else{return nil}
         #if FLASHDIVE_LIVE_TEST
         if testPlan != nil || testRound != nil {return nil}
         #endif
@@ -503,17 +514,17 @@ struct DocumentProgress {
         }
         let stamp=ticket()
         guard review.begin(stamp) else{
+            if trigger == .repeatClick {
+                throw DiveReview(message:"Duplicate click withheld. Check the current result.")
+            }
             if action.verb == .hangup && (disputedVersion==version || trigger == .weakFinish || trigger == .earlyFinish) {
                 throw DiveReview(message:"Completion could not be verified.")
             }
             return nil
         }
         session.endVisualWait(token:token)
-        let fields:Ark.Object=["goal":goal,"trigger":trigger.rawValue,"progress":taskProgress.fields,
-                              "proposed":action.verb.rawValue,"effect":effect?.rawValue ?? "unknown"]
-        let body=try JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
-        var request=try model.request(policy:OutcomeReview.policy,input:String(decoding:body,as:UTF8.self),jpeg:state.image,key:secret)
-        request.timeoutInterval=7
+        let request=try review.request(goal:goal,action:action,progress:taskProgress,ticket:stamp,
+                                       followUp:watchFollowUp(state.surface),image:state.image,key:secret)
         let began=timeNow()
         trace.requests+=1
         session.status("Reviewing the result…")
@@ -547,8 +558,12 @@ struct DocumentProgress {
             trace.outcome="review-reached"
             return .finished
         case .continueTask:
-            if action.verb != .hangup {return nil}
-            reason="复核发现目标尚未完全达到，仅继续尚未完成的步骤。"
+            if trigger == .repeatClick {
+                reason="已拦截可能重复的点击。先看结果，已完成则 hangup，未完成请换其他路径，勿重复提交。"
+            } else {
+                if action.verb != .hangup {return nil}
+                reason="复核发现目标尚未完全达到，仅继续尚未完成的步骤。"
+            }
         case .wrongTarget:
             reason="复核发现偏离目标，重新核实目标和当前窗口，勿重复旧操作。"
         case .loading:
@@ -737,7 +752,11 @@ struct DocumentProgress {
                 }
                 if tracksProgress,lens==nil {policy+="\n"+TaskProgress.policy}
                 let full=try payload(state,labels:labels)
-                let request=try model.request(policy:policy,input:try lens?.payload(full) ?? full,jpeg:lens?.jpeg ?? state.image,key:secret,canvas:permitsCanvas)
+                let compare=tracksProgress && lens==nil && !windows.isChild && fillReview==nil && input?.recovering != true
+                let before=compare ? review.planningBefore(on:state.surface,version:taskProgress.version):nil
+                if before != nil {policy+="\n"+OutcomeReview.comparePolicy}
+                let request=try model.request(policy:policy,input:try lens?.payload(full) ?? full,jpeg:lens?.jpeg ?? state.image,
+                                              key:secret,canvas:permitsCanvas,reviewBefore:before)
                 session.beginVisualWait(frame:revision,model:model.rawValue,token:token)
                 modelStarted=timeNow()
                 if try await consume(request,state,lens:lens) == .finished{return}
@@ -821,7 +840,10 @@ struct DocumentProgress {
             channel.yield(.end(.init(headers:0,firstText:0,complete:0)))
             channel.finish()
             let result=try await consume(events:events,state,lens:lens)
-            if let notes {taskProgress.apply(notes,at:snapshot.version+1)}
+            if let notes {
+                taskProgress.apply(notes,at:snapshot.version+1)
+                review.annotate(notes.targetLabel,at:snapshot.version+1)
+            }
             return result
         }
         #endif
@@ -969,7 +991,7 @@ struct DocumentProgress {
                 }
                 // A completion is considered only once the parser has closed
                 // the stream. Never accept a trailing second action.
-                if suggested.verb != .hangup,lens==nil,!recovery,
+                if suggested.verb != .hangup,suggested.verb != .click,lens==nil,!recovery,
                    let result=try await postReview(suggested,in:state) {return result}
                 if suggested.verb == .blocked {
                     session.endVisualWait(token:token)
@@ -1170,6 +1192,11 @@ struct DocumentProgress {
                     trace.phase="focus-repeat"
                     return try replan("当前目标输入框已聚焦。禁止在框内重复点击。若目标正确请按输入规则继续，否则核对目标。")
                 }
+                // Use the resolved GUI target, after input and page scope checks.
+                // A review can veto or finish, never authorize a fallback or click.
+                let hit=action.verb == .click ? OutcomeReview.hit(action,among:dual?.controls ?? []):nil
+                if action.verb == .click,lens==nil,!recovery,
+                   let result=try await postReview(action,in:state,control:hit) {return result}
                 if repeatedClick(action,state) {
                     trace.phase="repeat-target"
                     return try blocked("上次点击附近没有变化，勿重复点击。检查当前焦点，换用合适的快捷键或其他可见入口。")
@@ -1241,6 +1268,10 @@ struct DocumentProgress {
                 progress.record(proposed)
                 if tracksProgress {
                     taskProgress.record(action,on:state.surface,lane:trace.lane)
+                    // No fresh AX/OCR pass and no waiting for trailing tokens.
+                    let allowed=lens==nil && !windows.isChild && state.surface.layer==0 && !recovery
+                    review.dispatched(action,on:state.surface,version:taskProgress.version,
+                                      image:allowed ? state.image:Data(),label:clickLabel ?? hit?.label)
                     if let dual,dual.winner != "vision",let label=dual.pick?.label {
                         taskProgress.noteTarget(label,goal:goal)
                     }

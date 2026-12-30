@@ -77,10 +77,10 @@ Click a preview to download the full clip at 1× speed (1920 × 1248, 60 fps). E
 
 ## Highlights
 
-- **Native & lightweight.** Built purely in Swift (AppKit + SwiftUI) with no Python, Node, or Electron runtime — under 10 MB on disk.
-- **See–act–verify loop.** Observes the target window before each step, performs one focused action at a time, and verifies the updated frame before continuing.
+- **Native Mac app.** Built in Swift with AppKit and SwiftUI. The release DMG includes everything needed for desktop control.
+- **[On-demand review](docs/testing/review-0601.md).** FlashDive takes one action at a time. When the result is unclear, it can compare the target window before and after a click to avoid repeating it.
 - **Live Voice** transcribes Mandarin or US English on your Mac by default, with optional Doubao streaming recognition. Click the waveform to start listening. FlashDive decides when to act and queues follow-up requests as you speak.
-- **Voice commands in source builds** use punctuation, transitions and short pauses to separate tasks. Clear requests to open an app can run locally. **Jev** or **DeepSeek** decides when other requests are ready.
+- **Voice commands** use punctuation, transitions and short pauses to separate tasks. Clear requests to open an app can run locally. **Jev** or **DeepSeek** decides when other requests are ready.
 - **Zero-setup invite or BYOK.** Activate the release DMG offline with an invite code, or plug in your own Ark and TypeSafe API keys stored in your macOS login Keychain.
 - **Instant takeover.** Press **Esc**, say **“pause”**, or move your mouse / press a key to stop active execution immediately.
 
@@ -145,7 +145,7 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 
 ### 1. Grant permissions
 
-Click the sliders icon on the floating bar to open **Settings**. Click each permission row to jump to **System Settings → Privacy & Security** and enable **FlashDive**.
+Click the sliders on the floating bar and choose **Settings → Permissions**. Select a permission to open **System Settings → Privacy & Security** and enable **FlashDive**.
 
 | Permission | What it allows |
 | --- | --- |
@@ -159,45 +159,45 @@ If FlashDive does not appear in a list, launch it from **Applications** and clic
 
 **Option A — Use an invite code (no API setup)**
 
-Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) to request a FlashDive invite. In the release build, open **Settings**, paste the code into **Invite code**, and click **Activate**. Once you see **Invite active**, DeepSeek and Jev are ready. Activation works offline; model requests require an internet connection. Keep your code private.
+Email [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) to request an invite. In the release build, open **Settings → Access & API Keys → Invite code**, paste the code and click **Save**. **Invite active** means DeepSeek and Jev are ready. Activation works offline. Model requests require an internet connection. Keep your code private.
 
 **Option B — Use your own API keys**
 
-Open **Settings → Developer**, fill in the fields below, and click **Save in Keychain**.
+Open **Settings → Access & API Keys**, select **Personal keys** if shown, enter your keys and click **Save**.
 
 | Field | Where to get the key |
 | --- | --- |
-| **Ark API key** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
-| **Jev API key** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used for voice decisions and optional visual recovery. Leave empty to use DeepSeek for that decision. |
+| **DeepSeek · Ark** | Get a key from the [Volcengine Ark console](https://console.volcengine.com/ark) with access to `deepseek-v4-1-flash-1214-261214` on the Ark Coding endpoint. Used by DeepSeek for visual action planning. |
+| **Jev · TypeSafe** *(optional)* | Get a key from the [TypeSafe console](https://console.typesafe.ai/). Used for voice decisions and optional visual recovery. Leave empty to use DeepSeek for that decision. |
 
-In v0.47 source builds, vision and AX or DOM race to propose a low-risk click. A verified button, menu or text field can win even if its label differs from your wording. If a navigation click has no visible effect, FlashDive can try one distinct, verified alternative before asking Jev. Focusing a recognized text field does not trigger a second click. Enable **Settings → Jev visual recovery** to allow this last step.
+**Enhanced Planning** lets vision and accessibility or browser controls propose a click in parallel. The first validated proposal can run. If navigation fails and no verified alternative works, **Click recovery** can ask Jev for another location.
 
-In v0.47 source builds you can also enable **Parallel planning**. Activate an invite or save your primary key first. Under **Settings → Developer**, enter a different Ark key and click **Save second key**. Return to Settings and switch on **Parallel planning**. This can add one Ark request per eligible step. To remove the key, clear the second field and save it. Your primary access stays intact.
+To enable this, add a different **Second Ark key** under **Access & API Keys**, turn on **Enhanced Planning** and click **Save**. Eligible steps can send an additional Ark request with control names, group headings and action context.
 
-**Optional Chrome integration**. Enable **Structure context** to include visible headings and groups. Run `bash "/Applications/FlashDive.app/Contents/Resources/install-chrome.sh"`, then open `chrome://extensions`, enable Developer mode and load the unpacked folder `~/Library/Application Support/FlashDive/Chrome`. Click the extension on a site to grant or revoke access. Without a usable DOM, FlashDive can still use macOS Accessibility or vision.
+**Optional Chrome integration**. Run `bash "/Applications/FlashDive.app/Contents/Resources/install-chrome.sh"`, then open `chrome://extensions`, enable Developer mode and load the unpacked folder `~/Library/Application Support/FlashDive/Chrome`. Click the extension on a site to grant or revoke access. Without a usable DOM, FlashDive can still use macOS Accessibility or vision.
 
-FlashDive saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget** to remove them. Personal keys draw from your own provider quota.
+FlashDive saves your invite code or personal keys in the Mac login Keychain. Switching access methods replaces the saved credentials; click **Forget all** to remove them. Personal keys draw from your own provider quota.
 
 ### 3. Type or speak
 
 - **Type a command.** Enter “Open Safari” and press **Return** or click the send arrow. Then try “Search for Zhihu.” Leave **Target** on **Automatic** to let FlashDive choose the app. Open the clock in Settings to review **Activity**.
-- **Browser follow-ups in v0.52.0 source builds.** After opening a results page, try “Open the second result.” FlashDive checks the previous browser window before acting. It includes at most the last completed request when the window and title still match. If the original window is unavailable, bring it forward and retry. For a new task, name the site or choose **New session** in Settings.
-- **Live Voice.** Choose the on-device language in **Settings → Live Voice → Local language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. Choose Jev or DeepSeek under **Start decision**.
-- **Short pauses in source builds** With automatic targeting, try “Open Calendar, then show tomorrow’s schedule.” FlashDive can launch a uniquely identified app and keep the rest of the request. A distinct Chinese app name can also trigger after 180 ms of silence and 150 ms of stable text. Names ending in Latin letters or digits wait for a clause boundary. Look for `Local pause` or `Local clause` in Activity. Corrections can cancel pending actions. Apps that have already opened stay open.
+- **Follow-ups.** Try “Open the second result” after a search. FlashDive checks which window is active before reusing recent context. Choose **New session** to clear the session.
+- **Live Voice.** Choose the on-device language in **Settings → Live Voice → Local language**. With the bar empty, click the waveform and say “Open Safari.” Pause, then say “Search for tomorrow’s weather in Shanghai.” FlashDive decides when to act and keeps listening during tasks. The Live Voice pane shows which model handles voice decisions.
+- **Short pauses** With automatic targeting, try “Open Calendar, then show tomorrow’s schedule.” FlashDive can launch a uniquely identified app and keep the rest of the request. A distinct Chinese app name can also trigger after 180 ms of silence and 150 ms of stable text. Names ending in Latin letters or digits wait for a clause boundary. Look for `Local pause` or `Local clause` in Activity. Corrections can cancel pending actions. Apps that have already opened stay open.
 - **Switch back to typing.** Typing stops listening and cancels the active voice task. Your text stays in the bar until you send it. Clearing the bar leaves the microphone off until you click the waveform again.
-- **Doubao streaming recognition (optional).** Activate an invite or save developer access first. [Enable streaming ASR 2.0 with Volcengine](https://docs.volcengine.com/docs/doubao-voice/realtime-voice-access-guide?lang=zh), enter its separate key under **Settings → Live Voice → Volcengine Speech API key** and click **Save & use Doubao**. Invites do not include this service. Volcengine receives live audio and custom vocabulary while listening. Charges may apply.
-- **Switching recognizers.** Wait for **Listening…** before speaking. Check **Activity** for the active recognizer. If Doubao disconnects, repeat the unfinished command after local recognition starts. FlashDive uses SenseVoice when installed and enabled, otherwise Apple Speech. Restart the mic to retry Doubao. Turn off **Prefer Doubao ASR** for local transcription or click **Remove key** to delete just the speech key.
+- **Doubao streaming recognition (optional).** Activate an invite or save developer access first. [Enable streaming ASR 2.0 with Volcengine](https://docs.volcengine.com/docs/doubao-voice/realtime-voice-access-guide?lang=zh), enter its separate key under **Settings → Access & API Keys → Doubao Speech** and click **Save**, then choose **Doubao** under **Live Voice**. Invites do not include this service. Volcengine receives live audio and custom vocabulary while listening. Charges may apply.
+- **Switching recognizers.** Wait for **Listening…** before speaking. Check **Activity** for the active recognizer. If Doubao disconnects, repeat the unfinished command after local recognition starts. FlashDive uses SenseVoice when installed and enabled, otherwise Apple Speech. Restart the mic to retry Doubao. Choose **On device** for local transcription.
 - **Pause, stop & vocabulary.** Say **“pause”** to interrupt the current task while keeping the mic listening. Press **Esc** or click the waveform again to stop both listening and execution. Add names or app titles to **Voice vocabulary** (comma-separated) to improve recognition.
 
-### 4. Try drawing and voice in v0.35
+### 4. Try drawing and voice
 
 - **Speak in stages.** Say “Open my browser”, then “Search for tomorrow’s weather in Shanghai”. FlashDive checks meaningful breaks and short pauses. While you finish a thought, it can take up to two navigation steps in the current window, such as opening a menu or scrolling. Corrections cannot undo actions already taken.
 - **Draw on screen.** Click the brush or focus the bar and press **⌥D**. The bar stays visible and Live Voice can keep listening. Choose a pen, marker, arrow, oval, rectangle or eraser. Tap a color or the width dot. Use **⌘Z** and **⇧⌘Z** on the canvas. Click **Done** to keep the ink and interact with the app underneath. Press **Esc** or right-click the brush and choose **Clear ink** to erase it.
 - **Point with ink.** Circle text or point an arrow inside one window. When the selection button appears, type or say “Translate this” or “Copy the marked title to Notes”. **The next visual request sends the entire target window image with your marks and their positions to the model.** Click the selection button to detach the reference and keep the drawing. It is single-use and expires after two minutes. Clear and redraw if you scroll, the content changes, or you switch windows.
 - **Ask for a walkthrough.** Bring a window forward and say “Circle the title, point to the next step and explain it in a caption.” Once your phrase is stable, FlashDive checks the drawing before playing back curves, highlights, rotated ovals, arrows, labels and captions. Strokes animate with Metal when available and appear immediately with Reduce Motion. Labels can point to text detected in the current screenshot. AI marks clear on scroll, when you change windows or after about 12 seconds.
 - **Draw an illustration.** Try “Draw a rocket on the right.” FlashDive traces and colors a vector chosen by the model for familiar objects. It can draw custom curves for abstract shapes. The offline catalog uses [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) flat vectors under the [MIT license](Assets/FluentEmoji-LICENSE.txt). An annotation leaves the underlying document unchanged. Regular UI actions still run one step at a time.
-- **Global shortcuts** are off by default. Enable them in **Settings → Global shortcuts**. Press **⌃⇧⌘V** to toggle Live Voice and **⌃⇧⌘G** to show or hide the bar. With global shortcuts enabled, **⌥D** also works from other apps.
-- **Ask about an area.** Focus the bar and press **⇧⌘R**, or choose **Settings → Select area**. Drag inside one window, ask “What does this button do?” and open **Activity** to see the answer. The selection applies to the next command. Reselect after two minutes or if the window moves. **The model sees the full target window with a blue outline.** Hide sensitive content first.
+- **Global shortcuts** are off by default. Enable them in **Settings → Controls → Global shortcuts**. Press **⌃⇧⌘V** to toggle Live Voice and **⌃⇧⌘G** to show or hide the bar. With global shortcuts enabled, **⌥D** also works from other apps.
+- **Ask about an area.** Focus the bar and press **⇧⌘R**, or choose **Settings → Controls → Select area**. Drag inside one window, ask “What does this button do?” and open **Activity** to see the answer. The selection applies to the next command. Reselect after two minutes or if the window moves. **The model sees the full target window with a blue outline.** Hide sensitive content first.
 - **Copy excerpts between apps.** Try “Search for news about DeepSeek”, then “Copy the previous results to Notes”. FlashDive keeps up to eight turns in memory for 15 minutes each. You can also say “Copy the first article title on this page to Notes”. FlashDive reads the source window, switches to the named app and checks the inserted text against the new screenshot. If the page requires sign-in, open it yourself and retry. FlashDive can copy up to three matching excerpts verbatim. If nothing matches, provide the text directly. **Settings → New session** resets task memory. Clear the separate activity log with **Activity → Clear**.
 - **Inspect progress.** Open **Activity** with the clock icon to see voice decisions, capture, OCR, model and input times. If the same actions recur on unchanged screens, FlashDive can try a different route and log why it stopped.
 - **MCP.** Follow the [local setup guide](docs/MCP.md) to start a separate FlashDive process over stdio. The normal app starts no MCP server. Approve each external task once.
@@ -211,12 +211,13 @@ FlashDive saves your invite code or personal keys in the Mac login Keychain. Swi
 | Data | Where it goes | When |
 | --- | --- | --- |
 | **Microphone audio & custom vocabulary** | Local by default, Volcengine with Doubao enabled | Only streamed while Doubao is listening, including background audio during pauses |
-| **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget** to delete |
+| **Invite code & API keys** | **Stays in your macOS login Keychain** | Stored locally; click **Forget all** to delete |
 | **Telemetry & analytics** | **None** | Never collected |
 | **Transcript segments & last voice command** | Jev (TypeSafe) or DeepSeek (Volcengine Ark) | During **Live Voice** start decisions |
 | **Current window image, request, app, last click, optional label and recent action hints** | Jev (TypeSafe) | After ineffective navigation clicks when no valid alternative remains and visual recovery is on |
 | **Command, app, recent action names and filtered control names, roles, centers, last effect and optional group headings** | DeepSeek via a second Ark key | During parallel planning when the focused window exposes usable controls |
 | **Instructions, recent context, explicitly requested cross-app excerpts, action history, target window images, selected ink & visible text** | DeepSeek via Volcengine Ark | During visual task execution |
+| **Current and previous target window images, click position and optional label** | DeepSeek via the primary Ark key | When a click result is ambiguous. A separate [outcome review](docs/testing/review-0601.md) can add a request. |
 
 ### Safety controls
 
@@ -247,7 +248,7 @@ Ad hoc builds get a new signature on each rebuild, which resets macOS privacy pe
 | Back up and migrate an ad hoc build from `/Applications` | `./install-local.sh --migrate` |
 | Update an existing locally signed copy | `git pull --ff-only && ./install-local.sh` |
 
-`--setup` creates a local signing certificate and non-exportable private key in your login Keychain. Launch the app at the path printed by the script. After migration, you may need to re-grant permissions and enter personal keys under **Developer**.
+`--setup` creates a local signing certificate and non-exportable private key in your login Keychain. Launch the app at the path printed by the script. After migration, you may need to re-grant permissions and enter personal keys under **Access & API Keys**.
 
 ### Verification and local checks
 
@@ -292,14 +293,14 @@ No. FlashDive targets Apple silicon (`arm64`) and requires macOS 15 or later.
 <details>
 <summary><b>Do I need a Jev API key to use Live Voice?</b></summary>
 
-No. If you leave the **Jev API key** field empty under **Settings → Developer**, FlashDive automatically uses DeepSeek (via your Ark key) for voice start decisions. If you have an invite code in the release DMG, both DeepSeek and Jev are configured for you.
+No. If you leave the **Jev · TypeSafe** field empty under **Settings → Access & API Keys → Personal keys**, FlashDive automatically uses DeepSeek (via your Ark key) for voice start decisions. If you have an invite code in the release DMG, both DeepSeek and Jev are configured for you.
 
 </details>
 
 <details>
 <summary><b>Where are my invite code and API keys stored?</b></summary>
 
-They are stored in your macOS login Keychain under FlashDive’s service entry, never written to plain-text config files. Switching between an invite code and developer keys replaces the saved entry, and clicking **Forget** removes it immediately.
+They are stored in your macOS login Keychain under FlashDive’s service entry, never written to plain-text config files. Switching between an invite code and developer keys replaces the saved entry, and clicking **Forget all** removes it immediately.
 
 </details>
 

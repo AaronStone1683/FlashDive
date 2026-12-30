@@ -83,9 +83,18 @@ import AppKit
 }
 
 extension Ark {
-    static func visualMessage(_ text:String,_ jpeg:Data?)->Object {
+    static func visualMessage(_ text:String,_ jpeg:Data?,before:Data?=nil)->Object {
         guard let jpeg else{return ["role":"user","content":text]}
-        let parts:[Object]=[["type":"text","text":text],["type":"image_url","image_url":["url":"data:image/jpeg;base64,"+jpeg.base64EncodedString()]]]
+        var parts:[Object]=[["type":"text","text":text]]
+        func image(_ bytes:Data)->Object {
+            ["type":"image_url","image_url":["url":"data:image/jpeg;base64,"+bytes.base64EncodedString()]]
+        }
+        if let before {
+            parts.append(["type":"text","text":"1 · 上次点击前"])
+            parts.append(image(before))
+            parts.append(["type":"text","text":"2 · 当前画面"])
+        }
+        parts.append(image(jpeg))
         return ["role":"user","content":parts]
     }
 }

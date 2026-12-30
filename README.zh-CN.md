@@ -77,11 +77,11 @@
 
 ## 核心特性
 
-- **纯 Swift 原生轻量**：基于 AppKit 与 SwiftUI 直接构建，不依赖 Python、Node 或 Electron 运行时，安装包不足 10 MB。
-- **观察–执行–复核闭环**：每一步操作前先查看目标窗口画面，逐步执行单个明确动作，并在界面更新后重新核对结果。
+- **原生 Mac 应用**　基于 Swift、AppKit 和 SwiftUI 构建，下载安装包即可使用桌面控制功能。
+- **[按需复核](docs/testing/review-0601.md)**　每次执行一个动作。结果不明确时，FlashDive 可对比点击前后的目标窗口画面，减少重复操作。
 - **连续语音（Live Voice）** 默认在 Mac 上转写普通话或美式英语，也可以启用豆包实时语音识别。点击声波按钮后，FlashDive 会判断何时开始执行，并接收后续指令。
-- **语音分句（源码版）** 根据标点、连接词和短暂停顿识别任务边界。明确的应用启动可在本机判断，其他请求由 **Jev** 或 **DeepSeek** 判断是否可以开始。
-- **邀请码免配或自带 Key**：发布版支持离线激活邀请码，也可在 **Developer** 中填入个人 Ark / TypeSafe API Key，统一存入 macOS 登录钥匙串。
+- **语音分句** 根据标点、连接词和短暂停顿识别任务边界。明确的应用启动可在本机判断，其他请求由 **Jev** 或 **DeepSeek** 判断是否可以开始。
+- **邀请码免配或自带 Key**：发布版支持离线激活邀请码，也可在 **Access & API Keys** 中填入个人 Ark / TypeSafe API Key，统一存入 macOS 登录钥匙串。
 - **随时接管**：按 **Esc**、说「暂停」，或直接移动鼠标、敲击键盘，均可立即中止执行。
 
 <a id="how-it-works"></a>
@@ -145,7 +145,7 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 
 ### 1. 开启权限
 
-点击悬浮框右侧的滑杆图标打开 **Settings**，点击下方对应权限即可跳转至「系统设置 → 隐私与安全性」为 **FlashDive** 开启开关。
+点击悬浮框的滑杆图标，选择 **Settings → Permissions**。点击对应权限，前往「系统设置 → 隐私与安全性」为 FlashDive 开启开关。
 
 | 权限 | 用途 |
 | --- | --- |
@@ -159,43 +159,43 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 
 **方式 A — 使用邀请码（免配 API）**
 
-发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) 申请 FlashDive 邀请码。收到后，在发布版中打开 **Settings**，将邀请码粘贴到 **Invite code** 并点击 **Activate**。看到 **Invite active** 后即可使用 DeepSeek 与 Jev。邀请码在本机离线验证，模型调用需要联网。请勿公开分享邀请码。
+发邮件至 [zhiyugege@gmail.com](mailto:zhiyugege@gmail.com?subject=FlashDive%20invite) 申请邀请码。在发布版中打开 **Settings → Access & API Keys → Invite code**，粘贴邀请码并点击 **Save**。看到 **Invite active** 后即可使用 DeepSeek 与 Jev。邀请码在本机离线验证，模型调用需要联网。请勿公开分享邀请码。
 
 **方式 B — 使用自己的 API Key**
 
-打开 **Settings → Developer**，填写以下两项后点击 **Save in Keychain**。
+打开 **Settings → Access & API Keys**，如有接入方式选项，请选择 **Personal keys**。填写密钥后点击 **Save**。
 
 | 输入框 | 密钥来源与用途 |
 | --- | --- |
-| **Ark API key** | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥，需具备 `deepseek-v4-1-flash-1214-261214` 权限，用于 DeepSeek 视觉规划。 |
-| **Jev API key** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于语音启动判断和可选的视觉复核。留空时，FlashDive 默认使用 DeepSeek 进行判断。 |
+| **DeepSeek · Ark** | 在[火山方舟控制台](https://console.volcengine.com/ark)获取可调用 Ark Coding 接口的密钥，需具备 `deepseek-v4-1-flash-1214-261214` 权限，用于 DeepSeek 视觉规划。 |
+| **Jev · TypeSafe** *（可选）* | 在 [TypeSafe 控制台](https://console.typesafe.ai/)获取，用于语音启动判断和可选的视觉复核。留空时，FlashDive 默认使用 DeepSeek 进行判断。 |
 
-在 v0.47 源码构建版中，视觉与 AX 或 DOM 并行规划低风险点击，谁先通过校验就执行谁。即使指令没有照抄控件名，导航按钮、菜单和输入框聚焦也能优先执行。导航点击无明显效果时，最多尝试一次经过校验的不同落点。已识别的输入框聚焦后不会自动补点。开启 **Settings → Jev visual recovery** 后，仍无法推进时可请求 Jev 重新定位。详见[双路与 Chrome 安装指南](docs/v0.46.zh-CN.md)。
+**Enhanced Planning** 让视觉和辅助功能或网页结构分支并行提出点击建议，先通过校验的建议可以先执行。导航失败且无可用备选时，**Click recovery** 可请求 Jev 重新定位。
 
-从 v0.47 源码构建时，可选用[双路规划](docs/v0.46.zh-CN.md)。先激活邀请码或保存主密钥，再到 **Settings → Developer** 输入另一把方舟 Key，点击 **Save second key**，返回设置打开 **Parallel planning**。符合条件的步骤可能多用一次方舟请求。清空第二个密钥并保存即可移除，原有授权会保留。 可选开启 **Structure context** 传递分组标题并使用已授权的 Chrome 扩展。
+在 **Access & API Keys** 中添加另一把方舟密钥 **Second Ark key**，打开 **Enhanced Planning** 并点击 **Save**。符合条件的步骤可能增加一次方舟请求，包含控件名称、分组标题和操作上下文。[Chrome 扩展安装说明](docs/v0.46.zh-CN.md)
 
-邀请码或个人密钥均保存在这台 Mac 的登录钥匙串中。切换接入方式会替换已保存凭据；点击 **Forget** 可立即清除。使用个人密钥将消耗对应账户的额度。
+邀请码或个人密钥均保存在这台 Mac 的登录钥匙串中。切换接入方式会替换已保存凭据；点击 **Forget all** 可立即清除。使用个人密钥将消耗对应账户的额度。
 
 ### 3. 文字与语音操作
 
 - **文字输入**　直接输入「打开浏览器」，按 **Return** 或点发送箭头。打开后可以继续输入「搜索知乎」。在 **Settings** 中把 **Target** 设为 **Automatic** 可自动选择应用，点时钟图标可查看 **Activity**。
-- **浏览器续接（v0.52.0 源码版）**　打开搜索结果页后，可以接着说「打开第二条结果」。FlashDive 会先核对上一次操作的浏览器窗口。窗口和标题仍匹配时，最多带入紧邻的上一条已完成指令。原窗口不可用时，将它调到前台再试。另起任务时可以直接说出网站名，或在设置里选择 **New session**。
-- **连续语音**　在 **Settings → Live Voice → Local language** 选择本地识别语言。输入框为空时，点击声波按钮启动 **Live Voice**，说「打开浏览器」，稍作停顿后继续说「搜索明天上海的天气」。FlashDive 会自动判断何时执行，任务运行时也能继续说。可在 **Start decision** 选择 Jev 或 DeepSeek。
-- **豆包实时识别（可选）**　先激活邀请码或保存开发者密钥，再按[火山引擎接入指南](https://docs.volcengine.com/docs/doubao-voice/realtime-voice-access-guide?lang=zh)开通流式语音识别 2.0。在 **Settings → Live Voice → Volcengine Speech API key** 填入独立的语音服务密钥，点击 **Save & use Doubao**。邀请码不包含这项服务。监听时音频和自定义热词会发给火山引擎，可能产生费用。
-- **切换识别方式**　等到 **Listening…** 再说话。在 **Activity** 查看实际使用的服务。豆包连接失败时，本次监听自动切到已启用且可用的 SenseVoice 或 Apple Speech。断线时请重说未完成的指令。重新开启麦克风会再尝试豆包。关闭 **Prefer Doubao ASR** 可仅用本地转写，**Remove key** 只删除语音密钥。
-- **源码版的短停顿**　在自动选择目标时，试试「打开日历，然后查看明天的安排」。如果应用名完整且唯一，FlashDive 可以先打开日历，保留后半句。对于不容易继续补长的中文应用名，静音至少 180 毫秒且转写稳定至少 150 毫秒也可触发。英文名或数字结尾会等待分句。Activity 中的 `Local pause` 和 `Local clause` 表示本地触发。改口可以取消尚未派发的操作，已经打开的应用会留在桌面上。
+- **多轮续接**　搜索后可以接着说「打开第二条结果」。FlashDive 会核对当前窗口再引用近期上下文。要清空本轮会话，选择 **New session**。
+- **连续语音**　在 **Settings → Live Voice → Local language** 选择本地识别语言。输入框为空时，点击声波按钮启动 **Live Voice**，说「打开浏览器」，稍作停顿后继续说「搜索明天上海的天气」。FlashDive 会自动判断何时执行，任务运行时也能继续说。Live Voice 页面显示当前使用的语音决策模型。
+- **豆包实时识别（可选）**　先激活邀请码或保存开发者密钥，再按[火山引擎接入指南](https://docs.volcengine.com/docs/doubao-voice/realtime-voice-access-guide?lang=zh)开通流式语音识别 2.0。在 **Settings → Access & API Keys → Doubao Speech** 填入独立的语音服务密钥，点击 **Save**，再到 **Live Voice** 选择 **Doubao**。邀请码不包含这项服务。监听时音频和自定义热词会发给火山引擎，可能产生费用。
+- **切换识别方式**　等到 **Listening…** 再说话。在 **Activity** 查看实际使用的服务。豆包连接失败时，本次监听自动切到已启用且可用的 SenseVoice 或 Apple Speech。断线时请重说未完成的指令。重新开启麦克风会再尝试豆包。选择 **On device** 可切回本地转写。
+- **短停顿**　在自动选择目标时，试试「打开日历，然后查看明天的安排」。如果应用名完整且唯一，FlashDive 可以先打开日历，保留后半句。对于不容易继续补长的中文应用名，静音至少 180 毫秒且转写稳定至少 150 毫秒也可触发。英文名或数字结尾会等待分句。Activity 中的 `Local pause` 和 `Local clause` 表示本地触发。改口可以取消尚未派发的操作，已经打开的应用会留在桌面上。
 - **从语音切回文字**　开始打字会停止监听并中止当前语音任务。手动输入的内容会保留，等你发送。清空输入框后需再次点击声波按钮才会开始监听。
 - **暂停、停止与自定义词表**：说「暂停」可中断当前任务并保持监听；按 **Esc** 或再点一次声波按钮可同时停止监听与执行。常用人名、应用名和术语可填入 **Voice vocabulary**（逗号分隔）以提升识别准确度。
 
-### 4. 使用 v0.35 的画笔和语音
+### 4. 使用画笔和语音
 
 - **边说边操作**　说「打开浏览器」，等窗口出现后接着说「搜索明天上海的天气」。听到清晰的分句或短暂停顿时，FlashDive 会判断是否开始。在当前窗口里，一句话说完前最多可先做两次导航，例如点开菜单或滚动。已经发生的操作无法由语音改口自动撤销。
 - **屏幕画笔**　点击悬浮框的画笔或在输入框聚焦时按 **⌥D**，悬浮框和已开启的 Live Voice 仍可使用。可用画笔、荧光笔、箭头、椭圆、矩形和橡皮擦，点色块换色，点小圆点切换粗细。在画布上用 **⌘Z** 撤销、**⇧⌘Z** 重做。点 **Done** 保留笔迹并操作下方应用。按 **Esc** 或右键画笔选择 **Clear ink** 清空。
 - **用笔迹提问**　在同一窗口圈出文字或用箭头指向目标，看到选区按钮后输入或说「翻译这里」「这个控件有什么用」或「把选中的标题复制到备忘录」。画笔会在提交时退出。**下一条视觉任务会将手绘笔迹合成到整个目标窗口截图，并附上标记位置发给模型。** 点选区按钮可取消引用并保留笔迹。选区只用一次，两分钟后过期。页面滚动、内容变化或切换窗口后，请清除并重新标记。
 - **让 FlashDive 边画边讲**　把目标窗口放在前台，输入或说「圈出主标题，标出下一步在哪里，配一句字幕」。语音指令稳定后，FlashDive 会先检查整组标注，再逐笔绘制曲线、高亮、旋转椭圆和箭头，添加文字标签和底部字幕。系统支持时用 Metal 播放笔迹动画，开启“减少动态效果”后直接显示。文字标注可按截图识别出的文字边界定位，标签会用短线指向目标。滚动、切换窗口或约 12 秒后，AI 标注消失。标注不会编辑下层文档。普通操作仍然每次只执行一步。
 - **桌面插画**　试着说「在右边画一艘火箭」。常见物体由模型选择本地矢量图，按轮廓描线、上色。抽象图形可用曲线绘制。图库采用 [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) 的扁平化图形，随应用附带 [MIT 许可](Assets/FluentEmoji-LICENSE.txt)。
-- **快捷键**　在 **Settings → Global shortcuts** 开启。按 **⌃⇧⌘V** 切换语音，按 **⌃⇧⌘G** 显示或隐藏输入框，按 **⌥D** 在其他应用中呼出画笔。默认关闭。
-- **框选提问**　输入框获得焦点后按 **⇧⌘R**，或点 **Settings → Select area**，在同一应用窗口内拖出一个矩形。输入「这个按钮是做什么的？」后在 **Activity** 查看答案。选区供下一条指令使用，等待超过两分钟或窗口位置变化时请重选。**模型收到的是带蓝框的完整目标窗口**，请先隐藏敏感内容。
+- **快捷键**　在 **Settings → Controls → Global shortcuts** 开启。按 **⌃⇧⌘V** 切换语音，按 **⌃⇧⌘G** 显示或隐藏输入框，按 **⌥D** 在其他应用中呼出画笔。默认关闭。
+- **框选提问**　输入框获得焦点后按 **⇧⌘R**，或点 **Settings → Controls → Select area**，在同一应用窗口内拖出一个矩形。输入「这个按钮是做什么的？」后在 **Activity** 查看答案。选区供下一条指令使用，等待超过两分钟或窗口位置变化时请重选。**模型收到的是带蓝框的完整目标窗口**，请先隐藏敏感内容。
 - **跨应用摘录**　先说「搜索 DeepSeek 最近的新闻」，完成后再说「把刚才的搜索结果复制到备忘录」。FlashDive 最多保留 8 轮任务，每轮 15 分钟。也可以说「把当前页面第一篇文章的标题加到备忘录里」。FlashDive 会先从来源窗口选取原文，再切换到指定应用，写入后通过截图核对。一次最多摘录 3 条。若页面要求登录，请先完成登录再重试。若没有匹配内容，请直接提供文字。**Settings → New session** 清空任务记忆，**Activity → Clear** 单独清空日志。
 - **查看执行情况**　时钟图标打开 **Activity**。可查看语音判定、截图、文字识别、模型和输入耗时。画面未变且动作重复时，FlashDive 会尝试换路径，仍无法推进时写入停止原因。
 - **MCP**　按[本地配置指南](docs/MCP.md)让客户端通过标准输入输出启动独立的 FlashDive 进程。普通启动不运行 MCP 服务。每个外部任务都需单独允许一次。
@@ -209,12 +209,13 @@ shasum -a 256 ~/Downloads/FlashDive.dmg
 | 数据类型 | 去向 | 触发时机 |
 | --- | --- | --- |
 | **麦克风音频与自定义热词** | 默认在本机转写，开启豆包后发给火山引擎 | 仅在使用豆包监听时发送，包含停顿时的环境音 |
-| **邀请码与 API Key** | **仅保存在 macOS 登录钥匙串** | 本地加密存储；可随时点击 **Forget** 删除 |
+| **邀请码与 API Key** | **仅保存在 macOS 登录钥匙串** | 本地加密存储；可随时点击 **Forget all** 删除 |
 | **遥测与使用统计** | **无** | 永不采集 |
 | **语音转写片段与上一条语音指令** | Jev（TypeSafe）或 DeepSeek（火山方舟） | 仅在 **Live Voice** 启动判断时 |
 | **当前窗口截图、指令、应用、上次点击、可选标签和近期动作提示** | Jev（TypeSafe） | 仅开启视觉复核且实际导航点击无明显变化且无可用备选时 |
 | **当前指令、应用名、近期动作名称、筛选后的控件名称、角色与中心点、上一步反馈及可选的分组标题** | DeepSeek（第二把火山方舟 Key） | 开启双路规划且当前目标窗口有可用控件时 |
 | **指令、近期上下文、明确要求的跨应用摘录、动作记录、目标窗口截图、手绘指代及可见文字** | DeepSeek（经由火山方舟） | 执行视觉任务期间 |
+| **点击前后的目标窗口截图、落点和可选的目标名称** | DeepSeek（方舟主密钥） | 点击结果不明确时使用。独立的[结果复核](docs/testing/review-0601.md)可能额外请求一次模型。 |
 
 ### 安全控制
 
@@ -245,7 +246,7 @@ open build/FlashDive.app
 | 将 `/Applications` 中的临时签名版备份并迁移为本机签名版 | `./install-local.sh --migrate` |
 | 更新已安装的本机签名版 | `git pull --ff-only && ./install-local.sh` |
 
-`--setup` 会在登录钥匙串中创建本机代码签名证书和不可导出的私钥。请按脚本输出的路径打开应用；迁移后可能需要重新授权，并在 **Developer** 中配置个人密钥。
+`--setup` 会在登录钥匙串中创建本机代码签名证书和不可导出的私钥。请按脚本输出的路径打开应用；迁移后可能需要重新授权，并在 **Access & API Keys** 中配置个人密钥。
 
 ### 本地校验与离线测试
 
@@ -290,14 +291,14 @@ python3 Tests/CheckMCP.py build/FlashDive.app/Contents/MacOS/FlashDive
 <details>
 <summary><b>没有 Jev API Key 可以用 Live Voice 吗？</b></summary>
 
-可以。在 **Settings → Developer** 中将 **Jev API key** 留空，FlashDive 会自动使用 DeepSeek（复用你的 Ark API key）进行语音启动判断。若使用发布版邀请码，则默认同时配置好 DeepSeek 与 Jev。
+可以。在 **Settings → Access & API Keys → Personal keys** 中将 **Jev · TypeSafe** 留空，FlashDive 会自动使用 DeepSeek（复用你的 Ark API key）进行语音启动判断。若使用发布版邀请码，则默认同时配置好 DeepSeek 与 Jev。
 
 </details>
 
 <details>
 <summary><b>我的邀请码和 API Key 存在哪里？</b></summary>
 
-统一保存在本机 macOS 登录钥匙串中，不会写入明文配置文件。切换接入方式会覆盖旧凭据，点击 **Forget** 即可立即清除。
+统一保存在本机 macOS 登录钥匙串中，不会写入明文配置文件。切换接入方式会覆盖旧凭据，点击 **Forget all** 即可立即清除。
 
 </details>
 

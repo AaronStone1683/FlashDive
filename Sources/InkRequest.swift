@@ -231,7 +231,7 @@ enum InkCommand {
 struct PlannerRows {
     private var gui:DiveRows
     private var buffer=""
-    private var painted=0,actions=0
+    private var painted=0,actions=0,clicked=false
     private var ended=false
     private let notes:ProgressNotes?
     init(goal:String,values:Set<String>=[],notes:ProgressNotes?=nil){
@@ -257,6 +257,10 @@ struct PlannerRows {
     private mutating func consume(_ row:String)throws->[DivePacket] {
         guard !ended,row.utf8.count<=4096 else{throw InkCommand.bad}
         if let notes,painted==0 {
+            if clicked,row.hasPrefix("~") {
+                notes.noteClick(String(row.dropFirst()).clean)
+                return []
+            }
             if row.hasPrefix("@") || row.hasPrefix("+") {
                 notes.append(row)
                 return []
@@ -273,7 +277,9 @@ struct PlannerRows {
             ended=true;return []
         }
         actions+=1
-        return try gui.feed(row+"\n").map(DivePacket.line)
+        let lines=try gui.feed(row+"\n")
+        clicked=lines.first?.verb == .click
+        return lines.map(DivePacket.line)
     }
 }
 
